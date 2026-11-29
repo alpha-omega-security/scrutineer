@@ -1208,6 +1208,8 @@ func setupRunner(f *flags, cfg *config.Config, log *slog.Logger) (worker.SkillRu
 	if err != nil {
 		return nil, "", err
 	}
+	scanConfigDir := scanConfigRoot(f.dataDir)
+	removeScanConfigRoot(scanConfigDir, log)
 	policies, err := egressPolicyGrants(cfg)
 	if err != nil {
 		return nil, "", err
@@ -1307,6 +1309,8 @@ func setupRunner(f *flags, cfg *config.Config, log *slog.Logger) (worker.SkillRu
 		ScanEgressPolicies: scanPolicies,
 		PackageEnv:         packageEnv,
 		PackageConfigDir:   packageConfigDir,
+		MavenRepository:    mavenRepository(cfg),
+		ScanConfigRoot:     scanConfigDir,
 		OpencodeProviders:  opencodeProviders,
 		OpencodeReadiness:  worker.NewOpencodeReadinessCache(),
 		CodexAccountAuth:   worker.NewCodexAccountAuth(f.codexAuthFile),
@@ -1717,6 +1721,38 @@ func warnPackageRepositoriesIgnored(cfg *config.Config, log *slog.Logger) {
 	if cfg != nil && len(cfg.PackageRepositories.Resolve()) > 0 {
 		log.Warn("package_repositories applies only to container scans and has no effect with --no-container")
 	}
+}
+
+// scanConfigRoot is the absolute directory for per-scan generated config. It
+// must be absolute because it becomes a bind mount source, which the container
+// runtime reads as a named volume otherwise.
+func scanConfigRoot(dataDir string) string {
+	root, err := filepath.Abs(filepath.Join(dataDir, "scan-config"))
+	if err != nil {
+		return ""
+	}
+	return root
+}
+
+// removeScanConfigRoot deletes per-scan config left behind by a process that
+// was killed mid-scan, since each directory holds a proxy credential. An empty
+// root is skipped because the runner then falls back to the system temp dir.
+func removeScanConfigRoot(root string, log *slog.Logger) {
+	if root == "" {
+		return
+	}
+	if err := os.RemoveAll(root); err != nil {
+		log.Warn("stale scan config sweep failed", "err", err)
+	}
+}
+
+// mavenRepository returns the configured maven repository URL, or "" when
+// there is none.
+func mavenRepository(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return cfg.PackageRepositories.Resolve()["maven"]
 }
 
 // packageRepositorySettings builds the container package manager settings

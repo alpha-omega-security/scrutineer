@@ -6,11 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -446,6 +448,68 @@ func TestRunSkill_RemovesNamedScanContainer(t *testing.T) {
 				t.Errorf("%s was not force-removed:\n%s", container, calls)
 			}
 		})
+	}
+}
+
+// The scoped proxy port from a per-skill egress policy only reaches the Maven
+// settings because prepareScanConfig runs after prepareExecution.
+func TestRunSkill_MavenSettingsUseScopedPolicyProxy(t *testing.T) {
+	recordDir := t.TempDir()
+	t.Setenv("RECORD_DIR", recordDir)
+	script := `#!/bin/sh
+[ "$1" = run ] || exit 0
+for arg in "$@"; do
+	printf '%s\n' "$arg" >> "$RECORD_DIR/argv"
+	case "$arg" in
+	*:/scan-config:ro) cp "${arg%:/scan-config:ro}/maven/settings.xml" "$RECORD_DIR/settings.xml" ;;
+	esac
+done
+exit 0
+`
+	runtimePath := writeFakeBin(t, t.TempDir(), "runtime", script)
+	const stablePort = 41234
+	d := ContainerRunner{
+		Runtime:        ContainerRuntime{Bin: runtimePath, Version: "24.0.7"},
+		Harness:        dockerNoopHarness{},
+		Hardened:       true,
+		EgressPolicies: map[string][]EgressGrant{"meta": {{Host: "a.example.com", Ports: []string{"443"}}}},
+		ProviderProxy:  ScopedEgressProxyConfig{Allow: []string{"*.anthropic.com"}, APIPort: "8080", ContainerHost: "host.docker.internal"},
+		ProxyURL:       ProxyURLForHost("stabletok", "host.docker.internal", stablePort),
+		ScanConfigRoot: t.TempDir(),
+	}
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := d.RunSkill(ctx, SkillJob{WorkRoot: work, SrcReady: true, Name: "meta", ScanID: 1}, func(Event) {}); err != nil {
+		t.Fatalf("RunSkill: %v", err)
+	}
+	settings, err := os.ReadFile(filepath.Join(recordDir, "settings.xml"))
+	if err != nil {
+		t.Fatalf("settings.xml was not captured: %v", err)
+	}
+	argv, err := os.ReadFile(filepath.Join(recordDir, "argv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxy *url.URL
+	for line := range strings.SplitSeq(string(argv), "\n") {
+		if v, ok := strings.CutPrefix(line, "HTTPS_PROXY="); ok {
+			if proxy, err = url.Parse(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if proxy == nil {
+		t.Fatalf("no HTTPS_PROXY in run args:\n%s", argv)
+	}
+	if proxy.Port() == strconv.Itoa(stablePort) {
+		t.Fatalf("run used the stable proxy port %s, want the scoped one", proxy.Port())
+	}
+	if want := "<port>" + proxy.Port() + "</port>"; !strings.Contains(string(settings), want) {
+		t.Errorf("settings missing %q: %s", want, settings)
 	}
 }
 
