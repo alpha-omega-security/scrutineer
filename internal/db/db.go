@@ -44,6 +44,12 @@ type Options struct {
 	DSN     string
 }
 
+// Repository origins record how a row was added.
+const (
+	RepositoryOriginUser       = "user"
+	RepositoryOriginDependency = "dependency"
+)
+
 type Repository struct {
 	ID   uint   `gorm:"primarykey"`
 	URL  string `gorm:"uniqueIndex;not null"`
@@ -160,6 +166,11 @@ type Repository struct {
 	// cron expression. Empty inherits the global scan_schedule setting;
 	// "off" disables scheduling even when a global default is set.
 	ScanSchedule string
+	// Origin records how the repository was added: user for a person (add
+	// form, bulk add, org import, audit, import) and dependency when SBOM
+	// resolution added it without queueing a scan. Adding the URL again by
+	// hand upgrades dependency to user.
+	Origin string `gorm:"index;not null;default:user"`
 	// UpstreamURL, when set, names the upstream this repository is a
 	// pushed staging copy of (no forge fork relationship). The scheduler
 	// force-syncs the repository from it (a mirror push that overwrites
@@ -1764,6 +1775,7 @@ func migrate(gdb *gorm.DB) error {
 	if err := preMigrate(gdb); err != nil {
 		return fmt.Errorf("premigrate: %w", err)
 	}
+	needsOriginBackfill := gdb.Migrator().HasTable(&Repository{}) && !gdb.Migrator().HasColumn(&Repository{}, "origin")
 	if gdb.Name() == string(DialectPostgres) && !gdb.Migrator().HasTable(&Scan{}) {
 		// Create both sides of the scans/findings cycle before adding foreign keys.
 		gdb.DisableForeignKeyConstraintWhenMigrating = true
@@ -1775,6 +1787,11 @@ func migrate(gdb *gorm.DB) error {
 	}
 	if err := gdb.AutoMigrate(Models()...); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
+	}
+	if needsOriginBackfill {
+		if err := backfillRepositoryOrigin(gdb); err != nil {
+			return err
+		}
 	}
 	if err := gdb.Exec(`CREATE INDEX IF NOT EXISTS idx_scans_priority_id ON scans (status_priority, id DESC)`).Error; err != nil {
 		return err
@@ -1855,6 +1872,23 @@ func preMigrate(gdb *gorm.DB) error {
 		if err := mergeAndIndexFindingReferences(gdb, findingRefMergeBatch); err != nil {
 			return fmt.Errorf("merge duplicate finding references: %w", err)
 		}
+	}
+	return nil
+}
+
+// backfillRepositoryOrigin marks repositories that SBOM resolution added
+// without a queued scan as dependencies: no scans yet and linked from a
+// package of a generated upload or a transitive package.
+func backfillRepositoryOrigin(gdb *gorm.DB) error {
+	err := gdb.Exec(`UPDATE repositories SET origin = 'dependency'
+WHERE NOT EXISTS (SELECT 1 FROM scans WHERE scans.repository_id = repositories.id)
+AND EXISTS (
+  SELECT 1 FROM sbom_packages
+  JOIN sbom_uploads ON sbom_uploads.id = sbom_packages.sbom_upload_id
+  WHERE sbom_packages.source_repository_id = repositories.id
+  AND (sbom_uploads.origin = 'generated' OR sbom_packages.scope = 'transitive'))`).Error
+	if err != nil {
+		return fmt.Errorf("backfill repository origin: %w", err)
 	}
 	return nil
 }

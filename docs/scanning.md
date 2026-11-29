@@ -42,7 +42,7 @@ Every index page has a search box plus filter and sort dropdowns; the specifics 
 - **Repositories** -- your scanned repos with language, last-scan status, and finding counts. Choose Priority in the sort menu to rank dependencies by local consumer counts, with Needs inventory, Refresh inventory and Review signals queues. Click into one for tabs covering Summary, Findings, Threat Model, Compliance, Packages, Dependencies, Dependents, Advisories, Maintainers, Data, Scans, and Chat, plus "Export report" in the header's More menu for a markdown rollup.
 - **Organizations** -- repos, findings, and maintainers grouped by owning org, with per-org markdown exports.
 - **Packages** -- registry entries discovered across all repos.
-- **SBOMs** -- uploaded CycloneDX/SPDX documents. Each component is resolved to a source repository and can be imported for scanning.
+- **SBOMs** -- uploaded CycloneDX/SPDX documents. Each component is resolved to a source repository and can be imported for scanning. Repositories resolved from an SBOM without a queued scan are marked `dependency`: they show a badge and can be filtered in the repository list. The global `scan_schedule` skips them unless the repository has its own schedule. Adding the URL by hand marks it as added by you.
 - **Advisories** -- known CVEs and security advisories pulled for any scanned package.
 - **Maintainers** -- people identified as maintainers, with their linked repos and findings.
 - **Reporting** -- corpus-wide activity over a rolling window (24 hours, 7 days, 30 days, or all time) with a minimum-severity floor on findings: repositories scanned, runs started and completed, findings, a per-day breakdown, and the per-scan cost and token averages beside their all-time figures. Downloadable as CSV or JSON; JSON exports pulled from several discrete scanner instances can be combined into one corpus-wide report with `go run ./scripts/merge-reports a/report.json b/report.json`; see [docs/reporting.md](reporting.md).
@@ -98,7 +98,7 @@ The same applies to the Dependents tab -- you can import any dependent's reposit
 
 ## Imports and exports
 
-- **SBOM import** -- upload a CycloneDX or SPDX document, resolve each component to a source repository, and queue scans automatically
+- **SBOM import** -- upload a CycloneDX or SPDX document, resolve each component to a source repository, and queue scans automatically. Repositories added from generated or transitive SBOM entries are marked `dependency` (badge plus an origin filter in the repository list) and are not scheduled by the global `scan_schedule`.
 - **Finding import** -- POST SARIF, CSV, markdown, or minimal-JSON findings from external scanners and pentest reports into the same workflow as native scans, with fingerprint dedup against re-imports
 - **OSS-CRS import** -- POST an `oss-crs archive` tarball to import a run's SARIF bug candidates into one scan and retain its PoV inputs, patches and report bundles as downloadable evidence, attached to a finding only when the candidate names them, with an attached PoV found at the finding's revision becoming its captured PoC. See [docs/import.md](import.md#oss-crs-runs)
 - **Free-form ingest** -- when the format sniffer in `/api/v1/import` cannot place a payload, the `ingest` skill normalises it against the source checkout (resolving locations) before it enters the findings table

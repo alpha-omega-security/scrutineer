@@ -7,6 +7,7 @@
     <input class="input w-full" type="search" aria-label="Search repositories" name="q" value="{{.Q}}" placeholder="Search repositories"
            autocomplete="off" spellcheck="false">
     <input type="hidden" name="language" value="{{.Language}}">
+    <input type="hidden" name="origin" value="{{.Origin}}">
     <input type="hidden" name="sort" value="{{.Sort}}">
   </form>
   <div class="dropdown-menu">
@@ -17,11 +18,27 @@
     </button>
     <div data-popover aria-hidden="true" data-align="end">
       <div role="menu">
-        <a role="menuitem" href="/?q={{.Q}}&sort={{.Sort}}">All languages</a>
+        <a role="menuitem" href="/?q={{.Q}}&origin={{.Origin}}&sort={{.Sort}}">All languages</a>
         {{range .Languages}}
-          <a role="menuitem" href="/?q={{$.Q}}&language={{.}}&sort={{$.Sort}}"
+          <a role="menuitem" href="/?q={{$.Q}}&language={{.}}&origin={{$.Origin}}&sort={{$.Sort}}"
              {{if eq . $.Language}}aria-current="true"{{end}}>{{.}}</a>
         {{end}}
+      </div>
+    </div>
+  </div>
+  <div class="dropdown-menu">
+    <button type="button" class="btn-outline" aria-haspopup="menu" aria-expanded="false">
+      <i data-lucide="filter"></i>
+      {{if eq .Origin "user"}}Added by you{{else if eq .Origin "dependency"}}Dependencies{{else}}Origin{{end}}
+      <i data-lucide="chevron-down"></i>
+    </button>
+    <div data-popover aria-hidden="true" data-align="end">
+      <div role="menu">
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&sort={{.Sort}}">All repositories</a>
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&origin=user&sort={{.Sort}}"
+           {{if eq .Origin "user"}}aria-current="true"{{end}}>Added by you</a>
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&origin=dependency&sort={{.Sort}}"
+           {{if eq .Origin "dependency"}}aria-current="true"{{end}}>Dependencies</a>
       </div>
     </div>
   </div>
@@ -47,6 +64,7 @@
         <td>
           <a href="/repositories/{{.ID}}">{{trimscheme .URL}}</a>
           {{if .CloneError}}<span class="badge-destructive ml-1" role="img" aria-label="Clone error: {{.CloneError}}" data-tooltip="{{.CloneError}}"><i data-lucide="wifi-off"></i></span>{{end}}
+          {{if eq .Origin "dependency"}}<span class="badge-outline ml-1" data-tooltip="Added automatically from a dependency SBOM">dependency</span>{{end}}
           {{range .Branches}}{{template "branch-tag" .}}{{end}}
         </td>
         <td class="text-muted-foreground">{{if .Languages}}{{.Languages}}{{else}}-{{end}}</td>

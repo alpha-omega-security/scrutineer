@@ -21,6 +21,7 @@ func (s *Server) createRepositoryWithAudit(ctx context.Context, repo *db.Reposit
 
 // insertRepositoryWithAudit participates in the caller's mutation transaction.
 func insertRepositoryWithAudit(tx *gorm.DB, repo *db.Repository) (bool, error) {
+	requested := repo.Origin
 	insert := tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "url"}}, DoNothing: true,
 	}).Create(repo)
@@ -28,12 +29,28 @@ func insertRepositoryWithAudit(tx *gorm.DB, repo *db.Repository) (bool, error) {
 		return false, insert.Error
 	}
 	if insert.RowsAffected == 0 {
-		return false, tx.Where("url = ?", repo.URL).First(repo).Error
+		if err := tx.Where("url = ?", repo.URL).First(repo).Error; err != nil {
+			return false, err
+		}
+		return false, upgradeRepositoryOrigin(tx, repo, requested)
 	}
 	if err := logRepositoryMutation(tx, db.AuditEventRepositoryCreated, *repo); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// upgradeRepositoryOrigin promotes an existing dependency row to user when a
+// person adds the same URL by hand. It never downgrades a user row.
+func upgradeRepositoryOrigin(tx *gorm.DB, repo *db.Repository, requested string) error {
+	if requested != db.RepositoryOriginUser || repo.Origin != db.RepositoryOriginDependency {
+		return nil
+	}
+	if err := tx.Model(repo).UpdateColumn("origin", db.RepositoryOriginUser).Error; err != nil {
+		return err
+	}
+	repo.Origin = db.RepositoryOriginUser
+	return nil
 }
 
 func deleteRepositoryWithAudit(tx *gorm.DB, repo db.Repository) error {

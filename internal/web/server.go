@@ -934,6 +934,7 @@ type repoListFields struct {
 	Health     db.RepositoryHealth
 	CloneError string
 	DiskBytes  int64
+	Origin     string
 }
 
 type repoRow struct {
@@ -982,6 +983,12 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		// languages is a ", "-joined list; wrapping both sides lets one
 		// LIKE match start/middle/end/only without four OR clauses.
 		q = q.Where("LOWER(', ' || languages || ', ') LIKE LOWER(?)", "%, "+lang+", %")
+	}
+	origin := r.URL.Query().Get("origin")
+	if origin == db.RepositoryOriginUser || origin == db.RepositoryOriginDependency {
+		q = q.Where("origin = ?", origin)
+	} else {
+		origin = ""
 	}
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 	if search != "" {
@@ -1138,7 +1145,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 
 	data := map[string]any{
 		"Rows": rows, "Page": page, "Language": lang, "Sort": sort, "Languages": languages,
-		"Q": search,
+		"Q": search, "Origin": origin,
 	}
 	if isHX(r) {
 		s.render(w, r, "repo_list.html", data)
@@ -1677,7 +1684,7 @@ func (s *Server) addRepoAndScan(w http.ResponseWriter, r *http.Request, repoURL 
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	repo, _, err := s.createOrTriageRepo(r.Context(), input, "", true)
+	repo, _, err := s.createOrTriageRepo(r.Context(), input, "", true, db.RepositoryOriginUser)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -2287,7 +2294,7 @@ func (s *Server) repoCreate(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(r.FormValue("ref")); ref != "" {
 		input.Branch = ref
 	}
-	repo, _, err := s.createOrTriageRepo(r.Context(), input, r.FormValue("model"), true)
+	repo, _, err := s.createOrTriageRepo(r.Context(), input, r.FormValue("model"), true, db.RepositoryOriginUser)
 	if err != nil {
 		s.repoCreateError(w, r, "Couldn't add repository", err, http.StatusInternalServerError)
 		return
@@ -2420,7 +2427,7 @@ func (s *Server) repoBulkCreate(w http.ResponseWriter, r *http.Request) {
 // It creates the Repository row and its audit event, then enqueues the default
 // skill when the row is new and triage is true. isNew reports whether the repo was
 // actually created (so callers can distinguish "queued" from "already present").
-func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool) (db.Repository, bool, error) {
+func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool, origin string) (db.Repository, bool, error) {
 	if input.Local {
 		path := strings.TrimPrefix(input.CloneURL, LocalScheme)
 		info, err := os.Stat(path)
@@ -2448,6 +2455,10 @@ func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model 
 		Name:    input.Name,
 		Owner:   input.Owner,
 		HTMLURL: DefaultHTMLURL(input.CloneURL),
+		Origin:  origin,
+	}
+	if repo.Origin == "" {
+		repo.Origin = db.RepositoryOriginUser
 	}
 	if input.Owner != "" {
 		repo.FullName = input.Owner + "/" + input.Name

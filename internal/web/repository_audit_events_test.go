@@ -94,7 +94,7 @@ func TestRepositoryAuditConcurrentCreate(t *testing.T) {
 			<-start
 			_, created, err := s.createOrTriageRepo(context.Background(), RepoInput{
 				CloneURL: "https://github.com/acme/widget", Name: "widget", Owner: "acme",
-			}, "", false)
+			}, "", false, db.RepositoryOriginUser)
 			results <- created
 			errs <- err
 		})
@@ -129,7 +129,7 @@ func TestRepositoryAuditExistingRepository(t *testing.T) {
 	failFindingAuditInsert(t, s)
 	got, created, err := s.createOrTriageRepo(context.Background(), RepoInput{
 		CloneURL: repo.URL, Name: "submitted", Owner: "different",
-	}, "", false)
+	}, "", false, db.RepositoryOriginUser)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,5 +290,37 @@ func TestRepositoryAuditDeleteInFlight(t *testing.T) {
 	}
 	if len(repositoryAuditEvents(t, s)) != 0 {
 		t.Fatal("rejected deletion created an event")
+	}
+}
+
+func TestCreateOrTriageRepo_originUpgradeNeverDowngrades(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	in := RepoInput{CloneURL: "https://github.com/acme/widget", Name: "widget", Owner: "acme"}
+	ctx := context.Background()
+
+	if _, _, err := s.createOrTriageRepo(ctx, in, "", false, db.RepositoryOriginDependency); err != nil {
+		t.Fatal(err)
+	}
+	got, created, err := s.createOrTriageRepo(ctx, in, "", false, db.RepositoryOriginUser)
+	if err != nil || created {
+		t.Fatalf("created = %v, err = %v", created, err)
+	}
+	if got.Origin != db.RepositoryOriginUser {
+		t.Errorf("returned origin = %q, want user", got.Origin)
+	}
+	var stored db.Repository
+	s.DB.First(&stored, got.ID)
+	if stored.Origin != db.RepositoryOriginUser {
+		t.Errorf("stored origin = %q, want user", stored.Origin)
+	}
+
+	got, _, err = s.createOrTriageRepo(ctx, in, "", false, db.RepositoryOriginDependency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.DB.First(&stored, got.ID)
+	if got.Origin != db.RepositoryOriginUser || stored.Origin != db.RepositoryOriginUser {
+		t.Errorf("dependency request downgraded origin: returned %q stored %q", got.Origin, stored.Origin)
 	}
 }

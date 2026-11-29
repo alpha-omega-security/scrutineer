@@ -159,7 +159,7 @@ func TestRepoList_projectsRenderedRepositoryColumns(t *testing.T) {
 		selectClause = strings.ReplaceAll(selectClause, "repositories.", "")
 		return strings.ReplaceAll(selectClause, " ", "")
 	}
-	const wantProjection = "id,url,languages,health,clone_error,disk_bytes"
+	const wantProjection = "id,url,languages,health,clone_error,disk_bytes,origin"
 	if got := projection(*listSQL); got != wantProjection {
 		t.Errorf("repository list query projection = %s, want %s", got, wantProjection)
 	}

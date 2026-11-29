@@ -184,6 +184,7 @@ func ensureImportRepoWith(database *gorm.DB, repoURL string) (db.Repository, err
 		Name:    input.Name,
 		Owner:   input.Owner,
 		HTMLURL: DefaultHTMLURL(input.CloneURL),
+		Origin:  db.RepositoryOriginUser,
 	}
 	if input.Owner != "" {
 		repo.FullName = input.Owner + "/" + input.Name

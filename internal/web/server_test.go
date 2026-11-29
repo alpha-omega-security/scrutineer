@@ -5978,3 +5978,36 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoList_originFilterAndBadge(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.DB.Create(&db.Repository{URL: "https://x/by-hand", Name: "a"})
+	s.DB.Create(&db.Repository{URL: "https://x/a-dep", Name: "b", Origin: db.RepositoryOriginDependency})
+
+	const badge = "Added automatically from a dependency SBOM"
+	for _, tc := range []struct {
+		query         string
+		hand, dep, bg bool
+	}{
+		{"", true, true, true},
+		{"?origin=dependency", false, true, true},
+		{"?origin=user", true, false, false},
+		{"?origin=bogus", true, true, true},
+	} {
+		w := getPage(t, s, "/"+tc.query)
+		if w.Code != 200 {
+			t.Fatalf("%q: status %d", tc.query, w.Code)
+		}
+		body := w.Body.String()
+		if got := strings.Contains(body, "x/by-hand"); got != tc.hand {
+			t.Errorf("%q: by-hand listed = %v, want %v", tc.query, got, tc.hand)
+		}
+		if got := strings.Contains(body, "x/a-dep"); got != tc.dep {
+			t.Errorf("%q: dependency listed = %v, want %v", tc.query, got, tc.dep)
+		}
+		if got := strings.Contains(body, badge); got != tc.bg {
+			t.Errorf("%q: badge shown = %v, want %v", tc.query, got, tc.bg)
+		}
+	}
+}

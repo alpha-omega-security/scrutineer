@@ -15,7 +15,7 @@ func TestCreateOrTriageRepo_recordsSubmittedSubproject(t *testing.T) {
 	repo, _, err := s.createOrTriageRepo(context.Background(), RepoInput{
 		CloneURL: "https://github.com/rails/rails", Owner: "rails", Name: "rails",
 		SubPath: "activesupport",
-	}, "", true)
+	}, "", true, db.RepositoryOriginUser)
 	if err != nil {
 		t.Fatalf("createOrTriageRepo: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestCreateOrTriageRepo_rejectsTraversalSubPath(t *testing.T) {
 	_, _, err := s.createOrTriageRepo(context.Background(), RepoInput{
 		CloneURL: "https://github.com/rails/rails", Owner: "rails", Name: "rails",
 		SubPath: "../etc",
-	}, "", true)
+	}, "", true, db.RepositoryOriginUser)
 	if err == nil {
 		t.Fatal("expected error for traversal sub_path, got nil")
 	}

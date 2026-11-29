@@ -6,6 +6,7 @@
     <h2 class="text-2xl font-semibold mt-1 flex items-center gap-2">
       <i data-lucide="folder-git-2"></i> {{.Repo.Name}}
       <span class="text-muted-foreground font-normal text-lg">#{{.Repo.ID}}</span>
+      {{if eq .Repo.Origin "dependency"}}<span class="badge-outline" data-tooltip="Added automatically from a dependency SBOM. Add it again from New repository to mark it as added by you.">dependency</span>{{end}}
     </h2>
     {{if .Repo.IsLocal}}
     <span class="text-sm text-muted-foreground inline-flex items-center gap-1">
@@ -241,7 +242,7 @@
           <dt class="text-sm text-muted-foreground font-semibold flex items-center gap-2 self-start"><i data-lucide="calendar-clock"></i> Scheduled scans</dt>
           <dd class="text-sm min-w-0">
           {{$sched := .Repo.ScanSchedule}}
-          {{$effective := $sched}}{{if not $effective}}{{$effective = .GlobalScanSchedule}}{{end}}
+          {{$effective := $sched}}{{if and (not $effective) (ne .Repo.Origin "dependency")}}{{$effective = .GlobalScanSchedule}}{{end}}
           {{if and $effective (ne $effective "off")}}
             <p>
               <code>{{$effective}}</code>{{if not $sched}} <span class="text-muted-foreground">(global default)</span>{{end}}

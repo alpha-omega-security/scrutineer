@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"errors"
+
+	"scrutineer/internal/db"
 )
 
 func (s *Server) bulkImportRepo(ctx context.Context, input RepoInput, model string, rescan bool) (created, queued bool, err error) {
-	repo, created, err := s.createOrTriageRepo(ctx, input, model, false)
+	repo, created, err := s.createOrTriageRepo(ctx, input, model, false, db.RepositoryOriginUser)
 	if err != nil {
 		return created, false, err
 	}
