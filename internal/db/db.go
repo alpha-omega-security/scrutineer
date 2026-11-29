@@ -1753,6 +1753,13 @@ func OpenBackend(opts Options) (*gorm.DB, error) {
 const postgresMigrationLock int64 = 0x736372757469
 const postgresSchemaVersionKey = "database_schema_version"
 
+// MigrationSettingKeys lists the settings rows that migrate writes itself.
+// Every freshly migrated database already has them, so a copy between
+// databases must skip them.
+func MigrationSettingKeys() []string {
+	return []string{postgresSchemaVersionKey, repositoryOriginBackfillKey}
+}
+
 // Models lists every GORM model the schema migrates.
 func Models() []any {
 	return []any{
