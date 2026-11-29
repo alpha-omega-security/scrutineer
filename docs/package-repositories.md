@@ -53,14 +53,16 @@ rubygems.org. A scanned repository's own `.bundle/config` outranks the user
 config, so it can override the mirror itself as well as set `fallback_timeout`.
 Plain `gem install` is not covered.
 
-Each scan gets its own Maven settings file, generated from the scan's egress
-proxy and mounted read-only at `/scan-config`. It is removed when the scan ends.
-When `maven` is set the file holds a mirror of `central`. It also holds an
-`https` proxy entry pointing at the scan's egress proxy, because Maven does not
-read `HTTPS_PROXY`. Scans under `--hardened` always get the file so Maven can
-reach any granted host, Maven Central included. Maven Central still needs an
-egress grant under `--hardened` like any other host. The proxy entry carries the
-scan's proxy credential, which the container already sees in `HTTPS_PROXY`.
+Each scan gets its own Maven settings file, mounted read-only at
+`/scan-config`. It is removed when the scan ends. Any left behind by a killed
+process are removed at startup. When `maven` is set the file holds a
+mirror of `central`. Under `--hardened` it also holds an `https` proxy entry
+pointing at the scan's egress proxy, because Maven does not read `HTTPS_PROXY`.
+Scans under `--hardened` always get the file so Maven can reach any granted
+host, Maven Central included (which still needs an egress grant). Without
+`--hardened` the file holds only the mirror, so Maven connects as it otherwise
+would. The proxy entry carries the scan's proxy credential, which the container
+already sees in `HTTPS_PROXY`.
 Scrutineer sets `MAVEN_ARGS` so Maven reads the file as global settings. Global
 settings are used rather than user settings so a project's own `-s` file or
 `~/.m2/settings.xml` still applies on top. A mirror there with

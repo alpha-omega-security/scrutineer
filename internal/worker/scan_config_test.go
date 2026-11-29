@@ -104,7 +104,7 @@ func TestMavenSettings(t *testing.T) {
 
 func readMavenSettings(t *testing.T, d ContainerRunner) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(d.mavenSettingsDir, filepath.FromSlash(mavenSettingsPath)))
+	b, err := os.ReadFile(filepath.Join(d.scanConfigDir, filepath.FromSlash(mavenSettingsPath)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPrepareScanConfig_HardenedSidecarProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := d.mavenSettingsDir
+	dir := d.scanConfigDir
 	got := readMavenSettings(t, d)
 	for _, want := range []string{"<host>10.89.1.2</host>", "<port>3128</port>", "<password>tok</password>", "<url>" + repo + "</url>"} {
 		if !strings.Contains(got, want) {
@@ -175,10 +175,11 @@ func TestPrepareScanConfig_HostProxyNotHardened(t *testing.T) {
 	}
 	defer cleanup()
 	got := readMavenSettings(t, d)
-	for _, want := range []string{"<host>host.docker.internal</host>", "<port>41234</port>"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("settings missing %q: %s", want, got)
-		}
+	if want := "<url>https://pkgs.example.com/maven/</url>"; !strings.Contains(got, want) {
+		t.Errorf("settings missing %q: %s", want, got)
+	}
+	if strings.Contains(got, "<proxies>") {
+		t.Errorf("non-hardened settings must not hold a proxy entry: %s", got)
 	}
 }
 
@@ -193,8 +194,8 @@ func TestPrepareScanConfig_SkipsWhenNotNeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	if d.mavenSettingsDir != "" {
-		t.Errorf("mavenSettingsDir = %q, want empty", d.mavenSettingsDir)
+	if d.scanConfigDir != "" {
+		t.Errorf("scanConfigDir = %q, want empty", d.scanConfigDir)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {

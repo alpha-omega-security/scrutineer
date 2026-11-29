@@ -1208,6 +1208,10 @@ func setupRunner(f *flags, cfg *config.Config, log *slog.Logger) (worker.SkillRu
 	if err != nil {
 		return nil, "", err
 	}
+	scanConfigDir := scanConfigRoot(f.dataDir)
+	if err := removeScanConfigRoot(scanConfigDir); err != nil {
+		log.Warn("stale scan config sweep failed", "err", err)
+	}
 	policies, err := egressPolicyGrants(cfg)
 	if err != nil {
 		return nil, "", err
@@ -1308,7 +1312,7 @@ func setupRunner(f *flags, cfg *config.Config, log *slog.Logger) (worker.SkillRu
 		PackageEnv:         packageEnv,
 		PackageConfigDir:   packageConfigDir,
 		MavenRepository:    mavenRepository(cfg),
-		ScanConfigRoot:     scanConfigRoot(f.dataDir),
+		ScanConfigRoot:     scanConfigDir,
 		OpencodeProviders:  opencodeProviders,
 		OpencodeReadiness:  worker.NewOpencodeReadinessCache(),
 		CodexAccountAuth:   worker.NewCodexAccountAuth(f.codexAuthFile),
@@ -1723,14 +1727,22 @@ func warnPackageRepositoriesIgnored(cfg *config.Config, log *slog.Logger) {
 
 // scanConfigRoot is the absolute directory for per-scan generated config. It
 // must be absolute because it becomes a bind mount source, which the container
-// runtime reads as a named volume otherwise. When the path cannot be resolved
-// it returns "" so the runner falls back to the (absolute) system temp dir.
+// runtime reads as a named volume otherwise.
 func scanConfigRoot(dataDir string) string {
 	root, err := filepath.Abs(filepath.Join(dataDir, "scan-config"))
 	if err != nil {
 		return ""
 	}
 	return root
+}
+
+// removeScanConfigRoot deletes per-scan config left behind by a process that
+// was killed mid-scan, since each directory holds a proxy credential.
+func removeScanConfigRoot(root string) error {
+	if root == "" {
+		return nil
+	}
+	return os.RemoveAll(root)
 }
 
 // mavenRepository returns the configured maven repository URL, or "" when

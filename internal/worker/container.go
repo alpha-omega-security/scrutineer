@@ -108,13 +108,13 @@ type ContainerRunner struct {
 	// central in the per-scan Maven settings. Empty means no mirror.
 	MavenRepository string
 	// ScanConfigRoot is a host directory under which each scan gets a private
-	// directory of generated config files (currently Maven settings), mounted
-	// read-only at ScanConfigMountDir and removed when the scan ends. Empty uses
-	// the system temp directory.
+	// directory of generated config files, mounted read-only at
+	// ScanConfigMountDir and removed when the scan ends. Empty uses the system
+	// temp directory.
 	ScanConfigRoot string
-	// mavenSettingsDir is this scan's generated config directory, set by
-	// prepareScanConfig. Empty means no Maven settings are mounted.
-	mavenSettingsDir string
+	// scanConfigDir is this scan's generated config directory, set by
+	// prepareScanConfig. Empty means nothing is mounted at ScanConfigMountDir.
+	scanConfigDir string
 	// OpencodeProviders contains provider-scoped images, credentials, state,
 	// config, and egress resolved from the operator's YAML configuration.
 	OpencodeProviders map[string]OpencodeProviderConfig
@@ -644,9 +644,9 @@ func (d ContainerRunner) buildContainerBaseArgs(absWork string, hnet hardenedNet
 	if d.PackageConfigDir != "" {
 		args = append(args, "-v", bindMount(d.PackageConfigDir, PackageConfigMountDir, d.SELinuxRelabel, "ro"))
 	}
-	if d.mavenSettingsDir != "" {
+	if d.scanConfigDir != "" {
 		args = append(args,
-			"-v", bindMount(d.mavenSettingsDir, ScanConfigMountDir, d.SELinuxRelabel, "ro"),
+			"-v", bindMount(d.scanConfigDir, ScanConfigMountDir, d.SELinuxRelabel, "ro"),
 			"-e", "MAVEN_ARGS=--global-settings "+ScanConfigMountDir+"/"+mavenSettingsPath,
 		)
 	}

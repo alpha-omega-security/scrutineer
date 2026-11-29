@@ -1874,6 +1874,26 @@ func TestPackageRepositorySettings_RelativeDataDirIsAbsolute(t *testing.T) {
 	}
 }
 
+func TestRemoveScanConfigRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scan-config")
+	file := filepath.Join(root, "scan-123", "maven", "settings.xml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeScanConfigRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("scan config root still exists: %v", err)
+	}
+	if err := removeScanConfigRoot(""); err != nil {
+		t.Errorf("empty root: %v", err)
+	}
+}
+
 func TestMavenRepository(t *testing.T) {
 	if got := mavenRepository(nil); got != "" {
 		t.Errorf("nil config = %q, want empty", got)
