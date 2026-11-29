@@ -87,7 +87,7 @@
         <a role="menuitem" href="/?q={{$.Q}}&language={{$.Language}}&origin={{$.Origin}}&sort={{.}}"
            {{if and (not $.Priorities) (eq . (sortkey $.Sort))}}aria-current="true"{{end}}>{{.}}</a>
       {{end}}
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&language={{.Language}}"{{if .Priorities}} aria-current="true"{{end}}>priority</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&language={{.Language}}&origin={{.Origin}}"{{if .Priorities}} aria-current="true"{{end}}>priority</a>
     </div>
   </div>
 </div>

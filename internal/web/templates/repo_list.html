@@ -84,8 +84,8 @@
     </tbody>
   </table>
   {{template "pagination" .Page}}
-{{else if .Q}}
-  {{template "empty" (dict "Icon" "search-x" "Title" "No matches" "Body" "No repositories matched the search.")}}
+{{else if or .Q .Language .Origin}}
+  {{template "empty" (dict "Icon" "search-x" "Title" "No matches" "Body" "No repositories matched the search or filters.")}}
 {{else}}
   {{template "empty" (dict "Icon" "folder-git-2" "Title" "No repositories yet" "Body" "Add a git URL above to queue the first scan.")}}
 {{end}}

@@ -52,6 +52,7 @@ type PriorityInventory struct {
 type RepositoryPriority struct {
 	ID              uint
 	URL, Languages  string
+	Origin          string
 	Inventory       *PriorityInventory
 	Consumers       []PriorityConsumer
 	DirectConsumers int
@@ -143,7 +144,7 @@ func LoadRepositoryPriorities(g *gorm.DB, now time.Time) (*RepositoryPriorities,
 }
 
 func loadPriorityRepositories(g *gorm.DB) (map[uint]*RepositoryPriority, error) {
-	rows, err := g.Model(&Repository{}).Select("id, url, languages, archived, pushed_at, ecosystems_repo_data").Rows()
+	rows, err := g.Model(&Repository{}).Select("id, url, origin, languages, archived, pushed_at, ecosystems_repo_data").Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +155,7 @@ func loadPriorityRepositories(g *gorm.DB) (map[uint]*RepositoryPriority, error) 
 		if err := g.ScanRows(rows, &source); err != nil {
 			return nil, err
 		}
-		repo := &RepositoryPriority{ID: source.ID, URL: source.URL, Languages: source.Languages, PushedAt: source.PushedAt}
+		repo := &RepositoryPriority{ID: source.ID, URL: source.URL, Origin: source.Origin, Languages: source.Languages, PushedAt: source.PushedAt}
 		priorityMetadata(repo, source)
 		repo.usedPackages = map[priorityIdentity]bool{}
 		repos[repo.ID] = repo

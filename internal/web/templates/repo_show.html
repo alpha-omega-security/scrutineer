@@ -256,7 +256,7 @@
             {{$isCron := and $sched (ne $sched "off") (ne $sched "daily") (ne $sched "weekly")}}
             <form method="post" action="/repositories/{{.Repo.ID}}/schedule" class="form grid grid-cols-[auto_1fr_auto] gap-2 mt-2 items-center">
               <select class="select text-xs" name="scan_schedule">
-                <option value="" {{if not $sched}}selected{{end}}>Global default{{if .GlobalScanSchedule}} ({{.GlobalScanSchedule}}){{else}} (off){{end}}</option>
+                <option value="" {{if not $sched}}selected{{end}}>{{if eq .Repo.Origin "dependency"}}Not scheduled{{else}}Global default{{if .GlobalScanSchedule}} ({{.GlobalScanSchedule}}){{else}} (off){{end}}{{end}}</option>
                 <option value="off" {{if eq $sched "off"}}selected{{end}}>Off</option>
                 <option value="daily" {{if eq $sched "daily"}}selected{{end}}>Daily</option>
                 <option value="weekly" {{if eq $sched "weekly"}}selected{{end}}>Weekly</option>

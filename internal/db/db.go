@@ -1775,7 +1775,6 @@ func migrate(gdb *gorm.DB) error {
 	if err := preMigrate(gdb); err != nil {
 		return fmt.Errorf("premigrate: %w", err)
 	}
-	needsOriginBackfill := gdb.Migrator().HasTable(&Repository{}) && !gdb.Migrator().HasColumn(&Repository{}, "origin")
 	if gdb.Name() == string(DialectPostgres) && !gdb.Migrator().HasTable(&Scan{}) {
 		// Create both sides of the scans/findings cycle before adding foreign keys.
 		gdb.DisableForeignKeyConstraintWhenMigrating = true
@@ -1788,10 +1787,8 @@ func migrate(gdb *gorm.DB) error {
 	if err := gdb.AutoMigrate(Models()...); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
 	}
-	if needsOriginBackfill {
-		if err := backfillRepositoryOrigin(gdb); err != nil {
-			return err
-		}
+	if err := ensureRepositoryOriginBackfill(gdb); err != nil {
+		return fmt.Errorf("repository origin backfill: %w", err)
 	}
 	if err := gdb.Exec(`CREATE INDEX IF NOT EXISTS idx_scans_priority_id ON scans (status_priority, id DESC)`).Error; err != nil {
 		return err
@@ -1874,6 +1871,27 @@ func preMigrate(gdb *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+const repositoryOriginBackfillKey = "repository_origin_backfilled"
+
+// ensureRepositoryOriginBackfill runs the origin backfill once. The settings
+// marker, not the column, records completion so a failed backfill is retried
+// on the next start.
+func ensureRepositoryOriginBackfill(gdb *gorm.DB) error {
+	var n int64
+	if err := gdb.Model(&Setting{}).Where("key = ?", repositoryOriginBackfillKey).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return gdb.Transaction(func(tx *gorm.DB) error {
+		if err := backfillRepositoryOrigin(tx); err != nil {
+			return err
+		}
+		return SetSetting(tx, repositoryOriginBackfillKey, "1")
+	})
 }
 
 // backfillRepositoryOrigin marks repositories that SBOM resolution added

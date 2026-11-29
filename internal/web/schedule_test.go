@@ -722,3 +722,24 @@ func TestScheduleTick_globalDefaultSkipsDependencyRepos(t *testing.T) {
 		t.Error("dependency repo with its own schedule should still be scheduled")
 	}
 }
+
+func TestRepoShow_dependencyScheduleLabel(t *testing.T) {
+	s, _, done := scheduleTestServer(t, "abc", nil)
+	defer done()
+	if err := db.SetSetting(s.DB, db.SettingScanSchedule, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	dep := db.Repository{URL: "https://example.com/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+	user := db.Repository{URL: "https://example.com/user", Name: "user"}
+	s.DB.Create(&dep)
+	s.DB.Create(&user)
+
+	body := getPage(t, s, fmt.Sprintf("/repositories/%d", dep.ID)).Body.String()
+	if !strings.Contains(body, "Not scheduled") || strings.Contains(body, "Global default (") {
+		t.Error("dependency repo should show Not scheduled")
+	}
+	body = getPage(t, s, fmt.Sprintf("/repositories/%d", user.ID)).Body.String()
+	if !strings.Contains(body, "Global default (weekly)") {
+		t.Error("user repo should keep the global default label")
+	}
+}

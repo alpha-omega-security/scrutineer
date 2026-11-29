@@ -5979,6 +5979,17 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 	}
 }
 
+func TestRepoList_filteredEmptyState(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.DB.Create(&db.Repository{URL: "https://x/a-dep", Name: "b", Origin: db.RepositoryOriginDependency})
+
+	body := getPage(t, s, "/?origin=user").Body.String()
+	if !strings.Contains(body, "No matches") || strings.Contains(body, "No repositories yet") {
+		t.Error("filtered empty list should say no matches")
+	}
+}
+
 func TestRepoList_originFilterAndBadge(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
