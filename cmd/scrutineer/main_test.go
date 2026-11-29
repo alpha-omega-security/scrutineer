@@ -1883,15 +1883,11 @@ func TestRemoveScanConfigRoot(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeScanConfigRoot(root); err != nil {
-		t.Fatal(err)
-	}
+	removeScanConfigRoot(root, quietLog())
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("scan config root still exists: %v", err)
 	}
-	if err := removeScanConfigRoot(""); err != nil {
-		t.Errorf("empty root: %v", err)
-	}
+	removeScanConfigRoot("", quietLog())
 }
 
 func TestMavenRepository(t *testing.T) {

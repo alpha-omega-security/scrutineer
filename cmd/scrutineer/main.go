@@ -1209,9 +1209,7 @@ func setupRunner(f *flags, cfg *config.Config, log *slog.Logger) (worker.SkillRu
 		return nil, "", err
 	}
 	scanConfigDir := scanConfigRoot(f.dataDir)
-	if err := removeScanConfigRoot(scanConfigDir); err != nil {
-		log.Warn("stale scan config sweep failed", "err", err)
-	}
+	removeScanConfigRoot(scanConfigDir, log)
 	policies, err := egressPolicyGrants(cfg)
 	if err != nil {
 		return nil, "", err
@@ -1737,12 +1735,15 @@ func scanConfigRoot(dataDir string) string {
 }
 
 // removeScanConfigRoot deletes per-scan config left behind by a process that
-// was killed mid-scan, since each directory holds a proxy credential.
-func removeScanConfigRoot(root string) error {
+// was killed mid-scan, since each directory holds a proxy credential. An empty
+// root is skipped because the runner then falls back to the system temp dir.
+func removeScanConfigRoot(root string, log *slog.Logger) {
 	if root == "" {
-		return nil
+		return
 	}
-	return os.RemoveAll(root)
+	if err := os.RemoveAll(root); err != nil {
+		log.Warn("stale scan config sweep failed", "err", err)
+	}
 }
 
 // mavenRepository returns the configured maven repository URL, or "" when
