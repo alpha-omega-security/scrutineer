@@ -185,7 +185,7 @@ contains `kiro/auto`, so the image and config must supply a pinned adapter and
 that image.
 
 Before running the skill, Scrutineer checks each concrete provider egress host,
-then runs `opencode models <provider>` from `/tmp` in the selected
+then runs `opencode models` from `/tmp` in the selected
 language-profile image. This keeps repository OpenCode files out of the check.
 The selected `provider/model` must appear exactly in the output. Missing
 OpenCode binaries, adapter packages, supporting binaries, egress, and catalog
