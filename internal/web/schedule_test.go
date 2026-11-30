@@ -743,3 +743,24 @@ func TestRepoShow_dependencyScheduleLabel(t *testing.T) {
 		t.Error("user repo should keep the global default label")
 	}
 }
+
+func TestScheduleTick_dependencyWithoutScheduleIsNotSelected(t *testing.T) {
+	s, _, done := scheduleTestServer(t, "abc", nil)
+	defer done()
+	if err := db.SetSetting(s.DB, db.SettingScanSchedule, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	stale := now.Add(-time.Hour)
+	dep := db.Repository{URL: "https://example.com/dep", Name: "dep", Origin: db.RepositoryOriginDependency, NextScheduledScanAt: &stale}
+	s.DB.Create(&dep)
+
+	s.scheduleTick(context.Background(), now)
+
+	// A selected row would have its stale due time cleared by the guard.
+	var got db.Repository
+	s.DB.First(&got, dep.ID)
+	if got.NextScheduledScanAt == nil {
+		t.Error("dependency repo without a schedule was loaded by the tick")
+	}
+}

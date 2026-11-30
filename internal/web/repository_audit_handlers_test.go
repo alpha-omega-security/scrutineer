@@ -113,7 +113,7 @@ func testRepositoryAuditConcurrentDeleteResponse(t *testing.T, mode string) {
 	var logs bytes.Buffer
 	s.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError}))
 	repo := db.Repository{URL: "https://github.com/acme/widget", Name: "widget"}
-	if _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
+	if _, _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
 		t.Fatal(err)
 	}
 	deleteAfterRepositoryLookup(t, s, repo)

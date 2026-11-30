@@ -188,7 +188,7 @@ func TestRepositoryAuditDeleteHandlers(t *testing.T) {
 			defer done()
 			s.Worker.DataDir = t.TempDir()
 			repo := db.Repository{URL: "https://user:secret@example.com/widget?token=secret", Name: "widget", FullName: "acme/widget", ScanConfig: "secret-config", Metadata: "secret-metadata"}
-			if _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
+			if _, _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
 				t.Fatal(err)
 			}
 			w := deleteRepositoryRequest(t, s, repo.ID, api)
@@ -242,7 +242,7 @@ func TestRepositoryAuditDeleteRollback(t *testing.T) {
 			defer done()
 			s.Worker.DataDir = t.TempDir()
 			repo := db.Repository{URL: "https://github.com/acme/widget", Name: "widget"}
-			if _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
+			if _, _, err := s.createRepositoryWithAudit(context.Background(), &repo); err != nil {
 				t.Fatal(err)
 			}
 			scan := db.Scan{RepositoryID: repo.ID, Status: db.ScanDone}

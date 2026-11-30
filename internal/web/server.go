@@ -984,11 +984,9 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		// LIKE match start/middle/end/only without four OR clauses.
 		q = q.Where("LOWER(', ' || languages || ', ') LIKE LOWER(?)", "%, "+lang+", %")
 	}
-	origin := r.URL.Query().Get("origin")
-	if origin == db.RepositoryOriginUser || origin == db.RepositoryOriginDependency {
+	origin := validOrigin(r.URL.Query().Get("origin"))
+	if origin != "" {
 		q = q.Where("origin = ?", origin)
-	} else {
-		origin = ""
 	}
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 	if search != "" {
@@ -2423,19 +2421,47 @@ func (s *Server) repoBulkCreate(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, "/")
 }
 
-// createOrTriageRepo is the shared path for both single-add and bulk-add.
-// It creates the Repository row and its audit event, then enqueues the default
-// skill when the row is new and triage is true. isNew reports whether the repo was
-// actually created (so callers can distinguish "queued" from "already present").
+// createOrTriageRepo creates the Repository row through createRepoRow, then
+// enqueues the default skill when triage is true and the row is new or is a
+// scanless dependency it just promoted. isNew reports whether the repo was actually created (so callers can
+// distinguish "queued" from "already present").
 func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool, origin string) (db.Repository, bool, error) {
+	repo, isNew, promoted, err := s.createRepoRow(ctx, input, origin)
+	if err != nil || !triage {
+		return repo, isNew, err
+	}
+	if !isNew && input.Branch == "" && input.SubPath == "" && !s.promotedWithoutScans(repo, promoted) {
+		return repo, false, nil
+	}
+	_, err = s.enqueueDefaultTriage(ctx, repo, input, model, false)
+	return repo, isNew, err
+}
+
+// promotedWithoutScans reports a dependency promoted by hand that has never
+// been scanned, so it needs triage like a new repo.
+func (s *Server) promotedWithoutScans(repo db.Repository, promoted bool) bool {
+	if !promoted {
+		return false
+	}
+	var n int64
+	if err := s.DB.Model(&db.Scan{}).Where("repository_id = ?", repo.ID).Count(&n).Error; err != nil {
+		s.Log.Warn("count scans for promoted repo", "repo", repo.ID, "err", err)
+		return false
+	}
+	return n == 0
+}
+
+// createRepoRow validates the input and creates or promotes the Repository
+// row, without enqueuing any scan.
+func (s *Server) createRepoRow(ctx context.Context, input RepoInput, origin string) (repo db.Repository, isNew, promoted bool, err error) {
 	if input.Local {
 		path := strings.TrimPrefix(input.CloneURL, LocalScheme)
 		info, err := os.Stat(path)
 		if err != nil {
-			return db.Repository{}, false, fmt.Errorf("local path %s: %w", path, err)
+			return db.Repository{}, false, false, fmt.Errorf("local path %s: %w", path, err)
 		}
 		if !info.IsDir() {
-			return db.Repository{}, false, fmt.Errorf("local path %s is not a directory", path)
+			return db.Repository{}, false, false, fmt.Errorf("local path %s is not a directory", path)
 		}
 	}
 	// Reject a traversal attempt in a submitted sub-path (repo#../x) before it
@@ -2443,29 +2469,26 @@ func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model 
 	// dedupe.
 	cleanedSub, err := worker.CleanSubPath(input.SubPath)
 	if err != nil {
-		return db.Repository{}, false, err
+		return db.Repository{}, false, false, err
 	}
 	input.SubPath = cleanedSub
 	// Owner, FullName, and HTMLURL seed from ParseRepoInput so the orgs
 	// view groups newly added repos and finding-location links work before
 	// the metadata job has run; the metadata job later overwrites them
 	// with the canonical forge values.
-	repo := db.Repository{
+	repo = db.Repository{
 		URL:     input.CloneURL,
 		Name:    input.Name,
 		Owner:   input.Owner,
 		HTMLURL: DefaultHTMLURL(input.CloneURL),
 		Origin:  origin,
 	}
-	if repo.Origin == "" {
-		repo.Origin = db.RepositoryOriginUser
-	}
 	if input.Owner != "" {
 		repo.FullName = input.Owner + "/" + input.Name
 	}
-	isNew, err := s.createRepositoryWithAudit(ctx, &repo)
+	isNew, promoted, err = s.createRepositoryWithAudit(ctx, &repo)
 	if err != nil {
-		return repo, false, err
+		return repo, false, false, err
 	}
 	// Eagerly warm the ecosyste.ms cache for a freshly added remote repo, in
 	// parallel with the triage enqueue below. Local repos have no
@@ -2483,14 +2506,7 @@ func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model 
 			s.Log.Warn("ensure submitted subproject", "repo", repo.ID, "path", input.SubPath, "err", err)
 		}
 	}
-	if !triage {
-		return repo, isNew, nil
-	}
-	if !isNew && input.Branch == "" && input.SubPath == "" {
-		return repo, false, nil
-	}
-	_, err = s.enqueueDefaultTriage(ctx, repo, input, model, false)
-	return repo, isNew, err
+	return repo, isNew, promoted, nil
 }
 
 func (s *Server) enqueueDefaultTriage(ctx context.Context, repo db.Repository, input RepoInput, model string, skipOpen bool) (bool, error) {
@@ -3037,7 +3053,16 @@ func (s *Server) repoScan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.promoteScanned(r.Context(), repo.ID)
 	s.redirect(w, r, fmt.Sprintf("/repositories/%d", repo.ID))
+}
+
+// promoteScanned marks a dependency as added by the user once a scan of it was
+// queued. A failure is logged and never fails the request.
+func (s *Server) promoteScanned(ctx context.Context, repoID uint) {
+	if err := s.promoteRepositoryOrigin(ctx, repoID); err != nil {
+		s.Log.Warn("promote repository origin", "repo", repoID, "err", err)
+	}
 }
 
 func (s *Server) repoDiffScan(w http.ResponseWriter, r *http.Request, repo db.Repository, groupMax float64) {
@@ -3056,6 +3081,9 @@ func (s *Server) repoDiffScan(w http.ResponseWriter, r *http.Request, repo db.Re
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if queued > 0 {
+		s.promoteScanned(r.Context(), repo.ID)
 	}
 	setFlash(w, Flash{Category: successKey, Title: fmt.Sprintf("Diff rescan queued %d scan(s)", queued)})
 	s.redirect(w, r, fmt.Sprintf("/repositories/%d#rt3", repo.ID))
@@ -3231,6 +3259,9 @@ func (s *Server) repoScanAll(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		queued++
+	}
+	if queued > 0 {
+		s.promoteScanned(r.Context(), repo.ID)
 	}
 	setFlash(w, scanAllToast(queued, skipped, errored))
 	// Land on the Scans tab so the operator can watch the jobs run.

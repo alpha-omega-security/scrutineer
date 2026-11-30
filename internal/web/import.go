@@ -189,7 +189,7 @@ func ensureImportRepoWith(database *gorm.DB, repoURL string) (db.Repository, err
 	if input.Owner != "" {
 		repo.FullName = input.Owner + "/" + input.Name
 	}
-	if _, err := insertRepositoryWithAudit(database, &repo); err != nil {
+	if _, _, err := insertRepositoryWithAudit(database, &repo); err != nil {
 		return db.Repository{}, err
 	}
 	return repo, nil

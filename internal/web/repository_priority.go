@@ -72,7 +72,7 @@ func (s *Server) repoPriorities(w http.ResponseWriter, r *http.Request) {
 	start := min((page.N-1)*perPage, len(rows))
 	data := map[string]any{
 		"Priorities": true, "Rows": rows[start:min(start+perPage, len(rows))], "Page": page, "Cohort": view,
-		sortTemplateKey: joinSort(key, dir), "Q": query.Get("q"), "Queue": query.Get("queue"), "Language": query.Get("language"), "Origin": priorityOrigin(query.Get("origin")),
+		sortTemplateKey: joinSort(key, dir), "Q": query.Get("q"), "Queue": query.Get("queue"), "Language": query.Get("language"), "Origin": validOrigin(query.Get("origin")),
 		"InventorySkillID": inventorySkill.ID,
 	}
 	if isHX(r) {
@@ -90,7 +90,7 @@ func priorityMatches(repo *db.RepositoryPriority, r *http.Request) bool {
 	if language := query.Get("language"); language != "" && !slices.ContainsFunc(strings.Split(repo.Languages, ","), func(l string) bool { return strings.EqualFold(strings.TrimSpace(l), language) }) {
 		return false
 	}
-	if origin := priorityOrigin(query.Get("origin")); origin != "" && repo.Origin != origin {
+	if origin := validOrigin(query.Get("origin")); origin != "" && repo.Origin != origin {
 		return false
 	}
 	switch query.Get("queue") {
@@ -104,7 +104,8 @@ func priorityMatches(repo *db.RepositoryPriority, r *http.Request) bool {
 	return true
 }
 
-func priorityOrigin(v string) string {
+// validOrigin returns v when it names a known origin and "" otherwise.
+func validOrigin(v string) string {
 	if v == db.RepositoryOriginUser || v == db.RepositoryOriginDependency {
 		return v
 	}

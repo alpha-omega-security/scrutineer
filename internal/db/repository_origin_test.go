@@ -26,10 +26,11 @@ func TestBackfillRepositoryOrigin(t *testing.T) {
 		}
 		return r
 	}
-	a, b, c, d, e := mk("a"), mk("b"), mk("c"), mk("d"), mk("e")
+	a, b, c, d, e, f, other := mk("a"), mk("b"), mk("c"), mk("d"), mk("e"), mk("f"), mk("other")
 	generated := SBOMUpload{Name: "g", Origin: SBOMOriginGenerated, Packages: []SBOMPackage{
 		{Name: "a", SourceRepositoryID: &a.ID},
 		{Name: "b", SourceRepositoryID: &b.ID},
+		{Name: "f", SourceRepositoryID: &f.ID},
 	}}
 	uploaded := SBOMUpload{Name: "u", Origin: SBOMOriginUploaded, Packages: []SBOMPackage{
 		{Name: "c", Scope: "direct", SourceRepositoryID: &c.ID},
@@ -44,6 +45,15 @@ func TestBackfillRepositoryOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// f has no scan of its own but holds a finding, so a person used it.
+	otherScan := Scan{RepositoryID: other.ID}
+	if err := gdb.Create(&otherScan).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&Finding{ScanID: otherScan.ID, RepositoryID: f.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	if err := backfillRepositoryOrigin(gdb); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +64,7 @@ func TestBackfillRepositoryOrigin(t *testing.T) {
 		c.ID: RepositoryOriginUser,
 		d.ID: RepositoryOriginDependency,
 		e.ID: RepositoryOriginUser,
+		f.ID: RepositoryOriginUser,
 	}
 	for id, origin := range want {
 		var got Repository

@@ -166,10 +166,7 @@ type Repository struct {
 	// cron expression. Empty inherits the global scan_schedule setting;
 	// "off" disables scheduling even when a global default is set.
 	ScanSchedule string
-	// Origin records how the repository was added: user for a person (add
-	// form, bulk add, org import, audit, import) and dependency when SBOM
-	// resolution added it without queueing a scan. Adding the URL again by
-	// hand upgrades dependency to user.
+	// Origin is user for a repository a person added and dependency for one SBOM resolution added.
 	Origin string `gorm:"index;not null;default:user"`
 	// UpstreamURL, when set, names the upstream this repository is a
 	// pushed staging copy of (no forge fork relationship). The scheduler
@@ -1902,11 +1899,12 @@ func ensureRepositoryOriginBackfill(gdb *gorm.DB) error {
 }
 
 // backfillRepositoryOrigin marks repositories that SBOM resolution added
-// without a queued scan as dependencies: no scans yet and linked from a
+// without a queued scan as dependencies: no scans or findings and linked from a
 // package of a generated upload or a transitive package.
 func backfillRepositoryOrigin(gdb *gorm.DB) error {
 	err := gdb.Exec(`UPDATE repositories SET origin = 'dependency'
 WHERE NOT EXISTS (SELECT 1 FROM scans WHERE scans.repository_id = repositories.id)
+AND NOT EXISTS (SELECT 1 FROM findings WHERE findings.repository_id = repositories.id)
 AND EXISTS (
   SELECT 1 FROM sbom_packages
   JOIN sbom_uploads ON sbom_uploads.id = sbom_packages.sbom_upload_id

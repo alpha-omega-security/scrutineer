@@ -9,48 +9,68 @@ import (
 	"scrutineer/internal/db"
 )
 
-func (s *Server) createRepositoryWithAudit(ctx context.Context, repo *db.Repository) (bool, error) {
-	var created bool
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (s *Server) createRepositoryWithAudit(ctx context.Context, repo *db.Repository) (created, promoted bool, err error) {
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		created, err = insertRepositoryWithAudit(tx, repo)
+		created, promoted, err = insertRepositoryWithAudit(tx, repo)
 		return err
 	})
-	return created && err == nil, err
+	if err != nil {
+		return false, false, err
+	}
+	return created, promoted, nil
 }
 
 // insertRepositoryWithAudit participates in the caller's mutation transaction.
-func insertRepositoryWithAudit(tx *gorm.DB, repo *db.Repository) (bool, error) {
+// promoted reports that an existing dependency row became a user row.
+func insertRepositoryWithAudit(tx *gorm.DB, repo *db.Repository) (created, promoted bool, err error) {
 	requested := repo.Origin
 	insert := tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "url"}}, DoNothing: true,
 	}).Create(repo)
 	if insert.Error != nil {
-		return false, insert.Error
+		return false, false, insert.Error
 	}
 	if insert.RowsAffected == 0 {
 		if err := tx.Where("url = ?", repo.URL).First(repo).Error; err != nil {
-			return false, err
+			return false, false, err
 		}
-		return false, upgradeRepositoryOrigin(tx, repo, requested)
+		promoted, err := upgradeRepositoryOrigin(tx, repo, requested)
+		return false, promoted, err
 	}
 	if err := logRepositoryMutation(tx, db.AuditEventRepositoryCreated, *repo); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+	return true, false, nil
 }
 
 // upgradeRepositoryOrigin promotes an existing dependency row to user when a
 // person adds the same URL by hand. It never downgrades a user row.
-func upgradeRepositoryOrigin(tx *gorm.DB, repo *db.Repository, requested string) error {
+func upgradeRepositoryOrigin(tx *gorm.DB, repo *db.Repository, requested string) (bool, error) {
 	if requested != db.RepositoryOriginUser || repo.Origin != db.RepositoryOriginDependency {
-		return nil
+		return false, nil
 	}
-	if err := tx.Model(repo).UpdateColumn("origin", db.RepositoryOriginUser).Error; err != nil {
-		return err
+	promoted, err := promoteOrigin(tx, repo.ID)
+	if err != nil || !promoted {
+		return false, err
 	}
 	repo.Origin = db.RepositoryOriginUser
-	return nil
+	return true, nil
+}
+
+// promoteOrigin flips one dependency row to user and reports whether it did.
+func promoteOrigin(tx *gorm.DB, repoID uint) (bool, error) {
+	res := tx.Model(&db.Repository{}).
+		Where("id = ? AND origin = ?", repoID, db.RepositoryOriginDependency).
+		UpdateColumn("origin", db.RepositoryOriginUser)
+	return res.RowsAffected > 0, res.Error
+}
+
+// promoteRepositoryOrigin marks a dependency as added by the user once a scan
+// of it has been queued from its page.
+func (s *Server) promoteRepositoryOrigin(ctx context.Context, repoID uint) error {
+	_, err := promoteOrigin(s.DB.WithContext(ctx), repoID)
+	return err
 }
 
 func deleteRepositoryWithAudit(tx *gorm.DB, repo db.Repository) error {
