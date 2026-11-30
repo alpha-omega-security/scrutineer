@@ -70,6 +70,16 @@ func TestOpencodeConfigWithAPIKey(t *testing.T) {
 			`{"provider":{"groq":{"npm":"x","options":{"apiKey":"` + ref + `","baseURL":"https://h/v1"}}}}`},
 		{`{"provider":{"groq":{"options":{"apiKey":"{file:/k}"}}}}`,
 			`{"provider":{"groq":{"options":{"apiKey":"{file:/k}"}}}}`},
+		{"{}", `{"provider":{"groq":{"options":{"apiKey":"` + ref + `"}}}}`},
+		// A native providers entry takes the key in settings, with no legacy entry.
+		{`{"providers":{"groq":{"settings":{"baseURL":"https://h/v1"}}}}`,
+			`{"providers":{"groq":{"settings":{"apiKey":"` + ref + `","baseURL":"https://h/v1"}}}}`},
+		{`{"providers":{"groq":{}}}`, `{"providers":{"groq":{"settings":{"apiKey":"` + ref + `"}}}}`},
+		{`{"providers":{"groq":{"settings":{"apiKey":"{file:/k}"}}}}`,
+			`{"providers":{"groq":{"settings":{"apiKey":"{file:/k}"}}}}`},
+		// A native entry for another provider leaves this one on the legacy path.
+		{`{"providers":{"other":{}}}`,
+			`{"provider":{"groq":{"options":{"apiKey":"` + ref + `"}}},"providers":{"other":{}}}`},
 	}
 	for _, c := range cases {
 		got, err := OpencodeConfigWithAPIKey(c.in, "groq")
@@ -77,7 +87,8 @@ func TestOpencodeConfigWithAPIKey(t *testing.T) {
 			t.Errorf("OpencodeConfigWithAPIKey(%q) = %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	for _, bad := range []string{"// comment\n{}", `{"provider":[]}`, `{"provider":{"groq":{"options":"x"}}}`} {
+	for _, bad := range []string{"// comment\n{}", "null", `{"provider":[]}`,
+		`{"provider":{"groq":{"options":"x"}}}`, `{"providers":{"groq":{"settings":"x"}}}`} {
 		if _, err := OpencodeConfigWithAPIKey(bad, "groq"); err == nil {
 			t.Errorf("OpencodeConfigWithAPIKey(%q) accepted invalid config", bad)
 		}

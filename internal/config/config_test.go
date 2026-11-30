@@ -311,6 +311,11 @@ func TestLoad_rejectsInvalidOpencodeProviders(t *testing.T) {
 			want: "managed by scrutineer",
 		},
 		{
+			name: "api key variable",
+			yaml: "opencode:\n  providers:\n    groq:\n      api_key_env: GROQ_API_KEY\n      pass_env: [SCRUTINEER_OPENCODE_API_KEY]\n      egress_allow: [api.groq.com]\n",
+			want: "managed by scrutineer",
+		},
+		{
 			name: "state and inline key",
 			yaml: "opencode:\n  providers:\n    xai:\n      api_key_env: XAI_API_KEY\n      state_dir: ./xai-state\n",
 			want: "cannot be combined",

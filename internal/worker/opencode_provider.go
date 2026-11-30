@@ -57,16 +57,17 @@ type opencodeAuthEntry struct {
 // {env:} placeholder instead.
 const OpencodeAPIKeyVar = "SCRUTINEER_OPENCODE_API_KEY"
 
-// OpencodeConfigWithAPIKey returns content with options.apiKey for the
-// provider id set to an {env:} reference to OpencodeAPIKeyVar. An empty
-// content yields a config holding only that reference. An apiKey the
-// operator already set is kept. content must be plain JSON, since a JSONC
-// rewrite would lose its comments.
+// OpencodeConfigWithAPIKey sets the provider's API key to an {env:}
+// reference to OpencodeAPIKeyVar. content must be plain JSON, since a rewrite
+// would drop JSONC comments.
 func OpencodeConfigWithAPIKey(content, id string) (string, error) {
 	doc := map[string]any{}
 	if strings.TrimSpace(content) != "" {
 		if err := json.Unmarshal([]byte(content), &doc); err != nil {
 			return "", fmt.Errorf("config_file must be plain JSON when api_key_env is set: %w", err)
+		}
+		if doc == nil {
+			return "", fmt.Errorf("config_file must be plain JSON when api_key_env is set: the root is null, not an object")
 		}
 	}
 	section := func(parent map[string]any, key string) (map[string]any, error) {
@@ -81,20 +82,22 @@ func OpencodeConfigWithAPIKey(content, id string) (string, error) {
 			return nil, fmt.Errorf("config_file field %q is not an object", key)
 		}
 	}
-	providers, err := section(doc, "provider")
-	if err != nil {
-		return "", err
+	// OpenCode 2 keeps a native providers.<id> entry over a legacy
+	// provider.<id> one, so the key goes in whichever the operator wrote.
+	path := []string{"provider", id, "options"}
+	if native, ok := doc["providers"].(map[string]any); ok && native[id] != nil {
+		path = []string{"providers", id, "settings"}
 	}
-	provider, err := section(providers, id)
-	if err != nil {
-		return "", err
+	target := doc
+	for _, key := range path {
+		next, err := section(target, key)
+		if err != nil {
+			return "", err
+		}
+		target = next
 	}
-	options, err := section(provider, "options")
-	if err != nil {
-		return "", err
-	}
-	if _, set := options["apiKey"]; !set {
-		options["apiKey"] = "{env:" + OpencodeAPIKeyVar + "}"
+	if _, set := target["apiKey"]; !set {
+		target["apiKey"] = "{env:" + OpencodeAPIKeyVar + "}"
 	}
 	out, err := json.Marshal(doc)
 	if err != nil {

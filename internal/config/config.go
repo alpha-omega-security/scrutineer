@@ -341,7 +341,9 @@ var reservedOpencodePassEnv = map[string]bool{
 	"OPENCODE_DISABLE_SHARE":        true,
 	"OPENCODE_LOG_LEVEL":            true,
 	"OPENCODE_PRINT_LOGS":           true,
-	"XDG_DATA_HOME":                 true,
+	// worker.OpencodeAPIKeyVar, which carries the api_key_env credential.
+	"SCRUTINEER_OPENCODE_API_KEY": true,
+	"XDG_DATA_HOME":               true,
 }
 
 // ValidateOpencode checks the provider map before any scan can use it. The

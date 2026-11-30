@@ -42,8 +42,10 @@ scan, Scrutineer generates `OPENCODE_AUTH_CONTENT` containing only the selected
 provider and gives the container the variable name rather than putting its
 value in the runtime argv. Scrutineer also passes `SCRUTINEER_OPENCODE_API_KEY`
 and sets the provider's `options.apiKey` to `{env:SCRUTINEER_OPENCODE_API_KEY}`,
-unless `config_file` already sets one. With `api_key_env`,
-`config_file` must be plain JSON. A configured provider does not inherit
+unless `config_file` already sets one. When `config_file` declares the provider
+under OpenCode 2's native `providers` key, the reference goes in its
+`settings.apiKey` instead. With `api_key_env`, `config_file` must be plain
+JSON, and `pass_env` cannot name `SCRUTINEER_OPENCODE_API_KEY`. A configured provider does not inherit
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or a host-wide OpenCode auth document.
 
 Use `auth_metadata` for provider auth fields that accompany an API key:
