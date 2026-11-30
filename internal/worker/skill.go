@@ -1027,8 +1027,12 @@ func (w *Worker) markNotObserved(scan *db.Scan, seen map[string]bool) int {
 			}
 		}
 
-		if uerr := w.DB.Model(&db.Finding{}).Where("id = ?", f.ID).Updates(updates).Error; uerr != nil {
-			w.Log.Error("mark finding not-observed", "finding", f.ID, "err", uerr)
+		res := w.DB.Model(&db.Finding{}).Where("id = ? AND status = ?", f.ID, f.Status).Updates(updates)
+		if res.Error != nil {
+			w.Log.Error("mark finding not-observed", "finding", f.ID, "err", res.Error)
+			continue
+		}
+		if res.RowsAffected == 0 {
 			continue
 		}
 		_ = w.DB.Create(&db.FindingHistory{
