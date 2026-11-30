@@ -2423,10 +2423,10 @@ func (s *Server) repoBulkCreate(w http.ResponseWriter, r *http.Request) {
 
 // createOrTriageRepo creates the Repository row through createRepoRow, then
 // enqueues the default skill when triage is true and the row is new or is a
-// scanless dependency it just promoted. isNew reports whether the repo was actually created (so callers can
-// distinguish "queued" from "already present").
+// scanless dependency it just promoted. isNew reports whether the repo was
+// actually created (so callers can distinguish "queued" from "already present").
 func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool, origin string) (db.Repository, bool, error) {
-	repo, isNew, promoted, err := s.createRepoRow(ctx, input, origin)
+	repo, isNew, promoted, err := s.createRepoRow(ctx, &input, origin)
 	if err != nil || !triage {
 		return repo, isNew, err
 	}
@@ -2452,8 +2452,9 @@ func (s *Server) promotedWithoutScans(repo db.Repository, promoted bool) bool {
 }
 
 // createRepoRow validates the input and creates or promotes the Repository
-// row, without enqueuing any scan.
-func (s *Server) createRepoRow(ctx context.Context, input RepoInput, origin string) (repo db.Repository, isNew, promoted bool, err error) {
+// row, without enqueuing any scan. It cleans input.SubPath in place so the
+// caller's triage scan uses the same sub-path as the stored subproject.
+func (s *Server) createRepoRow(ctx context.Context, input *RepoInput, origin string) (repo db.Repository, isNew, promoted bool, err error) {
 	if input.Local {
 		path := strings.TrimPrefix(input.CloneURL, LocalScheme)
 		info, err := os.Stat(path)
