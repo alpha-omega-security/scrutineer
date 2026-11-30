@@ -339,7 +339,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
         - name: skill
           in: query
           description: Only return findings produced by scans of this skill (e.g. `semgrep`, `security-deep-dive`).
@@ -399,9 +399,9 @@ paths:
         scrutineer knows about and returns the live findings on the matched
         library repositories. git-pkgs ecosystem names (gem, golang,
         composer) are normalised to packages.ecosyste.ms names (rubygems,
-        go, packagist) before matching. Findings already marked fixed,
-        rejected or duplicate are excluded. Consumed by the reachability
-        skill.
+        go, packagist) before matching. Only findings already reported,
+        acknowledged, fixed or published are returned. Consumed by the
+        reachability skill.
       operationId: listRepositoryDependencyFindings
       parameters:
         - $ref: '#/components/parameters/RepositoryID'
@@ -1271,7 +1271,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
       responses:
         '200':
           description: |
@@ -1323,7 +1323,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
         - name: sub_path
           in: query
           description: |

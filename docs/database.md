@@ -314,7 +314,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | severity_caps | text | Newline-delimited deterministic reasons that cap the current severity. Written from host-reconciled verification controls and typed, evidence-backed attacker prerequisites. |
 | severity_calibration_incomplete | boolean | True when an unknown severity, unknown or not-attempted prerequisite, unresolved control assessment, or unavailable control resolution prevented complete calibration. Unknown inputs never lower severity. |
 | confidence | text | `high`, `medium`, `low`; how certain the audit is. |
-| status | text | Lifecycle state: `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`, `published`, `rejected`, `duplicate`. |
+| status | text | Lifecycle state: `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`, `published`, `rejected`, `duplicate`, `not_security`. |
 | cwe | text | e.g. `CWE-352`. Tooltips come from the embedded MITRE catalogue. |
 | location | text | Primary `file:line` or `file:start-end`. |
 | locations | text | Newline-joined set of every `file:line` that hit the same fingerprint in this scan. `location` is the first; the rest render as a `+N` badge and an expandable list on the finding page. Empty on rows that predate the column until the next rescan. |

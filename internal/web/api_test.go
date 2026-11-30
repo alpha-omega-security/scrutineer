@@ -582,6 +582,7 @@ func TestDependencyFindings_excludesUnpublishedCrossRepo(t *testing.T) {
 		{db.FindingPublished, true},
 		{db.FindingRejected, false},
 		{db.FindingDuplicate, false},
+		{db.FindingNotSecurity, false},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.status), func(t *testing.T) {

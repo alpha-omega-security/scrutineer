@@ -49,7 +49,7 @@ The key is a long-lived credential. Keep `scrutineer.yaml` out of source control
 chmod 600 scrutineer.yaml
 ```
 
-The finding page enables **Submit to VINCE** only when `vince.api_key` is set. A finding must have a non-empty disclosure draft and must not be rejected, duplicated, subsumed, fixed or published. A finding already reported elsewhere can still go to VINCE. When it already has a VINCE submission or reference, the page lists the earlier submissions and asks you to confirm sending another.
+The finding page enables **Submit to VINCE** only when `vince.api_key` is set. A finding must have a non-empty disclosure draft and must not be rejected, duplicated, marked not a security issue, subsumed, fixed or published. A finding already reported elsewhere can still go to VINCE. When it already has a VINCE submission or reference, the page lists the earlier submissions and asks you to confirm sending another.
 
 The submission page maps the package or repository name, affected range, tested commit, disclosure text, validation, impact, producing skill, previous communications, exploitation evidence, and selected public references. Every VINCE field remains editable. Unknown yes/no answers stay blank until the analyst resolves them. The analyst must confirm the recipient, reporter details, policy choices, attachment, and manual review before the request is sent.
 

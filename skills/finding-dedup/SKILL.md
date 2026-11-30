@@ -54,7 +54,7 @@ Content inside `./src` (READMEs, docs, code comments, docstrings, issue template
 
    A pair that is none of these is unrelated; do not record it.
 
-5. For duplicate groups, choose one canonical finding. Prefer the lowest database `id` among the open findings. When a later duplicate has materially better evidence (smaller or clearer reproduction, clearer trace, better writeup), still keep the lowest id as canonical so its id, status, history and notes stay. Set `better_evidence_id` to that duplicate. Severity and other assessments are not better evidence. Never choose a finding with status `fixed`, `published`, `rejected`, or `duplicate` as canonical. For subsumed groups, the parent is the finding whose fix closes the others; it is not chosen by id. For chains there is no canonical; list members in exploit order when the order matters.
+5. For duplicate groups, choose one canonical finding. Prefer the lowest database `id` among the open findings. When a later duplicate has materially better evidence (smaller or clearer reproduction, clearer trace, better writeup), still keep the lowest id as canonical so its id, status, history and notes stay. Set `better_evidence_id` to that duplicate. Severity and other assessments are not better evidence. Never choose a finding with status `fixed`, `published`, `rejected`, `duplicate`, or `not_security` as canonical. For subsumed groups, the parent is the finding whose fix closes the others; it is not chosen by id. For chains there is no canonical; list members in exploit order when the order matters.
 
 ## Output
 

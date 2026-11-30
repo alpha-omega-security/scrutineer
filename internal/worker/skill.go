@@ -979,8 +979,8 @@ func (e *FailOnThresholdError) Error() string {
 // markNotObserved bumps MissedCount on open findings that this scan was
 // in scope to re-observe (same repo, same skill, same subpath) but whose
 // fingerprint did not appear in the scan output. Closed findings (fixed,
-// published, rejected, duplicate) are left alone. Returns the number of
-// rows touched so the scan log can report it.
+// published, rejected, duplicate, not_security) are left alone. Returns the
+// number of rows touched so the scan log can report it.
 //
 // A focus-area scan only looks at its own slice of the repo, so it is not
 // in scope to re-observe findings from sibling areas and never counts as a

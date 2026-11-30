@@ -116,6 +116,10 @@ does not suppress a current defect:
 - A `rejected` finding at the same location is reported again only when the
   current code differs from what was rejected. Name the rejected finding and
   the difference in `prior_art`.
+- A `not_security` finding at the same location is a real bug an analyst ruled
+  out as a security issue. Report it again only when the current code differs
+  from what was ruled out. Name that finding and the difference in
+  `prior_art`.
 
 An API failure must not stop the review and is not evidence that no prior
 finding exists.

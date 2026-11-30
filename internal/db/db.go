@@ -595,6 +595,9 @@ const (
 	FindingPublished    FindingLifecycle = "published"
 	FindingRejected     FindingLifecycle = "rejected"
 	FindingDuplicate    FindingLifecycle = "duplicate"
+	// FindingNotSecurity is a real bug an analyst ruled out as a security
+	// issue: it is kept for a public fix instead of a disclosure.
+	FindingNotSecurity FindingLifecycle = "not_security"
 )
 
 type FindingNovelty string
@@ -611,17 +614,18 @@ const (
 var FindingLifecycles = []FindingLifecycle{
 	FindingNew, FindingEnriched, FindingTriaged, FindingReady, FindingReported,
 	FindingAcknowledged, FindingFixed, FindingPublished, FindingRejected, FindingDuplicate,
+	FindingNotSecurity,
 }
 
 // ClosedFindingLifecycles are terminal or hidden-by-default findings.
 var ClosedFindingLifecycles = []FindingLifecycle{
-	FindingFixed, FindingPublished, FindingRejected, FindingDuplicate,
+	FindingFixed, FindingPublished, FindingRejected, FindingDuplicate, FindingNotSecurity,
 }
 
 // Closed reports whether the lifecycle is terminal or hidden-by-default
-// (fixed, published, rejected, duplicate) — a finding no longer in the
-// active triage funnel. The in-memory counterpart to the "status NOT IN
-// ClosedFindingLifecycles" filter used in queries.
+// (fixed, published, rejected, duplicate, not_security) — a finding no
+// longer in the active triage funnel. The in-memory counterpart to the
+// "status NOT IN ClosedFindingLifecycles" filter used in queries.
 func (s FindingLifecycle) Closed() bool {
 	return slices.Contains(ClosedFindingLifecycles, s)
 }

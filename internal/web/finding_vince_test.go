@@ -197,7 +197,7 @@ func TestVINCEEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, status := range []db.FindingLifecycle{
-		db.FindingFixed, db.FindingPublished, db.FindingRejected, db.FindingDuplicate,
+		db.FindingFixed, db.FindingPublished, db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity,
 	} {
 		finding := base
 		finding.Status = status

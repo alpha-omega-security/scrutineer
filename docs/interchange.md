@@ -128,9 +128,9 @@ POST /claim-check
 
 Responses:
 
-- `200 {"match": true, "contact": "<federation_contact>"}` -- a non-rejected,
-  non-duplicate finding with that hash exists here; coordinate through the
-  contact before reporting.
+- `200 {"match": true, "contact": "<federation_contact>"}` -- a finding with
+  that hash exists here and is not `rejected`, `duplicate` or `not_security`;
+  coordinate through the contact before reporting.
 - `200 {"match": false}` -- no such finding; a miss reveals nothing else.
 - `400` -- malformed JSON or hash.
 - `404` -- `federation_salt` is not configured, or the method is not POST; a

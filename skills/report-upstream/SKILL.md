@@ -30,7 +30,7 @@ Read `./context.json`, then `GET {api_base}/repositories/{repository_id}` and `G
 - `scrutineer.finding_id` is missing — this skill is finding-scoped
 - `repository.url` host is not `github.com`
 - `gh auth status` fails — the runner has no GitHub credentials
-- the finding's `status` is `reported`, `acknowledged`, `fixed`, `published`, `rejected`, or `duplicate` — already past the reporting step or closed
+- the finding's `status` is `reported`, `acknowledged`, `fixed`, `published`, `rejected`, `duplicate`, or `not_security` — already past the reporting step or closed
 - the finding's `production_viability` is `NON_VIABLE` — refuse with `{"error": "latest critic assessment is NON_VIABLE; disclosure, public issue filing, and upstream reporting are blocked"}`; the latest assessment proved the vulnerable component cannot enter a supported release, so reassess it before reporting if new build evidence exists
 - the finding has a `subsumed_by` id: this finding is only reachable through that parent and any correct fix for the parent closes it, so file the parent instead. Use the field rather than the `finding-dedup: subsumed by finding #` notes, which can name a parent that a later dedup run merged into this finding
 - the finding's `disclosure_draft` is empty — run `disclose` first
