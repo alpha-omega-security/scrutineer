@@ -51,6 +51,61 @@ type opencodeAuthEntry struct {
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
+// OpencodeAPIKeyVar carries an api_key_env credential into the scan
+// container. OpenCode 2 keeps credentials in its database and ignores
+// OPENCODE_AUTH_CONTENT, so the provider config names this variable with an
+// {env:} placeholder instead.
+const OpencodeAPIKeyVar = "SCRUTINEER_OPENCODE_API_KEY"
+
+// OpencodeConfigWithAPIKey sets the provider's API key to an {env:}
+// reference to OpencodeAPIKeyVar. content must be plain JSON, since a rewrite
+// would drop JSONC comments.
+func OpencodeConfigWithAPIKey(content, id string) (string, error) {
+	doc := map[string]any{}
+	if strings.TrimSpace(content) != "" {
+		if err := json.Unmarshal([]byte(content), &doc); err != nil {
+			return "", fmt.Errorf("config_file must be plain JSON when api_key_env is set: %w", err)
+		}
+		if doc == nil {
+			return "", fmt.Errorf("config_file must be plain JSON when api_key_env is set: the root is null, not an object")
+		}
+	}
+	section := func(parent map[string]any, key string) (map[string]any, error) {
+		switch v := parent[key].(type) {
+		case nil:
+			child := map[string]any{}
+			parent[key] = child
+			return child, nil
+		case map[string]any:
+			return v, nil
+		default:
+			return nil, fmt.Errorf("config_file field %q is not an object", key)
+		}
+	}
+	// OpenCode 2 keeps a native providers.<id> entry over a legacy
+	// provider.<id> one, so the key goes in whichever the operator wrote.
+	path := []string{"provider", id, "options"}
+	if native, ok := doc["providers"].(map[string]any); ok && native[id] != nil {
+		path = []string{"providers", id, "settings"}
+	}
+	target := doc
+	for _, key := range path {
+		next, err := section(target, key)
+		if err != nil {
+			return "", err
+		}
+		target = next
+	}
+	if _, set := target["apiKey"]; !set {
+		target["apiKey"] = "{env:" + OpencodeAPIKeyVar + "}"
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 const (
 	opencodeProviderStatePerm = 0o700
 	opencodeAuthFilePerm      = 0o600
@@ -155,6 +210,7 @@ func (d ContainerRunner) resolveOpencodeProvider(model string) (opencodeProvider
 			return resolved, fmt.Errorf("encode OpenCode provider %q auth: %w", resolved.ID, err)
 		}
 		resolved.Env["OPENCODE_AUTH_CONTENT"] = string(auth)
+		resolved.Env[OpencodeAPIKeyVar] = key
 		resolved.ExternalCredentials = true
 	}
 	for _, name := range cfg.PassEnv {

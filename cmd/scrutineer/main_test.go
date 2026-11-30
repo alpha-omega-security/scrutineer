@@ -544,6 +544,48 @@ func TestLoadOpencodeProvidersRefusesHostPortWithoutMatchingBaseURL(t *testing.T
 	}
 }
 
+func TestLoadOpencodeProvidersAddsAPIKeyReference(t *testing.T) {
+	dir := t.TempDir()
+	ref := `"apiKey":"{env:` + worker.OpencodeAPIKeyVar + `}"`
+	files := map[string]string{
+		"groq.json":  `{"provider":{"groq":{"options":{"baseURL":"https://api.groq.com/openai/v1"}}}}`,
+		"jsonc.json": "// comment\n{}",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := worker.HarnessByName("opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadOpencodeProviders(h, map[string]config.OpencodeProvider{
+		"groq":  {ConfigFile: "groq.json", APIKeyEnv: "GROQ_API_KEY", EgressAllow: []string{"api.groq.com"}},
+		"plain": {APIKeyEnv: "PLAIN_API_KEY", EgressAllow: []string{"api.plain.example"}},
+		"nokey": {ConfigFile: "groq.json", EgressAllow: []string{"api.groq.com"}},
+	}, filepath.Join(dir, "scrutineer.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got["groq"].ConfigContent; !strings.Contains(c, ref) || !strings.Contains(c, "api.groq.com/openai/v1") {
+		t.Errorf("groq config = %s", c)
+	}
+	if c := got["plain"].ConfigContent; c != `{"provider":{"plain":{"options":{`+ref+`}}}}` {
+		t.Errorf("plain config = %s", c)
+	}
+	if c := got["nokey"].ConfigContent; c != files["groq.json"] {
+		t.Errorf("config without api_key_env changed: %s", c)
+	}
+
+	_, err = loadOpencodeProviders(h, map[string]config.OpencodeProvider{
+		"jsoncprov": {ConfigFile: "jsonc.json", APIKeyEnv: "GROQ_API_KEY", EgressAllow: []string{"api.groq.com"}},
+	}, filepath.Join(dir, "scrutineer.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "jsoncprov") || !strings.Contains(err.Error(), "plain JSON") {
+		t.Fatalf("JSONC config_file error = %v", err)
+	}
+}
+
 func TestLoadOpencodeProvidersIgnoredForOtherHarness(t *testing.T) {
 	h, err := worker.HarnessByName("claude")
 	if err != nil {
