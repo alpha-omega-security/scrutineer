@@ -85,8 +85,9 @@ func (s *Server) StartScheduler(ctx context.Context) {
 func (s *Server) scheduleTick(ctx context.Context, now time.Time) {
 	global, _ := db.GetSetting(s.DB, db.SettingScanSchedule)
 	var repos []db.Repository
-	if err := s.DB.Select("id, url, name, scan_schedule, upstream_url, next_scheduled_scan_at").
+	if err := s.DB.Select("id, url, name, scan_schedule, origin, upstream_url, next_scheduled_scan_at").
 		Where("next_scheduled_scan_at IS NULL OR next_scheduled_scan_at <= ?", now).
+		Where("NOT (origin = ? AND COALESCE(scan_schedule, '') = '')", db.RepositoryOriginDependency).
 		Find(&repos).Error; err != nil {
 		s.Log.Error("scheduler: list repositories", "err", err)
 		return
@@ -144,7 +145,8 @@ func (s *Server) processScheduledRepository(
 	remoteHeadTimeout time.Duration,
 ) {
 	expr := repo.ScanSchedule
-	if expr == "" {
+	// Dependency repositories only run on a schedule of their own.
+	if expr == "" && repo.Origin != db.RepositoryOriginDependency {
 		expr = global
 	}
 	if expr == "" || expr == ScheduleOff {

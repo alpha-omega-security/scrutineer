@@ -697,3 +697,70 @@ func TestScheduleTick_baselineLookupErrorAbortsRun(t *testing.T) {
 		t.Fatalf("wrote %d scan row(s) after a baseline lookup failure, want 0 (no rescan, no skip)", scans)
 	}
 }
+
+func TestScheduleTick_globalDefaultSkipsDependencyRepos(t *testing.T) {
+	s, _, done := scheduleTestServer(t, "abc", nil)
+	defer done()
+	if err := db.SetSetting(s.DB, db.SettingScanSchedule, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	plain := db.Repository{URL: "https://example.com/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+	own := db.Repository{URL: "https://example.com/own", Name: "own", Origin: db.RepositoryOriginDependency, ScanSchedule: "daily"}
+	s.DB.Create(&plain)
+	s.DB.Create(&own)
+
+	s.scheduleTick(context.Background(), time.Now())
+
+	var got db.Repository
+	s.DB.First(&got, plain.ID)
+	if got.NextScheduledScanAt != nil {
+		t.Errorf("dependency repo without a schedule got NextScheduledScanAt = %v", got.NextScheduledScanAt)
+	}
+	var gotOwn db.Repository
+	s.DB.First(&gotOwn, own.ID)
+	if gotOwn.NextScheduledScanAt == nil {
+		t.Error("dependency repo with its own schedule should still be scheduled")
+	}
+}
+
+func TestRepoShow_dependencyScheduleLabel(t *testing.T) {
+	s, _, done := scheduleTestServer(t, "abc", nil)
+	defer done()
+	if err := db.SetSetting(s.DB, db.SettingScanSchedule, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	dep := db.Repository{URL: "https://example.com/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+	user := db.Repository{URL: "https://example.com/user", Name: "user"}
+	s.DB.Create(&dep)
+	s.DB.Create(&user)
+
+	body := getPage(t, s, fmt.Sprintf("/repositories/%d", dep.ID)).Body.String()
+	if !strings.Contains(body, "Not scheduled") || strings.Contains(body, "Global default (") {
+		t.Error("dependency repo should show Not scheduled")
+	}
+	body = getPage(t, s, fmt.Sprintf("/repositories/%d", user.ID)).Body.String()
+	if !strings.Contains(body, "Global default (weekly)") {
+		t.Error("user repo should keep the global default label")
+	}
+}
+
+func TestScheduleTick_dependencyWithoutScheduleIsNotSelected(t *testing.T) {
+	s, _, done := scheduleTestServer(t, "abc", nil)
+	defer done()
+	if err := db.SetSetting(s.DB, db.SettingScanSchedule, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	stale := now.Add(-time.Hour)
+	dep := db.Repository{URL: "https://example.com/dep", Name: "dep", Origin: db.RepositoryOriginDependency, NextScheduledScanAt: &stale}
+	s.DB.Create(&dep)
+
+	s.scheduleTick(context.Background(), now)
+
+	// A selected row would have its stale due time cleared by the guard.
+	var got db.Repository
+	s.DB.First(&got, dep.ID)
+	if got.NextScheduledScanAt == nil {
+		t.Error("dependency repo without a schedule was loaded by the tick")
+	}
+}

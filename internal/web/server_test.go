@@ -5978,3 +5978,138 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoList_filteredEmptyState(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.DB.Create(&db.Repository{URL: "https://x/a-dep", Name: "b", Origin: db.RepositoryOriginDependency})
+
+	body := getPage(t, s, "/?origin=user").Body.String()
+	if !strings.Contains(body, "No matches") || strings.Contains(body, "No repositories yet") {
+		t.Error("filtered empty list should say no matches")
+	}
+}
+
+func TestRepoList_originFilterAndBadge(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.DB.Create(&db.Repository{URL: "https://x/by-hand", Name: "a"})
+	s.DB.Create(&db.Repository{URL: "https://x/a-dep", Name: "b", Origin: db.RepositoryOriginDependency})
+
+	const badge = "Added automatically from a dependency SBOM"
+	for _, tc := range []struct {
+		query         string
+		hand, dep, bg bool
+	}{
+		{"", true, true, true},
+		{"?origin=dependency", false, true, true},
+		{"?origin=user", true, false, false},
+		{"?origin=bogus", true, true, true},
+	} {
+		w := getPage(t, s, "/"+tc.query)
+		if w.Code != 200 {
+			t.Fatalf("%q: status %d", tc.query, w.Code)
+		}
+		body := w.Body.String()
+		if got := strings.Contains(body, "x/by-hand"); got != tc.hand {
+			t.Errorf("%q: by-hand listed = %v, want %v", tc.query, got, tc.hand)
+		}
+		if got := strings.Contains(body, "x/a-dep"); got != tc.dep {
+			t.Errorf("%q: dependency listed = %v, want %v", tc.query, got, tc.dep)
+		}
+		if got := strings.Contains(body, badge); got != tc.bg {
+			t.Errorf("%q: badge shown = %v, want %v", tc.query, got, tc.bg)
+		}
+	}
+}
+
+func postRepoCreate(t *testing.T, s *Server, repoURL string) {
+	t.Helper()
+	form := url.Values{"url": {repoURL}}
+	req := httptest.NewRequest("POST", "/repositories", strings.NewReader(form.Encode()))
+	asOperator(req)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+}
+
+func TestRepoCreate_promotedDependencyWithoutScansQueuesTriage(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	skill := db.Skill{Name: defaultSkillName, Active: true, Source: "test", Body: "test", OutputFile: "report.json", OutputKind: "freeform", Version: 1}
+	s.DB.Create(&skill)
+	repo := db.Repository{URL: "https://github.com/foo/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+	s.DB.Create(&repo)
+
+	postRepoCreate(t, s, repo.URL)
+
+	var got db.Repository
+	s.DB.First(&got, repo.ID)
+	if got.Origin != db.RepositoryOriginUser {
+		t.Errorf("origin = %q, want user", got.Origin)
+	}
+	var n int64
+	s.DB.Model(&db.Scan{}).Where("repository_id = ? AND skill_id = ?", repo.ID, skill.ID).Count(&n)
+	if n != 1 {
+		t.Errorf("triage scans = %d, want 1", n)
+	}
+}
+
+func TestRepoCreate_promotedDependencyWithScanDoesNotQueueTriage(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	s.DB.Create(&db.Skill{Name: defaultSkillName, Active: true, Source: "test", Body: "test", OutputFile: "report.json", OutputKind: "freeform", Version: 1})
+	repo := db.Repository{URL: "https://github.com/foo/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: "other"})
+
+	postRepoCreate(t, s, repo.URL)
+
+	var got db.Repository
+	s.DB.First(&got, repo.ID)
+	if got.Origin != db.RepositoryOriginUser {
+		t.Errorf("origin = %q, want user", got.Origin)
+	}
+	var n int64
+	s.DB.Model(&db.Scan{}).Where("repository_id = ?", repo.ID).Count(&n)
+	if n != 1 {
+		t.Errorf("scans = %d, want the single existing one", n)
+	}
+}
+
+func TestRepoScan_promotesDependency(t *testing.T) {
+	for _, route := range []string{"scan", "scan-all"} {
+		t.Run(route, func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+
+			repo := db.Repository{URL: "https://github.com/foo/dep", Name: "dep", Origin: db.RepositoryOriginDependency}
+			s.DB.Create(&repo)
+			s.DB.Create(&db.Skill{Name: deepDiveSkillName, Body: "b", OutputFile: "r.json",
+				OutputKind: "freeform", Version: 1, Active: true, Source: "ui"})
+			s.DB.Create(&db.Subproject{RepositoryID: repo.ID, Path: "a", Name: "a"})
+
+			req := httptest.NewRequest("POST", fmt.Sprintf("/repositories/%d/%s", repo.ID, route), nil)
+			asOperator(req)
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+
+			var n int64
+			s.DB.Model(&db.Scan{}).Where("repository_id = ?", repo.ID).Count(&n)
+			if n == 0 {
+				t.Fatalf("no scan queued, status %d: %s", w.Code, w.Body)
+			}
+			var got db.Repository
+			s.DB.First(&got, repo.ID)
+			if got.Origin != db.RepositoryOriginUser {
+				t.Errorf("origin = %q, want user", got.Origin)
+			}
+		})
+	}
+}

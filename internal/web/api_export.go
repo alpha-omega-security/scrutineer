@@ -141,6 +141,7 @@ type repositoryExportRow struct {
 	Owner              string
 	Languages          string
 	Stars              int
+	Origin             string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	LastScanID         *uint
@@ -211,6 +212,7 @@ func (s *Server) repositoryExportQuery() *gorm.DB {
 			repositories.owner,
 			repositories.languages,
 			repositories.stars,
+			repositories.origin,
 			repositories.created_at,
 			repositories.updated_at,
 			last_scans.id AS last_scan_id,
@@ -771,6 +773,7 @@ func repositoryExport(row repositoryExportRow) map[string]any {
 		"owner":          row.Owner,
 		"languages":      row.Languages,
 		"stars":          row.Stars,
+		"origin":         row.Origin,
 		"findings_count": row.FindingsCount,
 		"created_at":     row.CreatedAt,
 		"updated_at":     row.UpdatedAt,

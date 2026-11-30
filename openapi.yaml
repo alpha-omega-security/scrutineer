@@ -1732,6 +1732,7 @@ components:
         posture_summary: { type: string }
         baseline_level: { type: integer, description: 'Highest OpenSSF Baseline level (1-3) whose applicable controls all passed on the latest compliance run. 0 when none did or when compliance has not run.' }
         health:            { type: string, enum: [active, stale, abandoned, zombie], description: 'Evidence-based maintenance classification. Empty when evidence is incomplete.' }
+        origin:         { type: string, enum: [user, dependency], description: 'How the repository was added. dependency means SBOM resolution added it without queueing a scan.' }
 
     RepositoryExport:
       description: |
@@ -1747,6 +1748,7 @@ components:
         owner:          { type: string }
         languages:      { type: string, description: Comma-joined language names. }
         stars:          { type: integer }
+        origin:         { type: string, enum: [user, dependency], description: 'How the repository was added. dependency means SBOM resolution added it without queueing a scan.' }
         findings_count: { type: integer, description: Curated open findings count matching the Repositories tab. }
         created_at:     { type: string, format: date-time }
         updated_at:     { type: string, format: date-time }

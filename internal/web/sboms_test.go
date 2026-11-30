@@ -665,3 +665,39 @@ func TestPURLType(t *testing.T) {
 		}
 	}
 }
+
+func TestSBOMResolve_marksOriginByUploadKind(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.resolvePURL = func(_ context.Context, purl string) string {
+		return "https://github.com/acme/" + strings.TrimPrefix(strings.SplitN(purl, "@", 2)[0], "pkg:npm/")
+	}
+	s.DB.Create(&db.Skill{Name: defaultSkillName, Body: "b", Active: true})
+
+	generated := db.SBOMUpload{Name: "g", Origin: db.SBOMOriginGenerated, Packages: []db.SBOMPackage{
+		{Name: "gen", PURL: "pkg:npm/gen@1.0.0", Scope: sbom.ScopeDirect},
+	}}
+	uploaded := db.SBOMUpload{Name: "u", Origin: db.SBOMOriginUploaded, Packages: []db.SBOMPackage{
+		{Name: "direct", PURL: "pkg:npm/direct@1.0.0", Scope: sbom.ScopeDirect},
+		{Name: "trans", PURL: "pkg:npm/trans@1.0.0", Scope: sbom.ScopeTransitive},
+	}}
+	s.DB.Create(&generated)
+	s.DB.Create(&uploaded)
+	s.resolveSBOMPackages(generated.ID)
+	s.resolveSBOMPackages(uploaded.ID)
+
+	want := map[string]string{
+		"gen":    db.RepositoryOriginDependency,
+		"direct": db.RepositoryOriginUser,
+		"trans":  db.RepositoryOriginDependency,
+	}
+	for name, origin := range want {
+		var repo db.Repository
+		if err := s.DB.Where("name = ?", name).First(&repo).Error; err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if repo.Origin != origin {
+			t.Errorf("%s origin = %q, want %q", name, repo.Origin, origin)
+		}
+	}
+}

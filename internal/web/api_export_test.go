@@ -813,10 +813,13 @@ func TestExportRepositories(t *testing.T) {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
 	row := rows[0]
-	for _, k := range []string{"id", "url", "name", "full_name", "owner", "languages", "stars", "findings_count", "last_scan"} {
+	for _, k := range []string{"id", "url", "name", "full_name", "owner", "languages", "stars", "origin", "findings_count", "last_scan"} {
 		if _, ok := row[k]; !ok {
 			t.Errorf("repository export missing %q", k)
 		}
+	}
+	if row["origin"] != db.RepositoryOriginUser {
+		t.Errorf("origin = %v, want user", row["origin"])
 	}
 	if row["findings_count"] != float64(1) {
 		t.Errorf("findings_count = %v, want 1", row["findings_count"])

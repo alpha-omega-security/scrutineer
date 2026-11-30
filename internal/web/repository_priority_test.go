@@ -203,13 +203,13 @@ func TestRepoPrioritiesNavigation(t *testing.T) {
 	if strings.Count(filtered, `<tr id="repo-`) != 1 {
 		t.Fatal("existing filters were ignored")
 	}
-	if !strings.Contains(filtered, `href="/?view=priorities&q=Z-LIBRARY&queue=&sort=consumers" aria-label="Clear language filter: go"`) {
+	if !strings.Contains(filtered, `href="/?view=priorities&q=Z-LIBRARY&queue=&sort=consumers&origin=" aria-label="Clear language filter: go"`) {
 		t.Fatal("carried language filter must be visible and removable")
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/?sort=newest&q=z-library"))
 	plain := html.UnescapeString(w.Body.String())
-	if !strings.Contains(plain, `role="menuitem" href="/?view=priorities&q=z-library&language=">priority</a>`) {
+	if !strings.Contains(plain, `role="menuitem" href="/?view=priorities&q=z-library&language=&origin=">priority</a>`) {
 		t.Fatal("missing priority-view navigation in the existing dropdown")
 	}
 	if strings.Contains(plain, "sort=priority") || strings.Contains(requireRepoListRow(t, plain, lib.ID), "consumers") {
@@ -434,5 +434,38 @@ func testPriorityViewDatabase(t *testing.T, s *Server) {
 	row = requireRepoListRow(t, refresh, app.ID)
 	if !strings.Contains(row, fmt.Sprintf(`href="/scans/%d"`, valid.ID)) {
 		t.Fatal("failed scan did not fall back to usable inventory")
+	}
+}
+
+func TestRepoPrioritiesOriginFilter(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	hand := priorityTestRepo(t, s, "by-hand")
+	dep := priorityTestRepo(t, s, "a-dep")
+	if err := s.DB.Model(&dep).Update("origin", db.RepositoryOriginDependency).Error; err != nil {
+		t.Fatal(err)
+	}
+	row := func(body string, id uint) bool { return strings.Contains(body, fmt.Sprintf(`<tr id="repo-%d">`, id)) }
+
+	body := priorityTestPage(t, s, "&origin=dependency")
+	if row(body, hand.ID) || !row(body, dep.ID) {
+		t.Error("origin=dependency should list only dependency repos")
+	}
+	if !strings.Contains(body, "Clear origin filter: dependency") || !strings.Contains(body, "Added automatically from a dependency SBOM") {
+		t.Error("missing origin chip or dependency badge")
+	}
+	body = priorityTestPage(t, s, "&origin=user")
+	if !row(body, hand.ID) || row(body, dep.ID) {
+		t.Error("origin=user should exclude dependency repos")
+	}
+	body = priorityTestPage(t, s, "&origin=bogus")
+	if !row(body, hand.ID) || !row(body, dep.ID) {
+		t.Error("unknown origin should not filter")
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", "/?origin=dependency"))
+	if !strings.Contains(html.UnescapeString(w.Body.String()), `href="/?view=priorities&q=&language=&origin=dependency"`) {
+		t.Error("sort menu priority link should carry origin")
 	}
 }

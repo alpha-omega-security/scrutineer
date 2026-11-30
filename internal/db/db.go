@@ -44,6 +44,12 @@ type Options struct {
 	DSN     string
 }
 
+// Repository origins record how a row was added.
+const (
+	RepositoryOriginUser       = "user"
+	RepositoryOriginDependency = "dependency"
+)
+
 type Repository struct {
 	ID   uint   `gorm:"primarykey"`
 	URL  string `gorm:"uniqueIndex;not null"`
@@ -160,6 +166,8 @@ type Repository struct {
 	// cron expression. Empty inherits the global scan_schedule setting;
 	// "off" disables scheduling even when a global default is set.
 	ScanSchedule string
+	// Origin is user for a repository a person added and dependency for one SBOM resolution added.
+	Origin string `gorm:"index;not null;default:user"`
 	// UpstreamURL, when set, names the upstream this repository is a
 	// pushed staging copy of (no forge fork relationship). The scheduler
 	// force-syncs the repository from it (a mirror push that overwrites
@@ -1742,6 +1750,11 @@ func OpenBackend(opts Options) (*gorm.DB, error) {
 const postgresMigrationLock int64 = 0x736372757469
 const postgresSchemaVersionKey = "database_schema_version"
 
+// MigrationSettingKeys lists the settings rows migrate writes, which a database copy skips.
+func MigrationSettingKeys() []string {
+	return []string{postgresSchemaVersionKey, repositoryOriginBackfillKey}
+}
+
 // Models lists every GORM model the schema migrates.
 func Models() []any {
 	return []any{
@@ -1775,6 +1788,9 @@ func migrate(gdb *gorm.DB) error {
 	}
 	if err := gdb.AutoMigrate(Models()...); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
+	}
+	if err := ensureRepositoryOriginBackfill(gdb); err != nil {
+		return fmt.Errorf("repository origin backfill: %w", err)
 	}
 	if err := gdb.Exec(`CREATE INDEX IF NOT EXISTS idx_scans_priority_id ON scans (status_priority, id DESC)`).Error; err != nil {
 		return err
@@ -1855,6 +1871,42 @@ func preMigrate(gdb *gorm.DB) error {
 		if err := mergeAndIndexFindingReferences(gdb, findingRefMergeBatch); err != nil {
 			return fmt.Errorf("merge duplicate finding references: %w", err)
 		}
+	}
+	return nil
+}
+
+const repositoryOriginBackfillKey = "repository_origin_backfilled"
+
+// ensureRepositoryOriginBackfill runs the origin backfill once. The settings
+// marker, not the column, records completion so a failed backfill is retried
+// on the next start.
+func ensureRepositoryOriginBackfill(gdb *gorm.DB) error {
+	var n int64
+	if err := gdb.Model(&Setting{}).Where("key = ?", repositoryOriginBackfillKey).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return gdb.Transaction(func(tx *gorm.DB) error {
+		if err := backfillRepositoryOrigin(tx); err != nil {
+			return err
+		}
+		return SetSetting(tx, repositoryOriginBackfillKey, "1")
+	})
+}
+
+func backfillRepositoryOrigin(gdb *gorm.DB) error {
+	err := gdb.Exec(`UPDATE repositories SET origin = 'dependency'
+WHERE NOT EXISTS (SELECT 1 FROM scans WHERE scans.repository_id = repositories.id)
+AND NOT EXISTS (SELECT 1 FROM findings WHERE findings.repository_id = repositories.id)
+AND EXISTS (
+  SELECT 1 FROM sbom_packages
+  JOIN sbom_uploads ON sbom_uploads.id = sbom_packages.sbom_upload_id
+  WHERE sbom_packages.source_repository_id = repositories.id
+  AND (sbom_uploads.origin = 'generated' OR sbom_packages.scope = 'transitive'))`).Error
+	if err != nil {
+		return fmt.Errorf("backfill repository origin: %w", err)
 	}
 	return nil
 }

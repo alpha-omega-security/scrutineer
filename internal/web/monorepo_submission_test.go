@@ -15,7 +15,7 @@ func TestCreateOrTriageRepo_recordsSubmittedSubproject(t *testing.T) {
 	repo, _, err := s.createOrTriageRepo(context.Background(), RepoInput{
 		CloneURL: "https://github.com/rails/rails", Owner: "rails", Name: "rails",
 		SubPath: "activesupport",
-	}, "", true)
+	}, "", true, db.RepositoryOriginUser)
 	if err != nil {
 		t.Fatalf("createOrTriageRepo: %v", err)
 	}
@@ -28,6 +28,34 @@ func TestCreateOrTriageRepo_recordsSubmittedSubproject(t *testing.T) {
 	}
 }
 
+// The triage scan must carry the same cleaned sub-path as the stored
+// subproject.
+func TestCreateOrTriageRepo_triageUsesCleanedSubPath(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.prefetchEcosystems = func(uint) {}
+	s.DB.Create(&db.Skill{Name: defaultSkillName, Body: "b", Active: true})
+
+	repo, _, err := s.createOrTriageRepo(context.Background(), RepoInput{
+		CloneURL: "https://github.com/rails/rails", Owner: "rails", Name: "rails",
+		SubPath: "pkg//sub",
+	}, "", true, db.RepositoryOriginUser)
+	if err != nil {
+		t.Fatalf("createOrTriageRepo: %v", err)
+	}
+	var sub db.Subproject
+	if err := s.DB.Where("repository_id = ?", repo.ID).First(&sub).Error; err != nil {
+		t.Fatal(err)
+	}
+	var scan db.Scan
+	if err := s.DB.Where("repository_id = ?", repo.ID).First(&scan).Error; err != nil {
+		t.Fatalf("no triage scan queued: %v", err)
+	}
+	if sub.Path != "pkg/sub" || scan.SubPath != sub.Path {
+		t.Errorf("subproject path = %q, scan sub_path = %q, want both pkg/sub", sub.Path, scan.SubPath)
+	}
+}
+
 func TestCreateOrTriageRepo_rejectsTraversalSubPath(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -36,7 +64,7 @@ func TestCreateOrTriageRepo_rejectsTraversalSubPath(t *testing.T) {
 	_, _, err := s.createOrTriageRepo(context.Background(), RepoInput{
 		CloneURL: "https://github.com/rails/rails", Owner: "rails", Name: "rails",
 		SubPath: "../etc",
-	}, "", true)
+	}, "", true, db.RepositoryOriginUser)
 	if err == nil {
 		t.Fatal("expected error for traversal sub_path, got nil")
 	}

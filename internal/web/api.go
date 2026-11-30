@@ -206,6 +206,7 @@ func (s *Server) apiGetRepository(w http.ResponseWriter, r *http.Request) {
 		"posture_summary": repo.PostureSummary,
 		"baseline_level":  repo.BaselineLevel,
 		"health":          repo.Health,
+		"origin":          repo.Origin,
 	})
 }
 

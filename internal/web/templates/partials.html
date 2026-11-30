@@ -84,10 +84,10 @@
   <div data-popover aria-hidden="true" data-align="end">
     <div role="menu">
       {{range (list "newest" "findings" "name" "stars" "language")}}
-        <a role="menuitem" href="/?q={{$.Q}}&language={{$.Language}}&sort={{.}}"
+        <a role="menuitem" href="/?q={{$.Q}}&language={{$.Language}}&origin={{$.Origin}}&sort={{.}}"
            {{if and (not $.Priorities) (eq . (sortkey $.Sort))}}aria-current="true"{{end}}>{{.}}</a>
       {{end}}
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&language={{.Language}}"{{if .Priorities}} aria-current="true"{{end}}>priority</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&language={{.Language}}&origin={{.Origin}}"{{if .Priorities}} aria-current="true"{{end}}>priority</a>
     </div>
   </div>
 </div>

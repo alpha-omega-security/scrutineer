@@ -1308,3 +1308,23 @@ func TestAPIFindingIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIGetRepository_includesOrigin(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo, scan := seedRunningScan(t, s)
+	s.DB.Model(&repo).UpdateColumn("origin", db.RepositoryOriginDependency)
+
+	r := httptest.NewRequest("GET", "/api/repositories/"+strconv.FormatUint(uint64(repo.ID), 10), nil)
+	asOperator(r)
+	r.Header.Set("Authorization", "Bearer "+scan.APIToken)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["origin"] != db.RepositoryOriginDependency {
+		t.Errorf("origin = %v, want dependency", body["origin"])
+	}
+}
