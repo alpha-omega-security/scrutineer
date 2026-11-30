@@ -2920,10 +2920,8 @@ func TestParseMaintainers_doesNotOverwriteSharedMaintainerFields(t *testing.T) {
 	}
 }
 
-// A failed maintainer lookup must skip the record, not fall through into the
-// Save below. FirstOrCreate leaves the destination zero on a query error, so
-// saving it inserts a second maintainer row with an empty login and hands the
-// repository's association to that row instead of the real one.
+// A failed maintainer lookup skips the record: no blank-login row is inserted
+// and the repository keeps its existing association.
 func TestParseMaintainers_lookupFailureSkipsRecord(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://github.com/rails/rails", Name: "rails"}
@@ -2976,41 +2974,97 @@ func TestParseMaintainers_lookupFailureSkipsRecord(t *testing.T) {
 	}
 }
 
-// The opposite case, and the reason the failed Save is NOT skipped: the row
-// exists and is correctly identified, only its field refresh was lost. Dropping
-// it from linked would unlink a real maintainer through the wholesale
-// Association.Replace, which loses more than a stale name does.
-func TestParseMaintainers_saveFailureKeepsMaintainerLinked(t *testing.T) {
+// A failed field update loses only that field: the other report fields still
+// land and the maintainer stays linked to the repository.
+func TestParseMaintainers_fieldFailureKeepsOtherFieldsAndLink(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://github.com/rails/rails", Name: "rails"}
 	gdb.Create(&repo)
 	scan := db.Scan{RepositoryID: repo.ID}
 	gdb.Create(&scan)
-	gdb.Create(&db.Maintainer{Login: "alice", Name: "Real Alice"})
+	alice := db.Maintainer{Login: "alice"}
+	gdb.Create(&alice)
 
-	const name = "test:fail_maintainer_save"
+	const name = "test:fail_maintainer_name_update"
 	if err := gdb.Callback().Update().Before("gorm:update").Register(name, func(d *gorm.DB) {
-		if d.Statement.Table == "maintainers" {
-			_ = d.AddError(errors.New("injected save failure"))
+		if dest, ok := d.Statement.Dest.(map[string]any); ok && d.Statement.Table == "maintainers" {
+			if _, ok := dest["name"]; ok {
+				_ = d.AddError(errors.New("injected name update failure"))
+			}
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	report := `{"maintainers":[{"login":"alice","name":"Updated Alice","role":"lead","status":"active"}]}`
+	report := `{"maintainers":[{"login":"alice","name":"Updated Alice","role":"lead","status":"active","evidence":"CODEOWNERS"}]}`
 	if err := w.parseMaintainersOutput(&scan, report, func(Event) {}); err != nil {
-		t.Fatalf("a failed save must not fail the whole report: %v", err)
+		t.Fatalf("a failed field update must not fail the whole report: %v", err)
 	}
 	if err := gdb.Callback().Update().Remove(name); err != nil {
 		t.Fatal(err)
 	}
 
+	var got db.Maintainer
+	gdb.First(&got, alice.ID)
+	if got.Name != "" {
+		t.Errorf("name = %q, want the failed update to leave it empty", got.Name)
+	}
+	if got.Status != db.MaintainerActive || got.Notes != "lead: CODEOWNERS" {
+		t.Errorf("status = %q notes = %q, want the other fields filled despite the name failure", got.Status, got.Notes)
+	}
 	var linked []db.Maintainer
 	if err := gdb.Model(&repo).Association("Maintainers").Find(&linked); err != nil {
 		t.Fatal(err)
 	}
 	if len(linked) != 1 || linked[0].Login != "alice" {
-		t.Errorf("repository maintainers = %+v, want alice linked despite the failed save", linked)
+		t.Errorf("repository maintainers = %+v, want alice linked despite the failed update", linked)
+	}
+}
+
+// A value written to the row between the report's lookup and its writes, by an
+// operator or a parallel scan, is kept, and so is every column the report does
+// not supply.
+func TestParseMaintainers_keepsWriteMadeAfterLookup(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://github.com/rails/rails", Name: "rails"}
+	gdb.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID}
+	gdb.Create(&scan)
+	alice := db.Maintainer{Login: "alice"}
+	gdb.Create(&alice)
+
+	fired := false
+	const name = "test:operator_edit_after_lookup"
+	if err := gdb.Callback().Query().After("gorm:query").Register(name, func(d *gorm.DB) {
+		if d.Statement.Table != "maintainers" || fired {
+			return
+		}
+		fired = true
+		if err := gdb.Exec("UPDATE maintainers SET name = ?, do_not_contact = ? WHERE id = ?", "Operator Alice", true, alice.ID).Error; err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	report := `{"maintainers":[{"login":"alice","name":"Reported Alice","role":"lead","status":"active","evidence":"CODEOWNERS"}]}`
+	if err := w.parseMaintainersOutput(&scan, report, func(Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Callback().Query().Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if !fired {
+		t.Fatal("the competing write never ran")
+	}
+
+	var got db.Maintainer
+	gdb.First(&got, alice.ID)
+	if got.Name != "Operator Alice" || !got.DoNotContact {
+		t.Errorf("name = %q do_not_contact = %v, want the write made after the lookup kept", got.Name, got.DoNotContact)
+	}
+	if got.Status != db.MaintainerActive || got.Notes != "lead: CODEOWNERS" {
+		t.Errorf("status = %q notes = %q, want the still-empty fields filled", got.Status, got.Notes)
 	}
 }
 

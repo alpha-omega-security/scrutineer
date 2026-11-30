@@ -1106,25 +1106,38 @@ type reportedMaintainer struct {
 	Evidence string `json:"evidence"`
 }
 
-// applyTo fills missing shared profile fields; repository activity is recorded separately.
-func (rm reportedMaintainer) applyTo(m *db.Maintainer) {
-	if m.Name == "" && rm.Name != "" {
-		m.Name = rm.Name
+// fillMissing fills missing shared profile fields; repository activity is recorded separately.
+// The emptiness check sits in each UPDATE's WHERE, so a value an operator or a
+// parallel scan wrote after the lookup is kept, and a failed field loses only itself.
+func (rm reportedMaintainer) fillMissing(gdb *gorm.DB, id uint) error {
+	var status, email, notes string
+	switch rm.Status {
+	case "active":
+		status = string(db.MaintainerActive)
+	case "inactive":
+		status = string(db.MaintainerInactive)
 	}
-	if m.Email == "" && validEmail(rm.Email) {
-		m.Email = rm.Email
+	if validEmail(rm.Email) {
+		email = rm.Email
 	}
-	if m.Status == "" || m.Status == db.MaintainerUnknown {
-		switch rm.Status {
-		case "active":
-			m.Status = db.MaintainerActive
-		case "inactive":
-			m.Status = db.MaintainerInactive
+	if rm.Evidence != "" {
+		notes = rm.Role + ": " + rm.Evidence
+	}
+	var errs []error
+	for _, f := range []struct{ column, unset, value string }{
+		{"name", "name = ''", rm.Name},
+		{"email", "email = ''", email},
+		{db.MaintainerStatusColumn, "(status = '' OR status = 'unknown')", status},
+		{"notes", "notes = ''", notes},
+	} {
+		if f.value == "" {
+			continue
+		}
+		if err := gdb.Model(&db.Maintainer{}).Where("id = ?", id).Where(f.unset).Update(f.column, f.value).Error; err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", f.column, err))
 		}
 	}
-	if m.Notes == "" && rm.Evidence != "" {
-		m.Notes = rm.Role + ": " + rm.Evidence
-	}
+	return errors.Join(errs...)
 }
 
 // setSubprojectChannel is best-effort: it only touches an existing subproject
@@ -1202,20 +1215,17 @@ func (w *Worker) parseMaintainersOutput(scan *db.Scan, report string, emit func(
 		var m db.Maintainer
 		if err := w.DB.Where(db.Maintainer{Login: rm.Login}).FirstOrCreate(&m).Error; err != nil {
 			// m is a zero value here: nothing was found and nothing was
-			// created. Falling through would Save() a record with no primary
-			// key and an empty Login, inserting a second, blank maintainer row
-			// and linking the repository to that instead of the real one.
+			// created, so there is no row to fill, record activity for or link.
 			w.Log.Warn("upsert maintainer", "scan", scan.ID, "login", rm.Login, "err", err)
 			partial = true
 			continue
 		}
-		rm.applyTo(&m)
-		if err := w.DB.Save(&m).Error; err != nil {
+		if err := rm.fillMissing(w.DB, m.ID); err != nil {
 			// Only the field refresh was lost; m still identifies a row that
 			// exists, so it stays in linked. Dropping it would remove a real
 			// maintainer from the repository via the Replace below, which is a
 			// larger loss than a stale name or note.
-			w.Log.Warn("save maintainer", "scan", scan.ID, "login", rm.Login, "err", err)
+			w.Log.Warn("fill maintainer fields", "scan", scan.ID, "login", rm.Login, "err", err)
 		}
 		if repoWide {
 			if err := db.RecordMaintainerActivity(w.DB, repo.ID, m.ID, rm.Status); err != nil {
