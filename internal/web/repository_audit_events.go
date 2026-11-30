@@ -66,13 +66,6 @@ func promoteOrigin(tx *gorm.DB, repoID uint) (bool, error) {
 	return res.RowsAffected > 0, res.Error
 }
 
-// promoteRepositoryOrigin marks a dependency as added by the user once a scan
-// of it has been queued from its page.
-func (s *Server) promoteRepositoryOrigin(ctx context.Context, repoID uint) error {
-	_, err := promoteOrigin(s.DB.WithContext(ctx), repoID)
-	return err
-}
-
 func deleteRepositoryWithAudit(tx *gorm.DB, repo db.Repository) error {
 	result := tx.Delete(&repo)
 	if result.Error != nil {

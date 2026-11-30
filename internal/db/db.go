@@ -1750,9 +1750,7 @@ func OpenBackend(opts Options) (*gorm.DB, error) {
 const postgresMigrationLock int64 = 0x736372757469
 const postgresSchemaVersionKey = "database_schema_version"
 
-// MigrationSettingKeys lists the settings rows that migrate writes itself.
-// Every freshly migrated database already has them, so a copy between
-// databases must skip them.
+// MigrationSettingKeys lists the settings rows migrate writes, which a database copy skips.
 func MigrationSettingKeys() []string {
 	return []string{postgresSchemaVersionKey, repositoryOriginBackfillKey}
 }
@@ -1898,9 +1896,6 @@ func ensureRepositoryOriginBackfill(gdb *gorm.DB) error {
 	})
 }
 
-// backfillRepositoryOrigin marks repositories that SBOM resolution added
-// without a queued scan as dependencies: no scans or findings and linked from a
-// package of a generated upload or a transitive package.
 func backfillRepositoryOrigin(gdb *gorm.DB) error {
 	err := gdb.Exec(`UPDATE repositories SET origin = 'dependency'
 WHERE NOT EXISTS (SELECT 1 FROM scans WHERE scans.repository_id = repositories.id)

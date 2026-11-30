@@ -2451,9 +2451,8 @@ func (s *Server) promotedWithoutScans(repo db.Repository, promoted bool) bool {
 	return n == 0
 }
 
-// createRepoRow validates the input and creates or promotes the Repository
-// row, without enqueuing any scan. It cleans input.SubPath in place so the
-// caller's triage scan uses the same sub-path as the stored subproject.
+// createRepoRow cleans input.SubPath in place so the caller's triage scan uses
+// the same sub-path as the stored subproject.
 func (s *Server) createRepoRow(ctx context.Context, input *RepoInput, origin string) (repo db.Repository, isNew, promoted bool, err error) {
 	if input.Local {
 		path := strings.TrimPrefix(input.CloneURL, LocalScheme)
@@ -3061,7 +3060,7 @@ func (s *Server) repoScan(w http.ResponseWriter, r *http.Request) {
 // promoteScanned marks a dependency as added by the user once a scan of it was
 // queued. A failure is logged and never fails the request.
 func (s *Server) promoteScanned(ctx context.Context, repoID uint) {
-	if err := s.promoteRepositoryOrigin(ctx, repoID); err != nil {
+	if _, err := promoteOrigin(s.DB.WithContext(ctx), repoID); err != nil {
 		s.Log.Warn("promote repository origin", "repo", repoID, "err", err)
 	}
 }
