@@ -473,7 +473,8 @@ func New(gdb *gorm.DB, q *queue.Queue, log *slog.Logger, broker *Broker, w *work
 			}
 			return s
 		},
-		"bytes": tmplBytes,
+		"shortref": shortRef,
+		"bytes":    tmplBytes,
 		"repoReportFilename": func(repo db.Repository, upstream bool) string {
 			return repoReportFilename(&repo, upstream)
 		},

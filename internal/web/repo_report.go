@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gorm.io/gorm"
 
@@ -800,6 +801,25 @@ func shortCommit(c string) string {
 		return c[:n]
 	}
 	return c
+}
+
+const (
+	sha1HexLen   = 40
+	sha256HexLen = 64
+)
+
+// shortRef abbreviates a ref that is a full SHA-1 or SHA-256 commit id and
+// returns branch and tag names unchanged.
+func shortRef(ref string) string {
+	if len(ref) != sha1HexLen && len(ref) != sha256HexLen {
+		return ref
+	}
+	for _, c := range ref {
+		if !unicode.Is(unicode.ASCII_Hex_Digit, c) {
+			return ref
+		}
+	}
+	return shortCommit(ref)
 }
 
 func formatScanDate(s *db.Scan) string {
