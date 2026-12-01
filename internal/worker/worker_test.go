@@ -897,7 +897,9 @@ func TestWorker_staleDispatchCannotRestoreDeletedScan(t *testing.T) {
 			case "failed prerequisites":
 				w.failScanPrereqs(&scan, "verify", "prereqs failed", []string{"deep-dive"})
 			case "opted out":
-				w.cancelOptedOut(&scan)
+				if err := w.cancelOptedOut(&scan); err != nil {
+					t.Fatal(err)
+				}
 			}
 			for _, model := range []any{&db.Scan{}, &db.Repository{}} {
 				var n int64

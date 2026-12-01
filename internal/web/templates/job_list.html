@@ -18,7 +18,7 @@
         <button type="submit" class="btn-outline"><i data-lucide="play"></i> Resume paused</button>
       </form>
     {{end}}
-    {{if and (eq .Status "failed") .Page.Total}}
+    {{if and (eq .Status "failed") .FailedProductionCount}}
       <form method="post" action="/scans/retry-failed?skill={{.Skill}}&completeness={{.Completeness}}{{if $.Group}}&group={{$.Group}}{{end}}"
             hx-post="/scans/retry-failed?skill={{.Skill}}&completeness={{.Completeness}}{{if $.Group}}&group={{$.Group}}{{end}}" hx-swap="none"
             hx-confirm="Re-enqueue every failed scan{{if .Skill}} for {{.Skill}}{{end}}{{if .Completeness}} with {{.Completeness}} coverage{{end}}{{if .Group}} in batch {{.Group}}{{end}}? Candidate scans are excluded and are retried one at a time.">

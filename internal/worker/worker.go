@@ -802,13 +802,11 @@ func (w *Worker) wrap(h handler) func(context.Context, []byte) error {
 // admitScan takes the group hold then runs the checks a queued scan passes before its claim.
 func (w *Worker) admitScan(ctx context.Context, scan *db.Scan, attempt int) (release func(saved bool), proceed bool, err error) {
 	if scan.Repository.FederationOptedOut() {
-		w.cancelOptedOut(scan)
-		return nil, false, nil
+		return nil, false, w.cancelOptedOut(scan)
 	}
 	if scan.IsCandidate() {
 		if exp, ok := w.CandidateExperiments[scan.CandidateExperiment]; !ok || exp.ConfigSHA256 != scan.CandidateConfigSHA256 {
-			w.cancelQueuedScan(scan, CandidateConfigCancelReason)
-			return nil, false, nil
+			return nil, false, w.cancelQueuedScan(scan, CandidateConfigCancelReason)
 		}
 	}
 	release, err = w.holdGroupSpend(scan)
@@ -848,13 +846,14 @@ const CandidateConfigCancelReason = "cancelled: candidate experiment removed or 
 // queue still reaches the worker, and running it is exactly what the opt-out
 // forbids; the web sweep cannot close that window on its own because a scan
 // can be claimed from the queue while it runs.
-func (w *Worker) cancelOptedOut(scan *db.Scan) {
-	w.cancelQueuedScan(scan, OptOutCancelReason)
+func (w *Worker) cancelOptedOut(scan *db.Scan) error {
+	return w.cancelQueuedScan(scan, OptOutCancelReason)
 }
 
 // cancelQueuedScan drops a job the dispatch gate refused, leaving reason on
-// the row.
-func (w *Worker) cancelQueuedScan(scan *db.Scan, reason string) {
+// the row. A failed write is returned so goqite redelivers the job instead of
+// acknowledging it and stranding the row in `queued`.
+func (w *Worker) cancelQueuedScan(scan *db.Scan, reason string) error {
 	now := time.Now()
 	scan.Status = db.ScanCancelled
 	scan.StatusPriority = db.StatusPriorityFor(db.ScanCancelled)
@@ -869,14 +868,14 @@ func (w *Worker) cancelQueuedScan(scan *db.Scan, reason string) {
 			errorColumn: scan.Error, "finished_at": scan.FinishedAt, "api_token": "",
 		})
 	if res.Error != nil {
-		w.Log.Error("save cancelled queued scan", "scan", scan.ID, "err", res.Error)
-		return
+		return fmt.Errorf("cancel queued scan %d: %w", scan.ID, res.Error)
 	}
 	if res.RowsAffected == 0 {
-		return
+		return nil
 	}
 	w.publish(scan.ID, scan.RepositoryID, "scan-status", string(scan.Status))
 	w.Log.Warn("dropping job", "scan", scan.ID, "repo", scan.RepositoryID, "reason", reason)
+	return nil
 }
 
 // errScanClaimLost means the row left `queued` between the dispatch gate
@@ -896,8 +895,7 @@ var (
 func (w *Worker) dropUnclaimedScan(scan *db.Scan, err error) error {
 	switch {
 	case errors.Is(err, errRepoOptedOut):
-		w.cancelOptedOut(scan)
-		return nil
+		return w.cancelOptedOut(scan)
 	case errors.Is(err, errScanClaimLost):
 		w.Log.Info("dropping job: scan left the queue during pickup", "scan", scan.ID)
 		return nil

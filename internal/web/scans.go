@@ -44,6 +44,11 @@ func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 	if group != "" {
 		q = q.Where("scan_group = ?", group)
 	}
+	// Bulk retry skips candidates, so a list of failed candidates alone has nothing for it to retry.
+	var failedProduction int64
+	if status == string(db.ScanFailed) {
+		db.ProductionScans(q.Session(&gorm.Session{})).Count(&failedProduction)
+	}
 
 	sortCol, dir := splitSort(r.URL.Query().Get("sort"))
 	switch sortCol {
@@ -88,7 +93,7 @@ func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 		anyCompleteness = anyCompleteness || sc.Completeness == coverage.CompletenessComplete || sc.Completeness == coverage.CompletenessPartial
 	}
 	data := map[string]any{
-		"Scans": scans, "Page": page,
+		"Scans": scans, "Page": page, "FailedProductionCount": failedProduction,
 		"Skill": skillFilter.value(), "SkillLabel": skillFilter.label(),
 		"Status": status, "Sort": sort, "Skills": skillNames,
 		"Completeness": completeness,

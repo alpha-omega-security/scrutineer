@@ -519,6 +519,32 @@ func TestCandidateRun_sourceControlledConfigCannotChangeExecution(t *testing.T) 
 	}
 }
 
+// A hard-scoped candidate that hits a dependency-resolution failure keeps its
+// baseline's scope instead of rerunning soft.
+func TestCandidateRun_dependencyFailureDoesNotWidenScope(t *testing.T) {
+	runner := &twoPhaseRunner{
+		first:  SkillResult{Commit: candidateSHA, Report: `Bundler could not find compatible versions for gem "activesupport"`},
+		second: SkillResult{Commit: candidateSHA, Report: `{"findings":[]}`},
+	}
+	r := newCandidateRun(t, candidateSkill(), runner)
+	r.w.SubprojectScope = "hard"
+	r.w.PrepareRepoSrc = func(ctx context.Context, url, ref, workRoot string, emit func(Event)) (string, error) {
+		_, err := stubWholeTreePrep(ctx, url, ref, workRoot, emit)
+		return candidateSHA, err
+	}
+	if err := r.w.DB.Model(&db.Scan{}).Where("id = ?", r.candidate.ID).Update("sub_path", "activesupport").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got := dispatch(t, r.w, r.candidate.ID)
+	if runner.calls != 1 {
+		t.Errorf("runner called %d times, want 1 (no soft retry for a candidate)", runner.calls)
+	}
+	if got.ScopeMode == "soft" {
+		t.Error("scope_mode = soft, want the baseline's hard scope kept")
+	}
+}
+
 func TestCandidateRun_missingExperimentFailsClosed(t *testing.T) {
 	r := newCandidateRun(t, candidateSkill(), mustNotRunRunner{t: t})
 	candidate := r.loadCandidate(t)
@@ -530,11 +556,61 @@ func TestCandidateRun_missingExperimentFailsClosed(t *testing.T) {
 	}
 }
 
+// pinBaselineThreatModel records on the baseline the digest it would have
+// staged from model.
+func pinBaselineThreatModel(t *testing.T, r *candidateRun, model string) {
+	t.Helper()
+	active, err := r.w.activeThreatModel(r.baseline.RepositoryID, model, r.skill.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.w.DB.Model(&db.Scan{}).Where("id = ?", r.baseline.ID).
+		Update("staged_threat_model_sha256", textDigest(active)).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A candidate runs only on the threat model its baseline staged, and fails
+// before the agent starts when the repository model changed in between.
+func TestCandidateRun_threatModelDrift(t *testing.T) {
+	const baselineModel = `{"known_non_findings":[{"reported_as":"a","why_safe":"b"}]}`
+	cases := []struct {
+		name      string
+		repoModel string
+		wantRuns  int
+	}{
+		{"unchanged", baselineModel, 1},
+		{"updated after the baseline", `{"known_non_findings":[{"reported_as":"c","why_safe":"d"}]}`, 0},
+		{"cleared after the baseline", "", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &twoPhaseRunner{first: SkillResult{Commit: candidateSHA, Report: `{"findings":[]}`}}
+			r := newCandidateRun(t, candidateSkill(), runner)
+			pinBaselineThreatModel(t, r, baselineModel)
+			if err := r.w.DB.Model(&db.Repository{}).Where("id = ?", r.candidate.RepositoryID).
+				Update("threat_model", tc.repoModel).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			got := dispatch(t, r.w, r.candidate.ID)
+			if runner.calls != tc.wantRuns {
+				t.Fatalf("runner called %d times, want %d", runner.calls, tc.wantRuns)
+			}
+			drifted := strings.Contains(got.Error, "candidate threat model drift")
+			if drifted != (tc.wantRuns == 0) {
+				t.Errorf("status %q error %q, want drift reported %v", got.Status, got.Error, tc.wantRuns == 0)
+			}
+		})
+	}
+}
+
 func TestStageWorkspace_recordsStagedThreatModelDigest(t *testing.T) {
 	r := newCandidateRun(t, candidateSkill(), fakeRunner{})
 	model := `{"known_non_findings":[{"reported_as":"model item","why_safe":"m"},` +
 		`{"reported_as":"p","why_safe":"w","promoted_from":{"review_id":999}}]}`
 	r.w.DB.Model(&db.Repository{}).Where("id = ?", r.candidate.RepositoryID).Update("threat_model", model)
+	pinBaselineThreatModel(t, r, model)
 
 	candidate := r.loadCandidate(t)
 	work := t.TempDir()
@@ -552,6 +628,8 @@ func TestStageWorkspace_recordsStagedThreatModelDigest(t *testing.T) {
 		t.Errorf("digest %q, want the sha256 of the staged bytes %q", candidate.StagedThreatModelSHA256, textDigest(string(staged)))
 	}
 
+	// A sub_path candidate copies its baseline's sub_path, which staged nothing either.
+	pinBaselineThreatModel(t, r, "")
 	sub := r.loadCandidate(t)
 	sub.SubPath = "pkg"
 	subWork := t.TempDir()

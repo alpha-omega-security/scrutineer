@@ -356,7 +356,8 @@ func (w *Worker) runSkillWithFallback(ctx context.Context, scan *db.Scan, skill 
 	if context.Cause(ctx) == errCostCapped {
 		return res, err
 	}
-	if !hardScope || scan.ScopeMode == "soft" || !dependencyResolutionFailed(depResolveFail.Load(), res, err) {
+	// A candidate keeps its baseline's scope, so it reports the failure rather than widening.
+	if !hardScope || scan.ScopeMode == "soft" || scan.IsCandidate() || !dependencyResolutionFailed(depResolveFail.Load(), res, err) {
 		return res, err
 	}
 	emit(Event{Kind: KindText, Text: "hard-scope dependency resolution failed; widening to the whole repository (soft) and retrying"})
@@ -1681,11 +1682,31 @@ func (w *Worker) stageWorkspace(ctx context.Context, workRoot, skillDir string, 
 	if scan.SubPath == "" && scan.ExplorationMode != ExplorationRandomDig {
 		scan.StagedThreatModelSHA256 = textDigest(model)
 	}
+	if err := w.checkCandidateThreatModel(scan); err != nil {
+		return skillContext{}, err
+	}
 	staged := *scan
 	staged.Repository.ThreatModel = model
 	return stageWorkspaceWithInputs(
 		workRoot, skillDir, w.apiBaseFor(skill.Name), w.ForkOrg, w.metadataDir(), &staged, skill, recon, novelty, controls, feedback,
 	)
+}
+
+// checkCandidateThreatModel fails a candidate whose staged threat model differs
+// from its baseline's, which a threat-model scan or a feedback promotion
+// landing while the candidate was queued would cause.
+func (w *Worker) checkCandidateThreatModel(scan *db.Scan) error {
+	if !scan.IsCandidate() {
+		return nil
+	}
+	var baseline db.Scan
+	if err := w.DB.Select("staged_threat_model_sha256").First(&baseline, *scan.CandidateOfScanID).Error; err != nil {
+		return fmt.Errorf("load candidate baseline %d: %w", *scan.CandidateOfScanID, err)
+	}
+	if baseline.StagedThreatModelSHA256 != scan.StagedThreatModelSHA256 {
+		return fmt.Errorf("candidate threat model drift: staged %q, baseline staged %q", scan.StagedThreatModelSHA256, baseline.StagedThreatModelSHA256)
+	}
+	return nil
 }
 
 // StageWorkspace writes the workspace side files shared by production skill

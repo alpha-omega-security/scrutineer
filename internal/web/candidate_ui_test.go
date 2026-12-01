@@ -59,6 +59,37 @@ func TestCandidateBadge(t *testing.T) {
 	}
 }
 
+// The bulk retry button shows only when a failed production scan matches,
+// since bulk retry skips candidates.
+func TestScansRetryFailed_buttonIgnoresCandidates(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	baseline, candidate := seedCandidatePair(t, s)
+	failed := map[string]any{"status": db.ScanFailed, "status_priority": db.StatusPriorityFor(db.ScanFailed)}
+	if err := s.DB.Model(&db.Scan{}).Where("id = ?", candidate.ID).Updates(failed).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", "/scans?status=failed"))
+	list := w.Body.String()
+	if !strings.Contains(list, fmt.Sprintf(`<tr id="scan-%d"`, candidate.ID)) {
+		t.Fatal("failed candidate missing from the failed list")
+	}
+	if strings.Contains(list, "Retry failed production scans") {
+		t.Error("retry button shown when only a candidate failed")
+	}
+
+	if err := s.DB.Model(&db.Scan{}).Where("id = ?", baseline.ID).Updates(failed).Error; err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", "/scans?status=failed"))
+	if !strings.Contains(w.Body.String(), "Retry failed production scans") {
+		t.Error("retry button missing with a failed production scan")
+	}
+}
+
 // The operator scans export carries the candidate columns, empty on a
 // production row.
 func TestExportScans_candidateKeys(t *testing.T) {

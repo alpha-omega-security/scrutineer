@@ -3,10 +3,13 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"scrutineer/internal/db"
 	"scrutineer/internal/db/dbtest"
@@ -80,6 +83,31 @@ func TestWrap_cancelsCandidateWhoseExperimentMoved(t *testing.T) {
 					got.FinishedAt, got.StartedAt, got.APIToken)
 			}
 		})
+	}
+}
+
+// A failed cancel write returns an error, so goqite redelivers the job and the
+// row is not left queued with nothing behind it.
+func TestWrap_redeliversCandidateWhenTheCancelWriteFails(t *testing.T) {
+	w, _, candidate := newCandidateDispatchWorker(t)
+	w.CandidateExperiments = nil
+	if err := w.DB.Callback().Update().Before("gorm:update").Register("test:fail_cancel", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("cancel write failed"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.DB.Callback().Update().Remove("test:fail_cancel") })
+
+	body, _ := json.Marshal(queue.Payload{ScanID: candidate.ID})
+	if err := w.wrap(w.doSkill)(context.Background(), body); err == nil {
+		t.Fatal("wrap returned nil, want the write error so the job is redelivered")
+	}
+	var got db.Scan
+	if err := w.DB.First(&got, candidate.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.ScanQueued {
+		t.Fatalf("status %q, want the row still queued for the redelivery", got.Status)
 	}
 }
 
