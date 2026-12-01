@@ -209,7 +209,7 @@ func TestCandidateComparison_unavailableMeasures(t *testing.T) {
 		{"candidate report unparseable", func(t *testing.T, p *comparePair) {
 			p.set(t, p.candidate.ID, map[string]any{"report": "not json"})
 		}, func(t *testing.T, _ *comparePair, c candidateComparison) {
-			if c.FindingsWhy != "candidate report does not parse with the current skill schema" || len(c.CandidateOnly) != 0 || c.Effort[0].OK {
+			if c.FindingsWhy != "candidate report does not parse" || len(c.CandidateOnly) != 0 || c.Effort[0].OK {
 				t.Errorf("findings %q rows %+v, want the candidate side unavailable", c.FindingsWhy, c.CandidateOnly)
 			}
 		}},

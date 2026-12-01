@@ -197,7 +197,7 @@ func (c *candidateComparison) bucketFindings(gdb *gorm.DB) error {
 	}
 	base, err := worker.ReportFindings(&skill, c.Baseline, c.Baseline.Report)
 	if err != nil {
-		c.FindingsWhy = "baseline report does not parse with the current skill schema"
+		c.FindingsWhy = "baseline report does not parse"
 		return nil
 	}
 	if err := gdb.Model(&db.Scan{}).Select("report").Where("id = ?", c.Measured.ID).Scan(&c.Measured.Report).Error; err != nil {
@@ -205,7 +205,7 @@ func (c *candidateComparison) bucketFindings(gdb *gorm.DB) error {
 	}
 	cand, err := worker.ReportFindings(&skill, c.Measured, c.Measured.Report)
 	if err != nil {
-		c.FindingsWhy = "candidate report does not parse with the current skill schema"
+		c.FindingsWhy = "candidate report does not parse"
 		return nil
 	}
 

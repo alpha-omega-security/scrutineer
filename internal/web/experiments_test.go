@@ -62,8 +62,9 @@ func TestCandidateAssessmentCreate_upsertsWithoutProductionWrites(t *testing.T) 
 
 func TestCandidateAssessmentCreate_refusals(t *testing.T) {
 	p := newComparePair(t)
-	fpA, fpC := p.fingerprints(t, compareBaselineReport)[0], p.fingerprints(t, compareCandidateReport)[1]
-	p.create(t, &db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "A", Fingerprint: fpA})
+	fpA := p.fingerprints(t, compareBaselineReport)[0]
+	fpC, fpG := p.fingerprints(t, compareCandidateReport)[1], p.fingerprints(t, compareCandidateReport)[3]
+	p.create(t, &db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "G", Fingerprint: fpG})
 
 	for _, tt := range []struct {
 		name string
@@ -73,8 +74,9 @@ func TestCandidateAssessmentCreate_refusals(t *testing.T) {
 	}{
 		{"unknown verdict", assessmentForm(p.candidate.ID, fpC, "maybe", ""), http.StatusBadRequest, "verdict must be"},
 		{"production scan", assessmentForm(p.baseline.ID, fpC, "true_positive", ""), http.StatusNotFound, "page not found"},
-		{"fingerprint not reported", assessmentForm(p.candidate.ID, "absent", "true_positive", ""), http.StatusNotFound, "not in the candidate's report"},
-		{"fingerprint with a finding", assessmentForm(p.candidate.ID, fpA, "true_positive", ""), http.StatusConflict, "assess it on the finding page"},
+		{"fingerprint not reported", assessmentForm(p.candidate.ID, "absent", "true_positive", ""), http.StatusNotFound, "only the candidate reported"},
+		{"fingerprint the baseline also reports", assessmentForm(p.candidate.ID, fpA, "true_positive", ""), http.StatusNotFound, "only the candidate reported"},
+		{"fingerprint with a finding", assessmentForm(p.candidate.ID, fpG, "true_positive", ""), http.StatusConflict, "assess it on the finding page"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if w := postForm(t, p.s, "/experiments/assessments", tt.form); w.Code != tt.want || !strings.Contains(w.Body.String(), tt.msg) {
@@ -126,9 +128,15 @@ func TestExperimentsPage_rendersComparisons(t *testing.T) {
 		Verdict: "uncertain", Note: "needs a repro", By: "ana", ScanID: p.candidate.ID})
 	body = pageBody(t, p.s, fmt.Sprintf("/scans/%d", p.candidate.ID))
 	for _, want := range []string{"Not comparable, so left out of the experiment totals: commit.", "unavailable: not recorded", "Only the candidate (4)", "Assess",
-		"needs a repro", "by ana", `<option value="uncertain" selected>`} {
+		"needs a repro</div>", "by ana", `<option value="uncertain" selected>`, `value="needs a repro"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("candidate scan page lacks %q", want)
 		}
+	}
+	if strings.Contains(body, `value="ana"`) {
+		t.Error("the author input should open empty")
+	}
+	if n := strings.Count(body, `name="fingerprint"`); n != 4 {
+		t.Errorf("%d Assess forms, want one per candidate-only row", n)
 	}
 }

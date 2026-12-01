@@ -77,13 +77,12 @@ func (s *Server) candidateAssessmentCreate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	fingerprint := r.FormValue("fingerprint")
-	rows := slices.Concat(c.Both, c.CandidateOnly)
-	i := slices.IndexFunc(rows, func(row pairRow) bool { return row.Fingerprint == fingerprint })
+	i := slices.IndexFunc(c.CandidateOnly, func(row pairRow) bool { return row.Fingerprint == fingerprint })
 	if i < 0 {
-		http.Error(w, "fingerprint is not in the candidate's report", http.StatusNotFound)
+		http.Error(w, "fingerprint is not among the findings only the candidate reported", http.StatusNotFound)
 		return
 	}
-	if rows[i].CanonicalID != nil {
+	if c.CandidateOnly[i].CanonicalID != nil {
 		http.Error(w, "this fingerprint has a finding, assess it on the finding page", http.StatusConflict)
 		return
 	}

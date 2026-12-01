@@ -381,7 +381,7 @@
       <td>{{with .Candidate}}{{template "severity-badge" .Severity}}{{end}}{{if .SeverityDiffers}} <span class="text-xs text-muted-foreground">severity differs</span>{{end}}</td>
       <td class="whitespace-normal">{{.Verdict}}{{with .Assessment}}{{with .Note}}<div class="text-xs text-muted-foreground">{{.}}</div>{{end}}{{with .By}}<div class="text-xs text-muted-foreground">by {{.}}</div>{{end}}{{end}}</td>
       <td>
-        {{if and .Candidate (not .CanonicalID)}}{{$a := .Assessment}}
+        {{if and (not .Baseline) (not .CanonicalID)}}{{$a := .Assessment}}
         <form method="post" action="/experiments/assessments" hx-post="/experiments/assessments" hx-swap="none" class="flex items-center gap-2">
           <input type="hidden" name="scan_id" value="{{$.ScanID}}">
           <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
@@ -390,7 +390,7 @@
             <option value="false_positive"{{if and $a (eq $a.Verdict "false_positive")}} selected{{end}}>false_positive</option>
             <option value="uncertain"{{if and $a (eq $a.Verdict "uncertain")}} selected{{end}}>uncertain</option>
           </select>
-          <input class="input" type="text" name="note" placeholder="note (optional)" aria-label="Note">
+          <input class="input" type="text" name="note" value="{{with $a}}{{.Note}}{{end}}" placeholder="note (optional)" aria-label="Note">
           <input class="input" type="text" name="by" placeholder="by (optional)" aria-label="By">
           <button type="submit" class="btn-sm-outline">Assess</button>
         </form>
