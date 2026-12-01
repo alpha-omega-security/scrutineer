@@ -453,7 +453,7 @@ Stores the first successful PoC capture for each finding. Captures survive scan 
 | files | blob | JSON array of files, each with `path`, base64-encoded `data`, `sha256`, and optional `executable`. |
 | created_at | datetime | Capture time. |
 
-Each capture holds at most 64 regular files, with limits of 1 MiB per file and 2 MiB total. Capture rejects links, special files, unsafe paths and filename conflicts, plus files whose path or contents include the capturing scan's API token, a model proxy token, or a host credential from an environment variable ending in `_API_KEY`, `_TOKEN`, `_AUTH_CONTENT`, `_SECRET`, `_ACCESS_KEY` or `_PASSWORD`. Disclosure bundles and verification workspaces receive the captured bytes with a provenance and checksum manifest.
+Each capture holds at most 64 regular files, with limits of 1 MiB per file and 2 MiB total. Capture rejects links, special files, unsafe paths and filename conflicts, plus files whose path or contents include the capturing scan's API token, a model proxy token, or a host credential of at least 16 bytes from an environment variable ending in `_API_KEY`, `_TOKEN`, `_AUTH_CONTENT`, `_SECRET`, `_ACCESS_KEY` or `_PASSWORD`. Disclosure bundles and verification workspaces receive the captured bytes with a provenance and checksum manifest.
 
 ## import_artifacts
 
