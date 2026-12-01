@@ -462,6 +462,7 @@ func TestNavKey(t *testing.T) {
 		"/scans/1":        "scans",
 		"/sboms":          "sboms",
 		"/usage":          "usage",
+		"/experiments":    "experiments",
 	}
 	for path, want := range cases {
 		if got := navKey(path); got != want {

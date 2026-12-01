@@ -653,6 +653,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /reporting", s.reporting)
 	mux.HandleFunc("GET /reporting/report.csv", s.reportingCSV)
 	mux.HandleFunc("GET /reporting/report.json", s.reportingJSON)
+	mux.HandleFunc("GET /experiments", s.experiments)
+	mux.HandleFunc("POST /experiments/assessments", s.candidateAssessmentCreate)
 	s.registerSBOMRoutes(mux)
 	mux.HandleFunc("GET /skills", s.skillsList)
 	mux.HandleFunc("GET /skills/new", s.skillNew)
@@ -813,7 +815,7 @@ func popFlash(w http.ResponseWriter, r *http.Request) *Flash {
 // index, which is also the home page.
 func navKey(path string) string {
 	for _, p := range []struct{ prefix, key string }{
-		{"/settings", "settings"}, {"/usage", "usage"}, {"/reporting", "reporting"}, {"/skills", "skills"}, {"/maintainers", "maintainers"},
+		{"/settings", "settings"}, {"/usage", "usage"}, {"/reporting", "reporting"}, {"/experiments", "experiments"}, {"/skills", "skills"}, {"/maintainers", "maintainers"},
 		{"/orgs", "orgs"}, {"/packages", "packages"}, {"/advisories", "advisories"},
 		{"/findings", "findings"}, {"/benchmark", "benchmark"}, {"/scans", "scans"}, {"/sboms", "sboms"}, {"/audit", "audit"},
 	} {
@@ -832,7 +834,7 @@ var navTitles = map[string]string{
 	"benchmark": "Benchmark", "packages": "Packages", "sboms": "SBOMs",
 	"advisories": "Advisories", "maintainers": "Maintainers", "scans": "Scans",
 	"audit": "Audit", "skills": "Skills", "usage": "Usage",
-	"reporting": "Reporting", "settings": "Settings",
+	"reporting": "Reporting", "experiments": "Experiments", "settings": "Settings",
 }
 
 func isHX(r *http.Request) bool { return r.Header.Get("HX-Request") != "" }
@@ -3385,6 +3387,7 @@ func (s *Server) deleteRepository(repo db.Repository) (deletedRepository, error)
 			&db.Finding{}, &db.Scan{}, &db.Subproject{}, &db.Dependency{},
 			&db.Dependent{}, &db.Package{}, &db.Advisory{}, &db.AdvisoryAudit{}, &db.SBOMUpload{},
 			&db.PackageAlternative{}, &db.ExpectedFinding{}, &db.ComplianceControl{}, &db.ScanGroupBudget{}, &db.ImportArtifact{},
+			&db.CandidateAssessment{},
 		} {
 			if err := tx.Where("repository_id = ?", repo.ID).Delete(child).Error; err != nil {
 				return err

@@ -46,13 +46,13 @@ func TestCandidateBadge(t *testing.T) {
 	}
 
 	page := getRepoPagePath(t, s, fmt.Sprintf("/scans/%d", candidate.ID))
-	for _, want := range []string{"Candidate", "Experiment", "opus-trial", "Baseline scan", fmt.Sprintf(`href="/scans/%d"`, baseline.ID)} {
+	for _, want := range []string{"Candidate", ">Experiment<", "opus-trial", "Baseline scan", fmt.Sprintf(`href="/scans/%d"`, baseline.ID)} {
 		if !strings.Contains(page, want) {
 			t.Errorf("candidate scan page lacks %q", want)
 		}
 	}
 	page = getRepoPagePath(t, s, fmt.Sprintf("/scans/%d", baseline.ID))
-	for _, unwanted := range []string{"Experiment", "Baseline scan"} {
+	for _, unwanted := range []string{">Experiment<", "Baseline scan"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("baseline scan page renders %q", unwanted)
 		}

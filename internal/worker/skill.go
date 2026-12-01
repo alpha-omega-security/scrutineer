@@ -746,6 +746,11 @@ func reportFindings(skill *db.Skill, scan *db.Scan, report string, emit func(Eve
 	return kept, nil
 }
 
+// ReportFindings is reportFindings with the drop notices discarded.
+func ReportFindings(skill *db.Skill, scan *db.Scan, report string) ([]db.Finding, error) {
+	return reportFindings(skill, scan, report, func(Event) {})
+}
+
 // persistFinding writes one finding into the repository's finding set using
 // fingerprint dedup: a match re-observes the existing row, otherwise a new row
 // is created and OnFindingCreated fires. Shared by the end-of-scan report

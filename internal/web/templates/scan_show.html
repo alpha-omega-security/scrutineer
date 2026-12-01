@@ -252,6 +252,38 @@
   </div>
 {{end}}
 
+{{with $.Comparison}}
+<section class="card p-4 mb-6" id="comparison">
+  <h3 class="text-base font-semibold mb-3">Comparison with the baseline</h3>
+  {{if .Mismatches}}
+  <div class="alert mb-3">
+    <i data-lucide="triangle-alert"></i>
+    <section>Not comparable, so left out of the experiment totals: {{range $i, $m := .Mismatches}}{{if $i}}, {{end}}{{$m}}{{end}}.</section>
+  </div>
+  {{end}}
+  {{with .Unavailable}}<p class="text-sm text-muted-foreground mb-3">Unavailable inputs: {{range $i, $u := .}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
+  <table class="table w-full mb-4">
+    <thead><tr><th></th><th>Baseline</th><th>Candidate (attempts: {{len .Attempts}})</th></tr></thead>
+    <tbody>
+      <tr><td>Cost</td><td>{{(index .Cost 0).Format "$%.2f"}}</td><td>{{(index .Cost 1).Format "$%.2f"}}</td></tr>
+      <tr><td>Tokens</td><td>{{(index .Tokens 0).Format "%.0f"}}</td><td>{{(index .Tokens 1).Format "%.0f"}}</td></tr>
+      <tr><td>Turns</td><td>{{(index .Turns 0).Format "%.0f"}}</td><td>{{(index .Turns 1).Format "%.0f"}}</td></tr>
+      <tr><td>Duration</td><td>{{(index .Seconds 0).Format "%.0fs"}}</td><td>{{(index .Seconds 1).Format "%.0fs"}}</td></tr>
+      <tr><td>Failed attempts</td><td></td><td>{{.FailedAttempts}}</td></tr>
+      <tr><td>Analyst actions</td><td>{{(index .Effort 0).Format "%.0f"}}</td><td>{{(index .Effort 1).Format "%.0f"}}</td></tr>
+      <tr><td>Analyst time</td><td>unavailable: not recorded</td><td>unavailable: not recorded</td></tr>
+    </tbody>
+  </table>
+  {{if .FindingsWhy}}
+  <p class="text-sm">Findings unavailable: {{.FindingsWhy}}.</p>
+  {{else}}
+  {{template "comparison-rows" (dict "Title" "Found by both" "Rows" .Both "ScanID" $.Scan.ID)}}
+  {{template "comparison-rows" (dict "Title" "Only the baseline" "Rows" .BaselineOnly "ScanID" $.Scan.ID)}}
+  {{template "comparison-rows" (dict "Title" "Only the candidate" "Rows" .CandidateOnly "ScanID" $.Scan.ID)}}
+  {{end}}
+</section>
+{{end}}
+
 {{$live := and (not .Status.Terminal) (ne (status .Status) "paused")}}
 {{$default := 1}}{{if $live}}{{$default = 2}}{{end}}
 <div class="tabs w-full" id="scan-tabs">
@@ -335,3 +367,38 @@
 </div>
 {{end}}
 {{template "foot" .}}
+
+{{define "comparison-rows"}}
+<h4 class="text-sm font-medium mt-4 mb-2">{{.Title}} ({{len .Rows}})</h4>
+{{if .Rows}}
+<table class="table w-full">
+  <thead><tr><th>Title</th><th class="w-28">Baseline</th><th class="w-28">Candidate</th><th class="w-36">Verdict</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td class="whitespace-normal">{{with .Candidate}}{{.Title}}{{else}}{{.Baseline.Title}}{{end}}{{with .CanonicalID}} <a href="/findings/{{.}}">finding #{{.}}</a>{{end}}</td>
+      <td>{{with .Baseline}}{{template "severity-badge" .Severity}}{{end}}</td>
+      <td>{{with .Candidate}}{{template "severity-badge" .Severity}}{{end}}{{if .SeverityDiffers}} <span class="text-xs text-muted-foreground">severity differs</span>{{end}}</td>
+      <td>{{.Verdict}}</td>
+      <td>
+        {{if and .Candidate (not .CanonicalID)}}
+        <form method="post" action="/experiments/assessments" hx-post="/experiments/assessments" hx-swap="none" class="flex items-center gap-2">
+          <input type="hidden" name="scan_id" value="{{$.ScanID}}">
+          <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <select class="input" name="verdict" aria-label="Verdict" required>
+            <option value="true_positive">true_positive</option>
+            <option value="false_positive">false_positive</option>
+            <option value="uncertain">uncertain</option>
+          </select>
+          <input class="input" type="text" name="note" placeholder="note (optional)" aria-label="Note">
+          <input class="input" type="text" name="by" placeholder="by (optional)" aria-label="By">
+          <button type="submit" class="btn-sm-outline">Assess</button>
+        </form>
+        {{end}}
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
