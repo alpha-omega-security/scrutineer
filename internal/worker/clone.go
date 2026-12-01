@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/git-pkgs/clone"
@@ -33,6 +35,22 @@ var gitWaitDelay = clone.DefaultWaitDelay
 // RepoUnreachableError is returned when git clone/fetch fails because the
 // remote is unreachable (deleted, private, wrong URL, network error).
 type RepoUnreachableError = clone.UnreachableError
+
+// RefNotFoundError is returned when fetching a ref fails and the remote
+// answers without advertising it, typically a commit that was never pushed
+// or was rewritten.
+// It says nothing about the repository, so it is not a RepoUnreachableError.
+type RefNotFoundError struct {
+	URL string
+	Ref string
+	Err error
+}
+
+func (e *RefNotFoundError) Error() string {
+	return fmt.Sprintf("ref %s not found on %s: %s", e.Ref, clone.RedactURL(e.URL), e.Err)
+}
+
+func (e *RefNotFoundError) Unwrap() error { return e.Err }
 
 // prepareLocalSrc populates workRoot/src by copying the user's local
 // directory. Mirrors prepareDependentSrc's "copy into per-scan src"
@@ -98,11 +116,13 @@ func ensureCloneWithOptions(
 	if err := cloneOrFetch(
 		ctx, gitRetry{}, repo.URL, src, fullClone, ref, submodules, emit,
 	); err != nil {
-		// A cancelled or timed-out scan is not evidence about the repository:
-		// flagging it unreachable would record a spurious clone_error and
-		// hand the caller a fake "repository unreachable" report. Propagate
-		// the cancellation instead so the worker treats it as one.
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// A cancelled or timed-out scan, like a missing ref, is not evidence
+		// about the repository: flagging it unreachable would record a
+		// spurious clone_error and hand the caller a fake "repository
+		// unreachable" report. Propagate it instead so the worker treats it
+		// as what it is.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			errors.As(err, new(*RefNotFoundError)) {
 			return "", err
 		}
 		return "", &RepoUnreachableError{URL: repo.URL, Err: err}
@@ -161,11 +181,56 @@ func cloneOrFetch(
 		// double-prefix; the scan log records the git output verbatim.
 		var ue *clone.UnreachableError
 		if errors.As(err, &ue) {
-			return ue.Err
+			err = ue.Err
+		}
+		// Git words a missing ref differently per transport and locale, so ask
+		// the remote directly whether it advertises the ref.
+		if ref != "" && ctx.Err() == nil && remoteLacksRef(ctx, retry, url, dst, ref) {
+			return &RefNotFoundError{URL: url, Ref: ref, Err: err}
+		}
+		// A cancellation landing after git failed would otherwise reach
+		// ensureClone as an unreachable repository.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
 		return err
 	}
 	return nil
+}
+
+// remoteLacksRef reports whether url answers without advertising ref under
+// any name git fetch expands it to. ls-remote matches patterns on any trailing
+// path component, so its own match is not enough: "release" also lists
+// refs/heads/topic/release. A commit ID names no ref, so it counts as missing
+// only when the fetch did not bring it into dst either. The env matches the
+// clone's own remote calls, and a refused insteadOf transport is retried with
+// the URL pinned to itself as the clone does, so the probe reaches the remote
+// the way the fetch did.
+func remoteLacksRef(ctx context.Context, retry gitRetry, url, dst, ref string) bool {
+	if clone.ValidCommit(ref) && commitReachable(ctx, dst, ref) {
+		return false
+	}
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_PROTOCOL_FROM_USER=0"}
+	if os.Getenv("GIT_ALLOW_PROTOCOL") == "" {
+		env = append(env, "GIT_ALLOW_PROTOCOL=https")
+	}
+	probe := branchPickerRetry(retry)
+	cmd := gitCommand{label: "ls-remote", env: env, args: []string{"ls-remote", "--", url, ref}}
+	out, err := probe.do(ctx, cmd, nil)
+	if err != nil && strings.Contains(out, "transport '") && strings.Contains(out, "' not allowed") {
+		cmd.args = append([]string{"-c", "url." + url + ".insteadOf=" + url}, cmd.args...)
+		out, err = probe.do(ctx, cmd, nil)
+	}
+	if err != nil {
+		return false
+	}
+	names := []string{ref, "refs/" + ref, "refs/tags/" + ref, "refs/heads/" + ref, "refs/remotes/" + ref, "refs/remotes/" + ref + "/HEAD"}
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, name, ok := strings.Cut(line, "\t"); ok && slices.Contains(names, strings.TrimSpace(name)) {
+			return false
+		}
+	}
+	return true
 }
 
 func submoduleIssueText(issue clone.SubmoduleIssue) string {

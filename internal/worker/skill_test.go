@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -497,6 +498,51 @@ func TestDoSkill_cloneErrorFlagsRepo(t *testing.T) {
 	gdb.First(&fresh, repo.ID)
 	if fresh.CloneError == "" {
 		t.Error("repo CloneError should be set after clone failure")
+	}
+}
+
+func TestDoSkill_missingRefFailsScanWithoutFlaggingRepo(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/here", Name: "here"}
+	gdb.Create(&repo)
+	skill := db.Skill{
+		Name: "metadata", Description: "d", Body: "b",
+		OutputFile: "report.json", OutputKind: "freeform",
+		Version: 1, Active: true, Source: "ui",
+	}
+	gdb.Create(&skill)
+	scan := db.Scan{
+		RepositoryID: repo.ID, Kind: JobSkill, Ref: "ffb6ecf7cc328b85d40f18dfd2faa641245a38bf",
+		Status: db.ScanQueued, Model: "fake", SkillID: &skill.ID,
+	}
+	gdb.Create(&scan)
+
+	w := &Worker{
+		DB:      gdb,
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DataDir: t.TempDir(),
+		Runner:  fakeRunner{},
+		PrepareRepoSrc: func(_ context.Context, url, ref, _ string, _ func(Event)) (string, error) {
+			return "", &RefNotFoundError{URL: url, Ref: ref, Err: errors.New("upload-pack: not our ref " + ref)}
+		},
+	}
+
+	body, _ := json.Marshal(queue.Payload{ScanID: scan.ID})
+	_ = w.wrap(w.doSkill)(context.Background(), body)
+
+	var got db.Scan
+	gdb.First(&got, scan.ID)
+	if got.Status != db.ScanFailed {
+		t.Errorf("status = %s, want failed", got.Status)
+	}
+	if !strings.Contains(got.Error, "ref "+scan.Ref+" not found") {
+		t.Errorf("error should name the missing ref: %q", got.Error)
+	}
+
+	var fresh db.Repository
+	gdb.First(&fresh, repo.ID)
+	if fresh.CloneError != "" {
+		t.Errorf("CloneError = %q, want empty for a missing ref", fresh.CloneError)
 	}
 }
 
