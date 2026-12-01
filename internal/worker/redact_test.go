@@ -3,6 +3,7 @@ package worker
 import (
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,5 +88,43 @@ func TestRedactText(t *testing.T) {
 	}
 	if got := redactText("unchanged", []string{""}); got != "unchanged" {
 		t.Errorf("empty credential must be ignored, got %q", got)
+	}
+}
+
+func TestRedactText_overlappingCredentials(t *testing.T) {
+	inner := "key-0123456789abcdef"
+	auth := `{"key":"key-0123456789abcdef","refresh":"refresh-0123456789abcdef"}`
+	got := redactText("auth="+auth+" end", []string{inner, auth})
+	if want := "auth=[redacted] end"; got != want {
+		t.Errorf("nested credentials: got %q, want %q", got, want)
+	}
+	if strings.Contains(got, "refresh-0123456789abcdef") || strings.Contains(got, inner) {
+		t.Errorf("part of the auth content survived: %q", got)
+	}
+
+	got = redactText("x abcdefghijklmnopqrstuvwxyz y", []string{"abcdefghijklmnop", "klmnopqrstuvwxyz"})
+	if want := "x [redacted] y"; got != want {
+		t.Errorf("partial overlap: got %q, want %q", got, want)
+	}
+
+	got = redactText("a SECRET-AAAAAAAAAAAA b SECRET-BBBBBBBBBBBB c", []string{"SECRET-AAAAAAAAAAAA", "SECRET-BBBBBBBBBBBB"})
+	if want := "a [redacted] b [redacted] c"; got != want {
+		t.Errorf("separate credentials: got %q, want %q", got, want)
+	}
+}
+
+func TestScanCredentials_envSuffixes(t *testing.T) {
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-secret-value-0123456789")
+	t.Setenv("DB_PASSWORD", "db-password-value-0123456789")
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA-not-a-secret-0123456789")
+
+	got := scanCredentials(&db.Scan{})
+	for _, want := range []string{"aws-secret-value-0123456789", "db-password-value-0123456789"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("scanCredentials missing %q", want)
+		}
+	}
+	if slices.Contains(got, "AKIA-not-a-secret-0123456789") {
+		t.Error("scanCredentials must not include AWS_ACCESS_KEY_ID")
 	}
 }

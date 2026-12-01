@@ -14,7 +14,7 @@ import (
 // and the scan log both redact them.
 var modelProxyTokenPattern = regexp.MustCompile(modelProxyTokenPrefix + `[0-9a-f]{64}`)
 
-var credentialEnvSuffixes = []string{"_API_KEY", "_TOKEN", "_AUTH_CONTENT", "_SECRET"}
+var credentialEnvSuffixes = []string{"_API_KEY", "_TOKEN", "_AUTH_CONTENT", "_SECRET", "_ACCESS_KEY", "_PASSWORD"}
 
 // minCredentialBytes keeps short flag values such as GH_TOKEN=1 from
 // rejecting every PoC or log line that contains the same characters.
@@ -40,14 +40,48 @@ func scanCredentials(scan *db.Scan) []string {
 }
 
 // redactText replaces model proxy tokens and every non-empty credential in text
-// with "[redacted]".
+// with "[redacted]". Matches are found against the original text then merged,
+// so a credential nested in or overlapping another is covered by one marker.
 func redactText(text string, credentials []string) string {
-	text = modelProxyTokenPattern.ReplaceAllString(text, "[redacted]")
+	var spans [][2]int
+	for _, m := range modelProxyTokenPattern.FindAllStringIndex(text, -1) {
+		spans = append(spans, [2]int{m[0], m[1]})
+	}
 	for _, credential := range credentials {
 		if credential == "" {
 			continue
 		}
-		text = strings.ReplaceAll(text, credential, "[redacted]")
+		for from := 0; from < len(text); {
+			i := strings.Index(text[from:], credential)
+			if i < 0 {
+				break
+			}
+			spans = append(spans, [2]int{from + i, from + i + len(credential)})
+			from += i + 1
+		}
 	}
-	return text
+	if len(spans) == 0 {
+		return text
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+
+	var out strings.Builder
+	last := 0
+	cur := spans[0]
+	flush := func() {
+		out.WriteString(text[last:cur[0]])
+		out.WriteString("[redacted]")
+		last = cur[1]
+	}
+	for _, span := range spans[1:] {
+		if span[0] <= cur[1] {
+			cur[1] = max(cur[1], span[1])
+			continue
+		}
+		flush()
+		cur = span
+	}
+	flush()
+	out.WriteString(text[last:])
+	return out.String()
 }
