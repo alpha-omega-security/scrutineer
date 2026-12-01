@@ -237,7 +237,7 @@
 
 {{define "finding-summary"}}<div class="{{.Class}}">{{unmark .Text}}</div>{{end}}
 
-{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground whitespace-normal">{{.}}</div>{{end}}{{end}}{{end}}
+{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground">{{.}}</div>{{end}}{{end}}{{end}}
 
 {{define "severity-badge"}}
   {{if or (eq . "Critical") (eq . "CRITICAL")}}<span class="badge-outline sev-critical">Critical</span>
