@@ -1,0 +1,91 @@
+package worker
+
+import (
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"scrutineer/internal/db"
+	"scrutineer/internal/db/dbtest"
+)
+
+const redactTestToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func newRedactEmitter(t *testing.T, token string) (*db.Scan, *[]string, func(Event), func()) {
+	t.Helper()
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/x", Name: "x"}
+	gdb.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: JobSkill, Status: db.ScanRunning, APIToken: token}
+	gdb.Create(&scan)
+	var published []string
+	w := &Worker{
+		DB:      gdb,
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		OnEvent: func(_, _ uint, _, data string) { published = append(published, data) },
+	}
+	emit, snapshot := w.scanEmitter(&scan)
+	return &scan, &published, emit, snapshot
+}
+
+func TestScanEmitter_redactsScanToken(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+
+	emit(Event{Kind: KindText, Text: `curl -sS -H "Authorization: Bearer ` + redactTestToken + `" http://host.docker.internal:8081/api/repositories/5`})
+	emit(Event{Kind: KindText, Text: `B="http://host.docker.internal:8081/api"; T="` + redactTestToken + `"`})
+	snapshot()
+
+	if strings.Contains(scan.Log, redactTestToken) {
+		t.Errorf("scan.Log leaks the scan token: %q", scan.Log)
+	}
+	if strings.Count(scan.Log, "[redacted]") != 2 {
+		t.Errorf("scan.Log should hold two [redacted] markers: %q", scan.Log)
+	}
+	if len(*published) != 2 {
+		t.Fatalf("published %d lines, want 2", len(*published))
+	}
+	for _, line := range *published {
+		if strings.Contains(line, redactTestToken) || !strings.Contains(line, "[redacted]") {
+			t.Errorf("published line not redacted: %q", line)
+		}
+	}
+}
+
+func TestScanEmitter_redactsAfterTokenCleared(t *testing.T) {
+	gdb := dbtest.Open(t)
+	scan := db.Scan{APIToken: redactTestToken}
+	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	emit, snapshot := w.scanEmitter(&scan)
+	scan.APIToken = ""
+
+	emit(Event{Kind: KindText, Text: "T=" + redactTestToken})
+	snapshot()
+
+	if strings.Contains(scan.Log, redactTestToken) {
+		t.Errorf("token leaked after the scan cleared it: %q", scan.Log)
+	}
+}
+
+func TestScanEmitter_redactsModelProxyToken(t *testing.T) {
+	scan, _, emit, snapshot := newRedactEmitter(t, "")
+	proxy := modelProxyTokenPrefix + redactTestToken
+
+	emit(Event{Kind: KindText, Text: "ANTHROPIC_AUTH_TOKEN=" + proxy})
+	snapshot()
+
+	if strings.Contains(scan.Log, proxy) || !strings.Contains(scan.Log, "[redacted]") {
+		t.Errorf("model proxy token not redacted: %q", scan.Log)
+	}
+}
+
+func TestRedactText(t *testing.T) {
+	proxy := modelProxyTokenPrefix + redactTestToken
+	got := redactText("a "+redactTestToken+" b "+proxy+" c", []string{"", redactTestToken})
+	if want := "a [redacted] b [redacted] c"; got != want {
+		t.Errorf("redactText = %q, want %q", got, want)
+	}
+	if got := redactText("unchanged", []string{""}); got != "unchanged" {
+		t.Errorf("empty credential must be ignored, got %q", got)
+	}
+}

@@ -570,6 +570,8 @@ func (w *Worker) applyResume(scan *db.Scan, sj *SkillJob, emit func(Event)) {
 func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 	interval := w.logFlushInterval()
 	lastFlush := w.now()
+	// Captured now because the scan token is cleared when the scan finishes.
+	credentials := scanCredentials(scan)
 	var logBuilder strings.Builder
 	logBuilder.Grow(len(scan.Log))
 	logBuilder.WriteString(scan.Log)
@@ -593,7 +595,7 @@ func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 		if e.Kind == KindResult {
 			e = w.recordScanResult(scan, e)
 		}
-		line := FormatEvent(e)
+		line := redactText(FormatEvent(e), credentials)
 		logBuilder.WriteString(line)
 		logBuilder.WriteByte('\n')
 		if w.now().Sub(lastFlush) >= interval {
@@ -1140,7 +1142,7 @@ func finishScan(ctx context.Context, scan *db.Scan, report string, err error, ti
 
 func finishErroredScan(scan *db.Scan, report string, err error, emit func(Event)) {
 	scan.Status = db.ScanFailed
-	scan.Error = err.Error()
+	scan.Error = redactText(err.Error(), scanCredentials(scan))
 	_, maxTurns := errors.AsType[*MaxTurnsReachedError](err)
 	_, failOnThreshold := errors.AsType[*FailOnThresholdError](err)
 	_, schemaValidation := errors.AsType[*SchemaValidationError](err)
