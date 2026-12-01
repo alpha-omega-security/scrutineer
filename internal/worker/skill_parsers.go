@@ -1277,7 +1277,7 @@ func writeVerifyStatus(tx *gorm.DB, findingID uint, next db.FindingLifecycle) er
 		}
 	}
 	if next == db.FindingFixed {
-		dismissed, err := dismissedByAnalyst(tx, findingID)
+		dismissed, err := findingDismissed(tx, findingID)
 		if err != nil || dismissed {
 			return err
 		}
@@ -1297,8 +1297,8 @@ func stubRejectionStillApplies(tx *gorm.DB, findingID uint) (bool, error) {
 	return isStubFinding(tx, cur)
 }
 
-// dismissedByAnalyst reports whether the locked finding row carries an analyst's rejected, duplicate or not_security decision.
-func dismissedByAnalyst(tx *gorm.DB, findingID uint) (bool, error) {
+// findingDismissed reports whether the locked finding row is rejected, duplicate or not_security, whether an analyst or an automatic writer set it.
+func findingDismissed(tx *gorm.DB, findingID uint) (bool, error) {
 	var cur db.Finding
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").First(&cur, findingID).Error; err != nil {
 		return false, fmt.Errorf("reload finding %d: %w", findingID, err)
