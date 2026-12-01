@@ -62,14 +62,14 @@
     <tbody>
     {{range .Rows}}
       <tr id="repo-{{.ID}}">
-        <td class="whitespace-normal">
+        <td>
           <a href="/repositories/{{.ID}}">{{trimscheme .URL}}</a>
           {{if .CloneError}}<span class="badge-destructive ml-1" role="img" aria-label="Clone error: {{.CloneError}}" data-tooltip="{{.CloneError}}"><i data-lucide="wifi-off"></i></span>{{end}}
           {{if eq .Origin "dependency"}}<span class="badge-outline ml-1" data-tooltip="Added automatically from a dependency SBOM">dependency</span>{{end}}
           {{range .Branches}}{{template "branch-tag" .}}{{end}}
         </td>
-        <td class="text-muted-foreground whitespace-normal">{{if .Languages}}{{.Languages}}{{else}}-{{end}}</td>
-        <td>{{if .LastScan}}<span title="{{.LastScan.CreatedAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScan.CreatedAt.Format "2006-01-02 15:04"}}</span>{{else}}never{{end}}</td>
+        <td class="text-muted-foreground">{{if .Languages}}{{.Languages}}{{else}}-{{end}}</td>
+        <td class="whitespace-nowrap">{{if .LastScan}}<span title="{{.LastScan.CreatedAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScan.CreatedAt.Format "2006-01-02 15:04"}}</span>{{else}}never{{end}}</td>
         <td>{{if .StatusScan}}{{template "status-badge" (status .StatusScan.Status)}}{{end}}</td>
         <td>{{if .Health}}<span class="badge-outline">{{.Health}}</span>{{else}}-{{end}}</td>
         <td>{{template "findings-badge" .FindingsTotal}}</td>

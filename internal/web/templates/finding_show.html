@@ -412,7 +412,7 @@
               <td><a href="/scans/{{.ScanID}}" class="font-medium hover:underline">#{{.ScanID}}</a></td>
               <td><span class="badge-outline">{{.Status}}</span></td>
               <td><span class="badge-outline">{{.ScoreLabel}}</span></td>
-              <td class="text-muted-foreground">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+              <td class="text-muted-foreground whitespace-nowrap">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
               <td class="whitespace-normal">{{with .VerificationFeedback}}<pre class="whitespace-pre-wrap break-words font-sans">{{.}}</pre>{{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
             </tr>
             {{if .HasRubric}}
