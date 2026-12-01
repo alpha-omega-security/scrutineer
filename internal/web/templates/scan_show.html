@@ -379,16 +379,16 @@
       <td class="whitespace-normal">{{with .Candidate}}{{.Title}}{{else}}{{.Baseline.Title}}{{end}}{{with .CanonicalID}} <a href="/findings/{{.}}">finding #{{.}}</a>{{end}}</td>
       <td>{{with .Baseline}}{{template "severity-badge" .Severity}}{{end}}</td>
       <td>{{with .Candidate}}{{template "severity-badge" .Severity}}{{end}}{{if .SeverityDiffers}} <span class="text-xs text-muted-foreground">severity differs</span>{{end}}</td>
-      <td>{{.Verdict}}</td>
+      <td class="whitespace-normal">{{.Verdict}}{{with .Assessment}}{{with .Note}}<div class="text-xs text-muted-foreground">{{.}}</div>{{end}}{{with .By}}<div class="text-xs text-muted-foreground">by {{.}}</div>{{end}}{{end}}</td>
       <td>
-        {{if and .Candidate (not .CanonicalID)}}
+        {{if and .Candidate (not .CanonicalID)}}{{$a := .Assessment}}
         <form method="post" action="/experiments/assessments" hx-post="/experiments/assessments" hx-swap="none" class="flex items-center gap-2">
           <input type="hidden" name="scan_id" value="{{$.ScanID}}">
           <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
           <select class="input" name="verdict" aria-label="Verdict" required>
             <option value="true_positive">true_positive</option>
-            <option value="false_positive">false_positive</option>
-            <option value="uncertain">uncertain</option>
+            <option value="false_positive"{{if and $a (eq $a.Verdict "false_positive")}} selected{{end}}>false_positive</option>
+            <option value="uncertain"{{if and $a (eq $a.Verdict "uncertain")}} selected{{end}}>uncertain</option>
           </select>
           <input class="input" type="text" name="note" placeholder="note (optional)" aria-label="Note">
           <input class="input" type="text" name="by" placeholder="by (optional)" aria-label="By">

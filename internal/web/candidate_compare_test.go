@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -13,7 +14,8 @@ import (
 const (
 	compareBaselineReport = `{"findings":[
 		{"id":"A","title":"Stored XSS","severity":"High","cwe":"CWE-79","location":"web/view.go:10"},
-		{"id":"B","title":"SQL injection","severity":"High","cwe":"CWE-89","location":"db/users.go:5"}]}`
+		{"id":"B","title":"SQL injection","severity":"High","cwe":"CWE-89","location":"db/users.go:5"},
+		{"id":"D","title":"Command injection","severity":"High","cwe":"CWE-78","location":"cmd/run.go:9"}]}`
 	compareCandidateReport = `{"findings":[
 		{"id":"A","title":"Stored XSS","severity":"Critical","cwe":"CWE-79","location":"web/view.go:10"},
 		{"id":"C","title":"Path traversal","severity":"Medium","cwe":"CWE-22","location":"web/files.go:20"},
@@ -98,21 +100,24 @@ func rowVerdicts(rows []pairRow) map[string]string {
 func TestCandidateComparison_bucketsReportFingerprintsWithVerdicts(t *testing.T) {
 	p := newComparePair(t)
 	base, cand := p.fingerprints(t, compareBaselineReport), p.fingerprints(t, compareCandidateReport)
-	fpA, fpB, fpC, fpE, fpG, fpH := base[0], base[1], cand[1], cand[2], cand[3], cand[4]
+	fpA, fpB, fpD, fpC, fpE, fpG, fpH := base[0], base[1], base[2], cand[1], cand[2], cand[3], cand[4]
 	findingA := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "A", Fingerprint: fpA}
 	findingB := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "B", Fingerprint: fpB}
+	findingD := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "D", Fingerprint: fpD}
 	findingG := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "G from another scan", Fingerprint: fpG}
 	retracted := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "streamed then retracted", Fingerprint: "retracted"}
-	p.create(t, &findingA, &findingB, &findingG, &retracted)
+	p.create(t, &findingA, &findingB, &findingD, &findingG, &retracted)
 	p.create(t,
 		&db.FindingReview{FindingID: findingA.ID, Verdict: "true_positive"},
 		&db.FindingNote{FindingID: findingA.ID, Body: "seen"},
 		&db.FindingNote{FindingID: findingG.ID, Body: "not the baseline's"},
 		&db.FindingVerification{FindingID: findingB.ID, ScanID: p.baseline.ID, Status: "confirmed", Report: "{}"},
+		&db.FindingVerification{FindingID: findingD.ID, ScanID: p.baseline.ID, Status: "confirmed", Report: "{}"},
+		&db.FindingReview{FindingID: findingD.ID, Verdict: "false_positive"},
 		&db.FindingHistory{FindingID: findingB.ID, Field: "status", Source: db.SourceAnalyst},
 		&db.FindingHistory{FindingID: findingB.ID, Field: "severity", Source: db.SourceModel},
 		&db.FindingObservation{FindingID: retracted.ID, ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Severity: "High"},
-		&db.CandidateAssessment{RepositoryID: p.repo.ID, Fingerprint: fpC, Verdict: "false_positive", ScanID: p.candidate.ID},
+		&db.CandidateAssessment{RepositoryID: p.repo.ID, Fingerprint: fpC, Verdict: "false_positive", Note: "test fixture", By: "ana", ScanID: p.candidate.ID},
 		&db.CandidateAssessment{RepositoryID: p.repo.ID, Fingerprint: fpE, Verdict: "true_positive", ScanID: p.candidate.ID},
 		&db.CandidateAssessment{RepositoryID: p.repo.ID, Fingerprint: fpH, Verdict: "uncertain", ScanID: p.candidate.ID},
 	)
@@ -120,15 +125,18 @@ func TestCandidateComparison_bucketsReportFingerprintsWithVerdicts(t *testing.T)
 	c := p.compare(t)
 
 	got := [3]map[string]string{rowVerdicts(c.Both), rowVerdicts(c.BaselineOnly), rowVerdicts(c.CandidateOnly)}
-	if want := [3]map[string]string{{fpA: verdictConfirmed}, {fpB: verdictConfirmed},
+	if want := [3]map[string]string{{fpA: verdictConfirmed}, {fpB: verdictConfirmed, fpD: verdictFalsePositive},
 		{fpC: verdictFalsePositive, fpE: verdictConfirmed, fpG: verdictUnassessed, fpH: "uncertain"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("both / baseline only / candidate only verdicts = %v, want %v", got, want)
 	}
 	if !c.Both[0].SeverityDiffers || *c.Both[0].CanonicalID != findingA.ID {
 		t.Errorf("both = %+v, want differing severity and A's canonical id", c.Both[0])
 	}
-	if c.Effort[0] != (Measure{Value: 3, OK: true}) || c.Effort[1] != (Measure{Value: 3, OK: true}) {
-		t.Errorf("effort = %+v, want 3 analyst actions on the baseline's findings and 3 assessments", c.Effort)
+	if a := c.CandidateOnly[0].Assessment; a == nil || a.Note != "test fixture" || a.By != "ana" {
+		t.Errorf("C's assessment = %+v, want its note and author", a)
+	}
+	if c.Effort[0] != (Measure{Value: 4, OK: true}) || c.Effort[1] != (Measure{Value: 3, OK: true}) {
+		t.Errorf("effort = %+v, want 4 analyst actions on the baseline's findings and 3 assessments", c.Effort)
 	}
 
 	totals, err := experimentTotals(p.s.DB, p.exp.Name)
@@ -136,7 +144,7 @@ func TestCandidateComparison_bucketsReportFingerprintsWithVerdicts(t *testing.T)
 		t.Fatal(err)
 	}
 	want := experimentTotal{ConfigSHA256: p.exp.ConfigSHA256, Runs: 1, Comparable: 1, AdditionalConfirmed: 1, MissedConfirmed: 1,
-		Unassessed: 1, FalsePositives: [2]int{0, 1}, Priced: 1, Cost: [2]float64{1, 1}, Tokens: [2]float64{15, 15}, Seconds: [2]float64{60, 60}}
+		Unassessed: 1, FalsePositives: [2]int{1, 1}, Priced: 1, Cost: [2]float64{1, 1}, Tokens: [2]float64{15, 15}, Seconds: [2]float64{60, 60}}
 	if len(totals) != 1 || len(totals[0].Latest) != 1 || totals[0].Latest[0].Candidate.ID != p.candidate.ID {
 		t.Fatalf("totals = %+v, want one group listing the candidate", totals)
 	}
@@ -254,24 +262,54 @@ func TestCandidateComparison_comparability(t *testing.T) {
 	}
 }
 
-func TestExperimentTotals_groupsByConfigFingerprint(t *testing.T) {
+// TestCanonicalVerdicts_latestReviewOverridesVerification pins that a
+// confirmed verification counts only until a review exists, and that a
+// not_security status overrides both.
+func TestCanonicalVerdicts_latestReviewOverridesVerification(t *testing.T) {
 	p := newComparePair(t)
-	second := p.baseline
-	second.ID = 0
-	if err := p.s.DB.Create(&second).Error; err != nil {
+	verified := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "verified"}
+	reviewed := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "verified then reviewed"}
+	notSecurity := db.Finding{ScanID: p.baseline.ID, RepositoryID: p.repo.ID, Title: "not a vulnerability", Status: db.FindingNotSecurity}
+	p.create(t, &verified, &reviewed, &notSecurity)
+	p.create(t,
+		&db.FindingVerification{FindingID: verified.ID, ScanID: p.baseline.ID, Status: "confirmed", Report: "{}"},
+		&db.FindingVerification{FindingID: reviewed.ID, ScanID: p.baseline.ID, Status: "confirmed", Report: "{}"},
+		&db.FindingReview{FindingID: reviewed.ID, Verdict: "true_positive"},
+		&db.FindingReview{FindingID: reviewed.ID, Verdict: "uncertain"},
+		&db.FindingVerification{FindingID: notSecurity.ID, ScanID: p.baseline.ID, Status: "confirmed", Report: "{}"},
+		&db.FindingReview{FindingID: notSecurity.ID, Verdict: "true_positive"},
+	)
+
+	got, err := canonicalVerdicts(p.s.DB, []uint{verified.ID, reviewed.ID, notSecurity.ID})
+	if err != nil {
 		t.Fatal(err)
 	}
-	p.set(t, second.ID, completeRun(compareBaselineReport))
-	p.baseline = second
-	edited := p.createCandidate(t, p.s, db.ScanDone, "edited-config", nil)
-	p.set(t, edited.ID, completeRun(compareCandidateReport))
+	want := map[uint]string{verified.ID: verdictConfirmed, reviewed.ID: "uncertain", notSecurity.ID: string(db.FindingNotSecurity)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("verdicts = %v, want %v", got, want)
+	}
+}
+
+func TestExperimentTotals_groupsByConfigFingerprint(t *testing.T) {
+	p := newComparePair(t)
+	for i := range experimentConfigsWindow {
+		next := p.baseline
+		next.ID = 0
+		if err := p.s.DB.Create(&next).Error; err != nil {
+			t.Fatal(err)
+		}
+		p.set(t, next.ID, completeRun(compareBaselineReport))
+		p.baseline = next
+		edited := p.createCandidate(t, p.s, db.ScanDone, fmt.Sprintf("edited-config-%d", i), nil)
+		p.set(t, edited.ID, completeRun(compareCandidateReport))
+	}
 
 	totals, err := experimentTotals(p.s.DB, p.exp.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(totals) != 2 || totals[0].ConfigSHA256 != "edited-config" || totals[1].ConfigSHA256 != p.exp.ConfigSHA256 ||
-		totals[0].Runs != 1 || totals[1].Runs != 1 {
-		t.Errorf("totals = %+v, want one run per config, the newest config first", totals)
+	if len(totals) != experimentConfigsWindow || totals[0].ConfigSHA256 != "edited-config-4" || totals[4].ConfigSHA256 != "edited-config-0" ||
+		totals[0].Runs != 1 {
+		t.Errorf("totals = %+v, want the 5 newest configs with one run each, newest first and the original left out", totals)
 	}
 }

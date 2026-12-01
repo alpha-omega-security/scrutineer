@@ -122,8 +122,11 @@ func TestExperimentsPage_rendersComparisons(t *testing.T) {
 		t.Errorf("removed appears %d times, want once for the unconfigured experiment", n)
 	}
 
+	p.create(t, &db.CandidateAssessment{RepositoryID: p.repo.ID, Fingerprint: p.fingerprints(t, compareCandidateReport)[1],
+		Verdict: "uncertain", Note: "needs a repro", By: "ana", ScanID: p.candidate.ID})
 	body = pageBody(t, p.s, fmt.Sprintf("/scans/%d", p.candidate.ID))
-	for _, want := range []string{"Not comparable, so left out of the experiment totals: commit.", "unavailable: not recorded", "Only the candidate (4)", "Assess"} {
+	for _, want := range []string{"Not comparable, so left out of the experiment totals: commit.", "unavailable: not recorded", "Only the candidate (4)", "Assess",
+		"needs a repro", "by ana", `<option value="uncertain" selected>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("candidate scan page lacks %q", want)
 		}

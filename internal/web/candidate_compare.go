@@ -49,6 +49,7 @@ type pairRow struct {
 	SeverityDiffers     bool
 	CanonicalID         *uint
 	Verdict             string
+	Assessment          *db.CandidateAssessment
 }
 
 // candidateComparison pairs a candidate's experiment attempts with the
@@ -268,13 +269,13 @@ func (c *candidateComparison) judge(gdb *gorm.DB, rows []*pairRow) error {
 		return err
 	}
 	var assessments []db.CandidateAssessment
-	if err := gdb.Select("fingerprint, verdict").Where("repository_id = ? AND fingerprint IN ?", c.Candidate.RepositoryID, fingerprints).
+	if err := gdb.Select("fingerprint", "verdict", "note", "by").Where("repository_id = ? AND fingerprint IN ?", c.Candidate.RepositoryID, fingerprints).
 		Find(&assessments).Error; err != nil {
 		return err
 	}
-	assessed := map[string]string{}
-	for _, a := range assessments {
-		assessed[a.Fingerprint] = a.Verdict
+	assessed := map[string]*db.CandidateAssessment{}
+	for i, a := range assessments {
+		assessed[a.Fingerprint] = &assessments[i]
 	}
 	var baselineIDs []uint
 	for _, r := range rows {
@@ -288,13 +289,14 @@ func (c *candidateComparison) judge(gdb *gorm.DB, rows []*pairRow) error {
 			}
 			continue
 		}
-		v, ok := assessed[r.Fingerprint]
+		a, ok := assessed[r.Fingerprint]
 		if !ok {
 			continue
 		}
 		c.Effort[1].Value++
-		r.Verdict = v
-		if v == "true_positive" {
+		r.Assessment = a
+		r.Verdict = a.Verdict
+		if a.Verdict == "true_positive" {
 			r.Verdict = verdictConfirmed
 		}
 	}
@@ -312,32 +314,36 @@ func (c *candidateComparison) judge(gdb *gorm.DB, rows []*pairRow) error {
 	return nil
 }
 
-// canonicalVerdicts reads a finding as confirmed when its latest review is a
-// true positive or any verification confirmed it, and as a false positive
-// when its latest review says so.
+// canonicalVerdicts takes a finding's verdict from its latest review, read as
+// confirmed for a true positive. A finding with no review is confirmed when a
+// verification confirmed it, and a not_security finding reads as such.
 func canonicalVerdicts(gdb *gorm.DB, ids []uint) (map[uint]string, error) {
-	var reviews []db.FindingReview
-	if err := gdb.Select("finding_id, verdict").Where("finding_id IN ?", ids).Order("id").Find(&reviews).Error; err != nil {
-		return nil, err
-	}
-	verdicts := map[uint]string{}
-	for _, r := range reviews {
-		switch r.Verdict {
-		case "true_positive":
-			verdicts[r.FindingID] = verdictConfirmed
-		case "false_positive":
-			verdicts[r.FindingID] = verdictFalsePositive
-		default:
-			delete(verdicts, r.FindingID)
-		}
-	}
 	var confirmed []uint
 	if err := gdb.Model(&db.FindingVerification{}).Where("finding_id IN ? AND status = ?", ids, "confirmed").
 		Pluck("finding_id", &confirmed).Error; err != nil {
 		return nil, err
 	}
+	verdicts := map[uint]string{}
 	for _, id := range confirmed {
 		verdicts[id] = verdictConfirmed
+	}
+	var reviews []db.FindingReview
+	if err := gdb.Select("finding_id, verdict").Where("finding_id IN ?", ids).Order("id").Find(&reviews).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range reviews {
+		verdicts[r.FindingID] = r.Verdict
+		if r.Verdict == "true_positive" {
+			verdicts[r.FindingID] = verdictConfirmed
+		}
+	}
+	var notSecurity []uint
+	if err := gdb.Model(&db.Finding{}).Where("id IN ? AND status = ?", ids, db.FindingNotSecurity).
+		Pluck("id", &notSecurity).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range notSecurity {
+		verdicts[id] = string(db.FindingNotSecurity)
 	}
 	return verdicts, nil
 }
@@ -357,8 +363,9 @@ type experimentTotal struct {
 }
 
 const (
-	experimentTotalsWindow = 50
-	experimentLatestPairs  = 10
+	experimentConfigsWindow = 5
+	experimentTotalsWindow  = 50
+	experimentLatestPairs   = 10
 )
 
 // experimentTotals groups an experiment's latest root candidates by config
@@ -367,7 +374,7 @@ const (
 func experimentTotals(gdb *gorm.DB, name string) ([]experimentTotal, error) {
 	var configs []string
 	if err := gdb.Model(&db.Scan{}).Where("candidate_experiment = ? AND parent_scan_id IS NULL", name).
-		Group("candidate_config_sha256").Order("MAX(id) DESC").
+		Group("candidate_config_sha256").Order("MAX(id) DESC").Limit(experimentConfigsWindow).
 		Pluck("candidate_config_sha256", &configs).Error; err != nil {
 		return nil, err
 	}
