@@ -159,6 +159,10 @@ paths:
     get:
       summary: List scans for a repository
       operationId: listRepositoryScans
+      description: |
+        Candidate scans (see `candidate_experiments` in docs/candidate-experiments.md)
+        are omitted. A candidate scan's own token sees an as-of view instead:
+        non-candidate scans created before its baseline, minus scans of its own skill.
       parameters:
         - $ref: '#/components/parameters/RepositoryID'
         - name: status
@@ -1006,6 +1010,9 @@ paths:
     get:
       summary: Fetch a scan with its report (if complete)
       operationId: getScan
+      description: |
+        Returns 404 for a candidate scan, and for a candidate scan's token on any
+        scan outside its as-of view (see listRepositoryScans).
       parameters:
         - name: id
           in: path
@@ -2445,6 +2452,20 @@ components:
             findings_count:     { type: integer }
             created_at:         { type: string, format: date-time }
             updated_at:         { type: string, format: date-time }
+            candidate_experiment:
+              type: string
+              description: Name of the operator's `candidate_experiments` entry this scan trials. Empty for a production scan.
+            candidate_of_scan_id:
+              type: integer
+              format: int64
+              nullable: true
+              description: Production scan this candidate is compared against. Null for a production scan.
+            candidate_config_sha256:
+              type: string
+              description: Fingerprint of the experiment configuration at enqueue. Empty for a production scan.
+            staged_threat_model_sha256:
+              type: string
+              description: SHA-256 of the threat_model.json bytes staged for the agent, after promotion filtering. Empty when none was staged.
 
     FindingNote:
       type: object

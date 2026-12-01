@@ -186,7 +186,7 @@ func TestBuildScanRecipe_digestsAndOptionalFields(t *testing.T) {
 
 	// An unset threat model is absent rather than recorded as the digest of
 	// the empty string, so "no threat model" cannot be mistaken for one.
-	empty, err := buildScanRecipe(base, "claude", "", "")
+	empty, err := buildScanRecipe(base, "claude", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,11 +201,11 @@ func TestBuildScanRecipe_digestsAndOptionalFields(t *testing.T) {
 	// An edit to the threat model has to change the digest, or a rerun
 	// before and after the edit stays indistinguishable — the thing #773
 	// exists to fix.
-	before, err := buildScanRecipe(base, "claude", "threats: a", "")
+	before, err := buildScanRecipe(base, "claude", "threats: a", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := buildScanRecipe(base, "claude", "threats: a and b", "")
+	after, err := buildScanRecipe(base, "claude", "threats: a and b", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestBuildScanRecipe_digestsAndOptionalFields(t *testing.T) {
 	// fields moved; invalid JSON is dropped rather than failing the claim.
 	withFocus := *base
 	withFocus.FocusArea = `{"area":"auth"}`
-	out, err := buildScanRecipe(&withFocus, "claude", "", "")
+	out, err := buildScanRecipe(&withFocus, "claude", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestBuildScanRecipe_digestsAndOptionalFields(t *testing.T) {
 
 	broken := *base
 	broken.FocusArea = "not json"
-	out, err = buildScanRecipe(&broken, "claude", "", "")
+	out, err = buildScanRecipe(&broken, "claude", "", "", "")
 	if err != nil {
 		t.Fatalf("a malformed focus area must not fail the claim: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestBuildScanRecipe_recordsScanEgressPolicyName(t *testing.T) {
 		if tc.policy {
 			scan.EgressPolicy = "registries"
 		}
-		raw, err := buildScanRecipe(scan, "claude", "", "")
+		raw, err := buildScanRecipe(scan, "claude", "", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

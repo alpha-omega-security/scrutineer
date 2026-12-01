@@ -21,8 +21,8 @@
     {{if and (eq .Status "failed") .Page.Total}}
       <form method="post" action="/scans/retry-failed?skill={{.Skill}}&completeness={{.Completeness}}{{if $.Group}}&group={{$.Group}}{{end}}"
             hx-post="/scans/retry-failed?skill={{.Skill}}&completeness={{.Completeness}}{{if $.Group}}&group={{$.Group}}{{end}}" hx-swap="none"
-            hx-confirm="Re-enqueue every failed scan{{if .Skill}} for {{.Skill}}{{end}}{{if .Completeness}} with {{.Completeness}} coverage{{end}}{{if .Group}} in batch {{.Group}}{{end}}?">
-        <button type="submit" class="btn-outline"><i data-lucide="refresh-cw"></i> Retry all failed</button>
+            hx-confirm="Re-enqueue every failed scan{{if .Skill}} for {{.Skill}}{{end}}{{if .Completeness}} with {{.Completeness}} coverage{{end}}{{if .Group}} in batch {{.Group}}{{end}}? Candidate scans are excluded and are retried one at a time.">
+        <button type="submit" class="btn-outline"><i data-lucide="refresh-cw"></i> Retry failed production scans</button>
       </form>
     {{end}}
     <div class="dropdown-menu">
@@ -155,7 +155,7 @@
         {{if $showSub}}
           <td class="text-xs text-muted-foreground">{{if .SubPath}}<code>{{.SubPath}}</code>{{else}}<span>root</span>{{end}}</td>
         {{end}}
-        <td>{{if .SkillName}}{{.SkillName}}{{else}}{{.Kind}}{{end}} {{template "branch-tag" .Ref}}</td>
+        <td>{{if .SkillName}}{{.SkillName}}{{else}}{{.Kind}}{{end}} {{template "branch-tag" .Ref}}{{if .IsCandidate}} <span class="badge-outline text-xs">Candidate</span>{{end}}</td>
         <td>{{template "status-badge" (status .Status)}} {{if .MaxTurnsHit}}<span class="badge-outline"><i data-lucide="timer-off"></i> max turns</span>{{end}}{{if .CostCapped}} <span class="badge-outline"><i data-lucide="circle-dollar-sign"></i> cost cap</span>{{end}}</td>
         {{if $showCompleteness}}<td>{{if eq .Completeness "complete"}}<span class="badge-outline">complete</span>{{else if eq .Completeness "partial"}}<span class="badge-outline"><i data-lucide="triangle-alert"></i> partial</span>{{else}}<span class="text-muted-foreground">unknown</span>{{end}}</td>{{end}}
         {{if $showFocus}}<td class="text-xs">{{template "focus-area" (focus .)}}</td>{{end}}

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -740,6 +742,10 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 	if err != nil {
 		return nil, err
 	}
+	w.CandidateExperiments, err = validateCandidateExperiments(cfg, gdb, w)
+	if err != nil {
+		return nil, err
+	}
 	w.Register(q)
 
 	srv, err := web.New(gdb, q, log, broker, w)
@@ -1443,6 +1449,91 @@ func warnUnknownHostSkills(log *slog.Logger, gdb *gorm.DB, names []string) {
 			log.Warn("host_skills names a skill that requires a runner profile; the local runner refuses it", "skill", name, "profile", s.RequiresProfile)
 		}
 	}
+}
+
+const maxCandidatePromptBytes = 256 << 10
+
+// validateCandidateExperiments resolves candidate_experiments against the
+// loaded skills, the model pick list and the runner. The runner and
+// host_skills are fixed for the life of the process, so a config change needs
+// a restart, and dispatch then cancels queued candidates whose fingerprint
+// moved.
+func validateCandidateExperiments(cfg *config.Config, gdb *gorm.DB, w *worker.Worker) (map[string]worker.CandidateExperiment, error) {
+	if len(cfg.CandidateExperiments) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]worker.CandidateExperiment, len(cfg.CandidateExperiments))
+	for _, name := range slices.Sorted(maps.Keys(cfg.CandidateExperiments)) {
+		exp, err := resolveCandidateExperiment(gdb, w, name, cfg.CandidateExperiments[name])
+		if err != nil {
+			return nil, err
+		}
+		out[name] = exp
+	}
+	return out, nil
+}
+
+func resolveCandidateExperiment(gdb *gorm.DB, w *worker.Worker, name string, c config.CandidateExperiment) (worker.CandidateExperiment, error) {
+	var sk db.Skill
+	err := gdb.Select("output_kind").Where("name = ? AND active = ?", c.Skill, true).First(&sk).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: no active skill %q", name, c.Skill)
+	}
+	if err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: %w", name, err)
+	}
+	if sk.OutputKind != "findings" {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: %q has output_kind %q, only findings skills can be trialled", name, c.Skill, sk.OutputKind)
+	}
+	if c.Model != "" && !web.ValidModel(c.Model) {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.model: %q is not a model id from the pick list", name, c.Model)
+	}
+	// Host execution can read the operator token and reach the API with it.
+	if err := w.ValidateExplorationRunner(c.Skill); err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s: requires a container runner", name)
+	}
+	prompt, err := readCandidatePrompt(c.PromptFile)
+	if err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.prompt_file: %w", name, err)
+	}
+	exp := worker.CandidateExperiment{
+		Name:        name,
+		Skill:       c.Skill,
+		SampleOneIn: c.SampleOneIn,
+		Model:       c.Model,
+		Effort:      c.Effort,
+		MaxCostUSD:  c.MaxCostUSD,
+		Prompt:      prompt,
+	}
+	if prompt != "" {
+		sum := sha256.Sum256([]byte(prompt))
+		exp.PromptSHA256 = hex.EncodeToString(sum[:])
+	}
+	exp.ConfigSHA256 = worker.CandidateConfigSHA256(exp)
+	return exp, nil
+}
+
+// readCandidatePrompt reads a replacement SKILL.md body. Frontmatter is
+// refused because it would let the file change allowed-tools, output_kind or
+// the schema, which stay those of the Skill row.
+func readCandidatePrompt(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxCandidatePromptBytes {
+		return "", fmt.Errorf("%s is %d bytes, the limit is %d", path, len(b), maxCandidatePromptBytes)
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	if bytes.HasPrefix(b, []byte("---")) {
+		return "", fmt.Errorf("%s starts with frontmatter, only a SKILL.md body is accepted", path)
+	}
+	return string(b), nil
 }
 
 // validateEgressPolicies refuses per-skill and per-scan egress grants that

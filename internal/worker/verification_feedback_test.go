@@ -35,7 +35,7 @@ func TestVerificationFeedbackContextAndRecipe(t *testing.T) {
 				t.Fatalf("wrong feedback staging: %s", raw)
 			}
 			if name == "verify" {
-				raw, err := buildScanRecipe(&scan, "claude", "", "")
+				raw, err := buildScanRecipe(&scan, "claude", "", "", "")
 				if err != nil {
 					t.Fatal(err)
 				}

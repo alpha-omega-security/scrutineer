@@ -205,7 +205,7 @@ func (s *Server) runScheduledScan(
 		return
 	}
 	var inflight int64
-	if err := s.DB.Model(&db.Scan{}).
+	if err := db.ProductionScans(s.DB.Model(&db.Scan{})).
 		Where("repository_id = ? AND status IN ?", repo.ID, []db.ScanStatus{db.ScanQueued, db.ScanRunning, db.ScanPaused}).
 		Count(&inflight).Error; err != nil {
 		s.Log.Error("scheduler: count in-flight scans", "repo", repo.Name, "err", err)
@@ -233,7 +233,7 @@ func (s *Server) runScheduledScan(
 		return
 	}
 	var last db.Scan
-	err = s.DB.Select(`id, "commit"`).
+	err = db.ProductionScans(s.DB.Select(`id, "commit"`)).
 		Where(`repository_id = ? AND status = ? AND "commit" <> ''`, repo.ID, db.ScanDone).
 		Order("id desc").First(&last).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {

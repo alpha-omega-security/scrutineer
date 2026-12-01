@@ -29,6 +29,7 @@ These definitions describe terms as they appear in Scrutineer's interface and re
 | Term | Meaning |
 | --- | --- |
 | Baseline scan | An earlier scan used for comparison. A diff rescan compares its baseline commit with the current commit; fix validation compares findings against a selected baseline. |
+| Candidate scan | A scan that reruns a sampled production scan, its baseline, on the same commit and scope with the model, effort or prompt an operator's candidate experiment names. Its report is its only output: it writes no findings and starts no follow-up work. See [candidate experiments](candidate-experiments.md). |
 | Coverage / completeness | The recorded scope and evidence of what a scan reviewed. Completeness is `complete`, `partial`, or `unknown`, assessed by the worker against the scope it can check. A `done` scan can have partial or unknown coverage; complete coverage does not establish that the code has no vulnerabilities. See [diff-based rescans](diff-based-rescans.md#coverage-metadata). |
 | Diff rescan | A scan focused on changes since a compatible baseline. It can fall back to a full scan when the baseline or diff is unsuitable. |
 | Exploratory audit | An extra deep-dive scan used to check for gaps in the planned audits. A **random dig** reviews a selected source directory without prior scan guidance; an **adversarial sweep** challenges a threat-model exclusion. See [exploratory audits](exploratory-audits.md). |

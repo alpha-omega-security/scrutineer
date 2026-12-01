@@ -728,6 +728,56 @@ func TestLoad_rejectsInvalidScanEgressPolicies(t *testing.T) {
 	}
 }
 
+func TestLoad_parsesCandidateExperiments(t *testing.T) {
+	prompt := filepath.Join(t.TempDir(), "prompt.md")
+	c, err := Load(write(t, `
+candidate_experiments:
+  opus-trial:
+    skill: security-deep-dive
+    sample_one_in: 10
+    model: claude-opus-4-1
+    effort: high
+    max_cost_usd: 2.5
+    prompt_file: '`+prompt+`'
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CandidateExperiment{Skill: "security-deep-dive", SampleOneIn: 10, Model: "claude-opus-4-1", Effort: "high", MaxCostUSD: 2.5, PromptFile: prompt}
+	if got := c.CandidateExperiments["opus-trial"]; got != want {
+		t.Errorf("candidate_experiments.opus-trial = %+v, want %+v", got, want)
+	}
+}
+
+func TestLoad_rejectsInvalidCandidateExperiments(t *testing.T) {
+	entry := func(name, body string) string {
+		return "candidate_experiments:\n  " + name + ":\n    skill: security-deep-dive\n" + body
+	}
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"bad name", entry("Trial", "    sample_one_in: 1\n    model: m\n"), "candidate_experiments: experiment name"},
+		{"missing skill", "candidate_experiments:\n  trial:\n    sample_one_in: 1\n    model: m\n", "candidate_experiments.trial.skill"},
+		{"missing sample_one_in", entry("trial", "    model: m\n"), "candidate_experiments.trial.sample_one_in"},
+		{"zero sample_one_in", entry("trial", "    sample_one_in: 0\n    model: m\n"), "candidate_experiments.trial.sample_one_in"},
+		{"unknown effort", entry("trial", "    sample_one_in: 1\n    effort: superhigh\n"), "candidate_experiments.trial.effort"},
+		{"nan max_cost_usd", entry("trial", "    sample_one_in: 1\n    model: m\n    max_cost_usd: .nan\n"), "candidate_experiments.trial.max_cost_usd"},
+		{"infinite max_cost_usd", entry("trial", "    sample_one_in: 1\n    model: m\n    max_cost_usd: .inf\n"), "candidate_experiments.trial.max_cost_usd"},
+		{"negative max_cost_usd", entry("trial", "    sample_one_in: 1\n    model: m\n    max_cost_usd: -1\n"), "candidate_experiments.trial.max_cost_usd"},
+		{"relative prompt_file", entry("trial", "    sample_one_in: 1\n    prompt_file: prompt.md\n"), "candidate_experiments.trial.prompt_file"},
+		{"nothing varied", entry("trial", "    sample_one_in: 1\n"), "candidate_experiments.trial.model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(write(t, tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want text %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidateOSSScannerRegistry(t *testing.T) {
 	for _, s := range []string{"", "https://github.com/anthropics/oss-scanner"} {
 		if err := ValidateOSSScannerRegistry(s); err != nil {

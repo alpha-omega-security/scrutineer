@@ -325,6 +325,24 @@ type Scan struct {
 	ExplorationMode string
 	ExplorationPath string
 
+	// CandidateExperiment names the candidate_experiments entry this row
+	// trials. Written once at INSERT by enqueueSkillWith, never from a request
+	// body, form value, context.json or report.
+	CandidateExperiment string `gorm:"<-:create;uniqueIndex:idx_scans_candidate_root,priority:2"`
+	// CandidateOfScanID is the production scan this candidate is compared
+	// against. Non-nil marks a candidate, and every production write path
+	// refuses the row. Distinct from BaselineScanID (fix-validation anchor)
+	// and from the API's baseline_scan_id (DiffBaseScanID). The unique index
+	// allows one root candidate per baseline and experiment, while retries
+	// carry a ParentScanID and fall outside it.
+	CandidateOfScanID *uint `gorm:"<-:create;index;uniqueIndex:idx_scans_candidate_root,priority:1,where:candidate_of_scan_id IS NOT NULL AND parent_scan_id IS NULL"`
+	// CandidateConfigSHA256 is the experiment fingerprint at enqueue. Dispatch
+	// cancels the row when the live config no longer matches.
+	CandidateConfigSHA256 string `gorm:"<-:create"`
+	// StagedThreatModelSHA256 digests the threat_model.json bytes actually
+	// staged (after promotion filtering). Empty when none was staged.
+	StagedThreatModelSHA256 string
+
 	// RescanMode records the actual coverage mode for this scan. Empty and
 	// "full" mean ordinary full coverage. "diff" means the worker staged a
 	// baseline diff and skills should not claim coverage over untouched code.

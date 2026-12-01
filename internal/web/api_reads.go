@@ -311,6 +311,9 @@ func (s *Server) apiListFindings(w http.ResponseWriter, r *http.Request) {
 		}
 		q = s.DB.Where("scan_id IN (?)", scans)
 	}
+	if caller := scanFromRequest(r); caller.IsCandidate() {
+		q = q.Where("scan_id IN (?)", tokenVisibleScans(s.DB.Model(&db.Scan{}).Select("id").Where("repository_id = ?", id), caller))
+	}
 	q = q.Order("id desc")
 	if sev := r.URL.Query().Get("severity"); sev != "" {
 		q = q.Where("severity = ?", sev)

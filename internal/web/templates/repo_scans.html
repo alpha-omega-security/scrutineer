@@ -22,7 +22,7 @@
     {{if gt .FailedScans 0}}
     <form method="post" action="/scans/retry-failed?repository={{.Repo.ID}}"
           hx-post="/scans/retry-failed?repository={{.Repo.ID}}" hx-swap="none"
-          hx-confirm="Re-enqueue every failed scan on this repository?">
+          hx-confirm="Re-enqueue every failed scan on this repository? Candidate scans are excluded and are retried one at a time.">
       <button type="submit" class="btn-outline">
         <i data-lucide="refresh-cw"></i> Retry failed ({{.FailedScans}})
       </button>
