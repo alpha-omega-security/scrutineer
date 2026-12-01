@@ -255,7 +255,7 @@ func TestApiPatchFinding_refusesGateOwnedFields(t *testing.T) {
 }
 
 func TestApiPatchFinding_refusesSuppressiveStatus(t *testing.T) {
-	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate} {
+	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity} {
 		for _, scope := range []string{"matching", "missing", "wrong"} {
 			t.Run(string(status)+"/"+scope, func(t *testing.T) {
 				s, done := newTestServer(t)
@@ -276,7 +276,8 @@ func TestApiPatchFinding_refusesSuppressiveStatus(t *testing.T) {
 					t.Fatalf("status = %d, want 403; body=%s", w.Code, w.Body)
 				}
 				if !strings.Contains(w.Body.String(), "rejected") ||
-					!strings.Contains(w.Body.String(), "duplicate") {
+					!strings.Contains(w.Body.String(), "duplicate") ||
+					!strings.Contains(w.Body.String(), "not_security") {
 					t.Errorf("body does not name the suppressive-status constraint: %s", w.Body)
 				}
 				var got db.Finding

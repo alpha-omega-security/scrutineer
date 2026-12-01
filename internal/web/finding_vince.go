@@ -296,7 +296,7 @@ func vinceEligibility(f db.Finding, subsumedBy uint) error {
 	switch f.Status {
 	case db.FindingFixed, db.FindingPublished:
 		return fmt.Errorf("finding status %q has already been fixed or published", f.Status)
-	case db.FindingRejected, db.FindingDuplicate:
+	case db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity:
 		return fmt.Errorf("finding status %q cannot be submitted", f.Status)
 	}
 	if subsumedBy != 0 {

@@ -45,9 +45,9 @@ func (s *Server) apiPatchFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	if status, changesStatus := body.Fields["status"]; changesStatus {
 		switch db.FindingLifecycle(status) {
-		case db.FindingRejected, db.FindingDuplicate:
+		case db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity:
 			writeAPIError(w, http.StatusForbidden,
-				"scan tokens may not set finding status to rejected or duplicate")
+				"scan tokens may not set finding status to rejected, duplicate or not_security")
 			return
 		}
 	}

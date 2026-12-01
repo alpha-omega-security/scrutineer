@@ -979,8 +979,8 @@ func (e *FailOnThresholdError) Error() string {
 // markNotObserved bumps MissedCount on open findings that this scan was
 // in scope to re-observe (same repo, same skill, same subpath) but whose
 // fingerprint did not appear in the scan output. Closed findings (fixed,
-// published, rejected, duplicate) are left alone. Returns the number of
-// rows touched so the scan log can report it.
+// published, rejected, duplicate, not_security) are left alone. Returns the
+// number of rows touched so the scan log can report it.
 //
 // A focus-area scan only looks at its own slice of the repo, so it is not
 // in scope to re-observe findings from sibling areas and never counts as a
@@ -1027,8 +1027,12 @@ func (w *Worker) markNotObserved(scan *db.Scan, seen map[string]bool) int {
 			}
 		}
 
-		if uerr := w.DB.Model(&db.Finding{}).Where("id = ?", f.ID).Updates(updates).Error; uerr != nil {
-			w.Log.Error("mark finding not-observed", "finding", f.ID, "err", uerr)
+		res := w.DB.Model(&db.Finding{}).Where("id = ? AND status = ?", f.ID, f.Status).Updates(updates)
+		if res.Error != nil {
+			w.Log.Error("mark finding not-observed", "finding", f.ID, "err", res.Error)
+			continue
+		}
+		if res.RowsAffected == 0 {
 			continue
 		}
 		_ = w.DB.Create(&db.FindingHistory{

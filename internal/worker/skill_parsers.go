@@ -1265,7 +1265,7 @@ func hasPlaceholderEvidence(tx *gorm.DB, f db.Finding) (bool, error) {
 	return isStubEvidence(f.Trace, f.Boundary, f.Validation), nil
 }
 
-// writeVerifyStatus writes verify's status move, rechecking a stub rejection against the locked row.
+// writeVerifyStatus writes verify's status move, rechecking a stub rejection or a fixed move against the locked row.
 func writeVerifyStatus(tx *gorm.DB, findingID uint, next db.FindingLifecycle) error {
 	if next == "" {
 		return nil
@@ -1273,6 +1273,12 @@ func writeVerifyStatus(tx *gorm.DB, findingID uint, next db.FindingLifecycle) er
 	if next == db.FindingRejected {
 		applies, err := stubRejectionStillApplies(tx, findingID)
 		if err != nil || !applies {
+			return err
+		}
+	}
+	if next == db.FindingFixed {
+		dismissed, err := findingDismissed(tx, findingID)
+		if err != nil || dismissed {
 			return err
 		}
 	}
@@ -1289,6 +1295,20 @@ func stubRejectionStillApplies(tx *gorm.DB, findingID uint) (bool, error) {
 		return false, fmt.Errorf("reload finding %d: %w", findingID, err)
 	}
 	return isStubFinding(tx, cur)
+}
+
+// findingDismissed reports whether the locked finding row is rejected, duplicate or not_security, whether an analyst or an automatic writer set it.
+func findingDismissed(tx *gorm.DB, findingID uint) (bool, error) {
+	var cur db.Finding
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").First(&cur, findingID).Error; err != nil {
+		return false, fmt.Errorf("reload finding %d: %w", findingID, err)
+	}
+	switch cur.Status {
+	case db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity:
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 func findingOpenForVerify(status db.FindingLifecycle) bool {

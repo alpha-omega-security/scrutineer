@@ -258,6 +258,7 @@
   {{else if eq . "published"}}<span class="badge-outline status-active"><i data-lucide="check"></i> published</span>
   {{else if eq . "rejected"}}<span class="badge-outline text-muted-foreground">rejected</span>
   {{else if eq . "duplicate"}}<span class="badge-outline text-muted-foreground">duplicate</span>
+  {{else if eq . "not_security"}}<span class="badge-outline text-muted-foreground">not security</span>
   {{else}}<span class="badge-outline">{{.}}</span>{{end}}
 {{end}}
 

@@ -629,9 +629,9 @@ func auditGet(ctx context.Context, url, token string) ([]byte, error) {
 	return body, nil
 }
 
-// bugCandidates drops every suppressed result (rejected or duplicate
-// findings) from the SARIF export. It returns the filtered document, how many
-// results were kept and how many the export held.
+// bugCandidates drops every suppressed result (rejected, duplicate or
+// not_security findings) from the SARIF export. It returns the filtered
+// document, how many results were kept and how many the export held.
 func bugCandidates(raw []byte) (data []byte, kept, total int, err error) {
 	log, err := sarif.Parse(raw)
 	if err != nil {

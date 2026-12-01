@@ -214,6 +214,7 @@ func TestRepoList_findingsCountIgnoresClosedFindings(t *testing.T) {
 		db.FindingPublished,
 		db.FindingRejected,
 		db.FindingDuplicate,
+		db.FindingNotSecurity,
 	}
 	for i, status := range statuses {
 		s.DB.Create(&db.Finding{ScanID: scan.ID, RepositoryID: repo.ID,
@@ -229,7 +230,7 @@ func TestRepoList_findingsCountIgnoresClosedFindings(t *testing.T) {
 	if !strings.Contains(row, `<span class="badge-destructive">6</span>`) {
 		t.Errorf("expected only six open findings in repo row, row=%s", row)
 	}
-	if strings.Contains(row, `<span class="badge-destructive">10</span>`) {
+	if strings.Contains(row, `<span class="badge-destructive">11</span>`) {
 		t.Errorf("closed findings should not be counted, row=%s", row)
 	}
 }
@@ -962,6 +963,8 @@ func TestFindings_statusFilter(t *testing.T) {
 		Severity: "High", Status: db.FindingRejected})
 	s.DB.Create(&db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "duplicate finding",
 		Severity: "High", Status: db.FindingDuplicate})
+	s.DB.Create(&db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "not security finding",
+		Severity: "High", Status: db.FindingNotSecurity})
 
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/findings"))
@@ -974,7 +977,7 @@ func TestFindings_statusFilter(t *testing.T) {
 			t.Errorf("default listing missing %q", title)
 		}
 	}
-	for _, title := range []string{"fixed finding", "published finding", "rejected finding", "duplicate finding"} {
+	for _, title := range []string{"fixed finding", "published finding", "rejected finding", "duplicate finding", "not security finding"} {
 		if strings.Contains(body, ">"+title+"</a>") {
 			t.Errorf("default listing should hide closed finding %q", title)
 		}
@@ -988,13 +991,14 @@ func TestFindings_statusFilter(t *testing.T) {
 		want    []string
 		missing []string
 	}{
-		{"all", []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "rejected finding", "duplicate finding"}, nil},
-		{"new", []string{"fresh finding"}, []string{"triaged finding", "fixed finding", "published finding", "rejected finding", "duplicate finding"}},
-		{"triaged", []string{"triaged finding"}, []string{"fresh finding", "fixed finding", "published finding", "rejected finding", "duplicate finding"}},
-		{"fixed", []string{"fixed finding"}, []string{"fresh finding", "triaged finding", "published finding", "rejected finding", "duplicate finding"}},
-		{"published", []string{"published finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "rejected finding", "duplicate finding"}},
-		{"rejected", []string{"rejected finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "duplicate finding"}},
-		{"duplicate", []string{"duplicate finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "rejected finding"}},
+		{"all", []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "rejected finding", "duplicate finding", "not security finding"}, nil},
+		{"new", []string{"fresh finding"}, []string{"triaged finding", "fixed finding", "published finding", "rejected finding", "duplicate finding", "not security finding"}},
+		{"triaged", []string{"triaged finding"}, []string{"fresh finding", "fixed finding", "published finding", "rejected finding", "duplicate finding", "not security finding"}},
+		{"fixed", []string{"fixed finding"}, []string{"fresh finding", "triaged finding", "published finding", "rejected finding", "duplicate finding", "not security finding"}},
+		{"published", []string{"published finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "rejected finding", "duplicate finding", "not security finding"}},
+		{"rejected", []string{"rejected finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "duplicate finding", "not security finding"}},
+		{"duplicate", []string{"duplicate finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "rejected finding", "not security finding"}},
+		{"not_security", []string{"not security finding"}, []string{"fresh finding", "triaged finding", "fixed finding", "published finding", "rejected finding", "duplicate finding"}},
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()
@@ -2173,6 +2177,7 @@ func TestFindingShow_noFixedUpstreamOnAcknowledgedOrClosed(t *testing.T) {
 		{db.FindingPublished, "Closed out"},
 		{db.FindingRejected, "determined to be invalid"},
 		{db.FindingDuplicate, "duplicates an existing advisory"},
+		{db.FindingNotSecurity, "not a security issue"},
 	}
 	for _, tc := range cases {
 		f := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: string(tc.status) + " finding",
@@ -2190,6 +2195,59 @@ func TestFindingShow_noFixedUpstreamOnAcknowledgedOrClosed(t *testing.T) {
 		}
 		if strings.Contains(body, "Fixed upstream") {
 			t.Errorf("%s finding page should not offer Fixed upstream", tc.status)
+		}
+	}
+}
+
+// Pins the "Not a security bug" action: offered wherever Reject is, closing
+// the finding as not_security, which then offers Reopen instead.
+func TestFindingShow_notSecurityAction(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	repo := db.Repository{URL: "https://github.com/foo/not-security", Name: "not-security"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: deepDiveSkillName}
+	s.DB.Create(&scan)
+	page := func(id uint) string {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, localReq("GET", fmt.Sprintf("/findings/%d", id)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("finding %d status %d: %s", id, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+
+	for _, status := range []db.FindingLifecycle{db.FindingNew, db.FindingEnriched, db.FindingTriaged} {
+		f := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: string(status) + " finding",
+			Severity: "High", Status: status}
+		s.DB.Create(&f)
+		if body := page(f.ID); !strings.Contains(body, "Not a security bug") || !strings.Contains(body, `value="not_security"`) {
+			t.Errorf("%s finding page missing the Not a security bug action", status)
+		}
+
+		w := postFindingStatus(t, s, f.ID, url.Values{statusKey: {string(db.FindingNotSecurity)}})
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("%s -> not_security = %d, want 303; body=%s", status, w.Code, w.Body)
+		}
+		if got := reloadFinding(t, s, f.ID); got.Status != db.FindingNotSecurity {
+			t.Fatalf("%s -> not_security persisted %q", status, got.Status)
+		}
+		body := page(f.ID)
+		if !strings.Contains(body, `name="status" value="new"`) {
+			t.Errorf("%s: not_security finding page missing Reopen", status)
+		}
+		if strings.Contains(body, `value="not_security"`) {
+			t.Errorf("%s: not_security finding page still offers the action", status)
+		}
+	}
+
+	for _, status := range []db.FindingLifecycle{db.FindingReady, db.FindingReported} {
+		f := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: string(status) + " finding",
+			Severity: "High", Status: status, DisclosureDraft: "## Summary"}
+		s.DB.Create(&f)
+		if strings.Contains(page(f.ID), `value="not_security"`) {
+			t.Errorf("%s finding page offers Not a security bug past triage", status)
 		}
 	}
 }

@@ -1411,6 +1411,25 @@ func TestParseVerify_fixedJumpsToFixed(t *testing.T) {
 	}
 }
 
+func TestParseVerify_fixedKeepsAnalystDismissal(t *testing.T) {
+	report := verificationReport(t, "fixed", func(report *verification.Report) {
+		report.Evidence = "repro no longer reproduces"
+	})
+	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity} {
+		t.Run(string(status), func(t *testing.T) {
+			f, gdb := runSkillWithFinding(t, "verify", report, status)
+			if f.Status != status {
+				t.Errorf("status = %s, want %s", f.Status, status)
+			}
+			var n int64
+			gdb.Model(&db.FindingVerification{}).Where("finding_id = ?", f.ID).Count(&n)
+			if n != 1 {
+				t.Errorf("verification rows = %d, want 1 even when the fixed move is dropped", n)
+			}
+		})
+	}
+}
+
 func TestParseVerify_fixedAgainstRefDoesNotFlipStatus(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://example.com/x", Name: "x"}

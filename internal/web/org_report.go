@@ -111,7 +111,7 @@ func writeOrgSummary(b *strings.Builder, repos []db.Repository, findings []db.Fi
 	}
 	if len(byStatus) > 0 {
 		fmt.Fprintf(b, "### Status breakdown\n\n| Status | Count |\n|---|---|\n")
-		for _, s := range []string{"new", "enriched", "triaged", "ready", "reported", "acknowledged", "fixed", "published", "rejected", "duplicate"} {
+		for _, s := range []string{"new", "enriched", "triaged", "ready", "reported", "acknowledged", "fixed", "published", "rejected", "duplicate", "not_security"} {
 			if n := byStatus[s]; n > 0 {
 				fmt.Fprintf(b, "| %s | %d |\n", s, n)
 			}

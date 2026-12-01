@@ -67,6 +67,8 @@ Each finding from the `security-deep-dive` skill starts at **new** and moves thr
 
 When upstream has already fixed the issue, click "Fixed upstream" from any status before **acknowledged** to jump straight to **fixed** without generating or sending a report.
 
+When a finding is a real bug but not a security issue, click "Not a security bug" from **new**, **enriched** or **triaged**. The finding moves to **not_security**, which keeps it out of the disclosure path and the default Open view, so it can be fixed with an ordinary public issue or pull request. Pick "not_security" from the status menu on the Findings page, or open `/findings?status=not_security`, to list them, and click "Reopen" to put one back at **new**. Exports treat it like a rejected finding: SARIF suppresses it, CSAF marks it `known_not_affected`, OSV marks it withdrawn, VINCE and Akrites refuse it, and the federation claim-check does not match it.
+
 - **Exploited-in-the-wild flag** -- analyst-only `yes`/`no` field on findings with free-text evidence, surfaced on the finding page, in the OSV `database_specific` block, in CSAF audit notes, and in markdown report exports
 - **Breaking-change classifier** -- the `breaking-change` skill runs over a suggested-fix diff plus the top dependents, recording `breaking` / `non_breaking` / `unknown` with a rationale and the list of affected dependents
 - **Mitigation guidance** -- the `mitigate` skill drafts short-term workarounds and an optional semgrep rule per finding, separate from the code fix

@@ -973,3 +973,60 @@ func TestParseFindingsOutput_focusAreaScanDoesNotAutoReject(t *testing.T) {
 		t.Errorf("sibling focus-area scan marked F1 missed: missed=%d", f1.MissedCount)
 	}
 }
+
+func TestMarkNotObserved_leavesStatusChangedAfterReadAlone(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://x/r", Name: "r"}
+	gdb.Create(&repo)
+	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AutoRejectMissedCount: 1}
+
+	s1 := &db.Scan{RepositoryID: repo.ID, Kind: JobSkill, SkillName: "k", Status: db.ScanDone, Commit: "abc"}
+	gdb.Create(s1)
+	if err := w.parseFindingsOutput(&db.Skill{}, s1,
+		`{"findings":[{"id":"F1","title":"x","severity":"High","cwe":"CWE-89","location":"a.rb:1"}]}`, func(Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	var f db.Finding
+	if err := gdb.First(&f).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const callback = "test:analyst_closes_after_read"
+	fired := false
+	if err := gdb.Callback().Query().After("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if fired || tx.Statement.Table != "findings" {
+			return
+		}
+		fired = true
+		if err := gdb.Exec("UPDATE findings SET status = ? WHERE id = ?", db.FindingNotSecurity, f.ID).Error; err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gdb.Callback().Query().Remove(callback) })
+
+	s2 := &db.Scan{RepositoryID: repo.ID, Kind: JobSkill, SkillName: "k", Status: db.ScanDone, Commit: "def"}
+	gdb.Create(s2)
+	if got := w.markNotObserved(s2, map[string]bool{}); got != 0 {
+		t.Errorf("markNotObserved counted %d findings, want 0", got)
+	}
+	if !fired {
+		t.Fatal("analyst write never interleaved")
+	}
+
+	if err := gdb.First(&f, f.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != db.FindingNotSecurity {
+		t.Errorf("status = %s, want the analyst's %s", f.Status, db.FindingNotSecurity)
+	}
+	if f.MissedCount != 0 {
+		t.Errorf("missed_count = %d, want 0", f.MissedCount)
+	}
+	var hist int64
+	gdb.Model(&db.FindingHistory{}).Where("finding_id = ? AND field IN ?", f.ID, []string{"not_observed", "status"}).Count(&hist)
+	if hist != 0 {
+		t.Errorf("got %d not_observed/status history rows, want 0", hist)
+	}
+}

@@ -301,11 +301,11 @@ func TestExportRepoFindingsSARIF_filters(t *testing.T) {
 	}
 }
 
-// TestSARIFResultSuppressions pins that rejected and duplicate findings carry
+// TestSARIFResultSuppressions pins that rejected, duplicate and not_security findings carry
 // an accepted external suppression and other lifecycle states carry none.
 func TestSARIFResultSuppressions(t *testing.T) {
 	for status, suppressed := range map[db.FindingLifecycle]bool{
-		db.FindingRejected: true, db.FindingDuplicate: true, db.FindingTriaged: false, db.FindingFixed: false,
+		db.FindingRejected: true, db.FindingDuplicate: true, db.FindingNotSecurity: true, db.FindingTriaged: false, db.FindingFixed: false,
 	} {
 		got := sarifResult(db.Finding{Title: "x", Status: status}, nil).Suppressions
 		if suppressed && (len(got) != 1 || got[0].State != "accepted" || got[0].Justification != string(status)) {

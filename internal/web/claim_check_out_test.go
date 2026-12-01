@@ -347,7 +347,7 @@ func TestFindingStatus_gateOnlyAppliesToReported(t *testing.T) {
 func TestEnqueueOutreachSkill_notGatedWhenNoFirstReportCanFollow(t *testing.T) {
 	for _, status := range []db.FindingLifecycle{
 		db.FindingReported, db.FindingAcknowledged, db.FindingFixed,
-		db.FindingPublished, db.FindingRejected, db.FindingDuplicate,
+		db.FindingPublished, db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity,
 	} {
 		t.Run(string(status), func(t *testing.T) {
 			s, done := newTestServer(t)

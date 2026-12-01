@@ -120,7 +120,7 @@ The commit author is local; the push uses the gh CLI's credentials. One commit p
 
 ## 4. Per-finding metadata files
 
-Fetch the repository's findings: `GET {api_base}/repositories/{repository_id}/findings` with `Authorization: Bearer {token}`. Include findings whose `status` is one of `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`. Skip `rejected`, `duplicate`, and `published` — those do not have a staging-side life. Record skipped ones under `"skipped"` with the status as reason.
+Fetch the repository's findings: `GET {api_base}/repositories/{repository_id}/findings` with `Authorization: Bearer {token}`. Include findings whose `status` is one of `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`. Skip `rejected`, `duplicate`, `not_security`, and `published` — those do not have a staging-side life. Record skipped ones under `"skipped"` with the status as reason.
 
 For each remaining finding fetch the full record (`GET {api_base}/findings/{id}`) so you have its prose, severity, status, CVSS, CWE, `disclosure_draft`, and `suggested_fix`.
 
