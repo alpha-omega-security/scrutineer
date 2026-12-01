@@ -176,6 +176,9 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 	}
 	scan.SkillName = skill.Name
 	scan.SkillVersion = skill.Version
+	if err := w.applyCandidatePrompt(scan, &skill); err != nil {
+		return "", err
+	}
 	// Non-fatal: the in-memory scan already carries both fields and finalizeScan
 	// saves the whole row at the end, so a failure here only leaves the columns
 	// stale for readers watching the table while the scan runs.
@@ -226,6 +229,9 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 			return "", err
 		}
 		scan.Commit = cacheCommit
+		if scan.IsCandidate() && scan.Commit != scan.Ref {
+			return "", fmt.Errorf("candidate commit drift: resolved %s, pinned %s", scan.Commit, scan.Ref)
+		}
 		w.clearCloneError(scan)
 	}
 	if skill.Name == embeddedNativeSkillName {
@@ -350,7 +356,8 @@ func (w *Worker) runSkillWithFallback(ctx context.Context, scan *db.Scan, skill 
 	if context.Cause(ctx) == errCostCapped {
 		return res, err
 	}
-	if !hardScope || scan.ScopeMode == "soft" || !dependencyResolutionFailed(depResolveFail.Load(), res, err) {
+	// A candidate keeps its baseline's scope, so it reports the failure rather than widening.
+	if !hardScope || scan.ScopeMode == "soft" || scan.IsCandidate() || !dependencyResolutionFailed(depResolveFail.Load(), res, err) {
 		return res, err
 	}
 	emit(Event{Kind: KindText, Text: "hard-scope dependency resolution failed; widening to the whole repository (soft) and retrying"})
@@ -536,6 +543,14 @@ func (w *Worker) parseSkillOutput(ctx context.Context, skill *db.Skill, scan *db
 }
 
 func (w *Worker) parseSkillOutputKind(ctx context.Context, skill *db.Skill, scan *db.Scan, report string, emit func(Event)) error {
+	if scan.IsCandidate() {
+		if skill.OutputKind != "findings" {
+			return fmt.Errorf("candidate scans only support output_kind findings, got %q", skill.OutputKind)
+		}
+		findings, err := reportFindings(skill, scan, report, emit)
+		scan.FindingsCount = len(findings)
+		return err
+	}
 	switch skill.OutputKind {
 	case "reflection":
 		if skill.Name != "reflect" {
@@ -590,7 +605,7 @@ func (w *Worker) parseSkillOutputKind(ctx context.Context, skill *db.Skill, scan
 
 func (w *Worker) handleCloneError(scan *db.Scan, err error, emit func(Event)) (string, bool) {
 	var ure *RepoUnreachableError
-	if !errors.As(err, &ure) {
+	if scan.IsCandidate() || !errors.As(err, &ure) {
 		return "", false
 	}
 	w.DB.Model(&db.Repository{}).Where("id = ?", scan.RepositoryID).
@@ -601,7 +616,7 @@ func (w *Worker) handleCloneError(scan *db.Scan, err error, emit func(Event)) (s
 }
 
 func (w *Worker) clearCloneError(scan *db.Scan) {
-	if scan.Repository.CloneError != "" {
+	if scan.Repository.CloneError != "" && !scan.IsCandidate() {
 		w.DB.Model(&db.Repository{}).Where("id = ?", scan.RepositoryID).
 			Update("clone_error", "")
 	}
@@ -639,28 +654,12 @@ func (w *Worker) parseFindingsOutput(skill *db.Skill, scan *db.Scan, report stri
 // findings with their database IDs set (dedup resolves to the existing row)
 // so callers like parseAdvisoryAuditOutput can map report-local ids to rows.
 func (w *Worker) ingestFindings(skill *db.Skill, scan *db.Scan, report string, emit func(Event)) ([]db.Finding, error) {
-	rep, err := parseReport([]byte(report))
+	if scan.IsCandidate() {
+		return nil, db.ErrCandidateProductionWrite
+	}
+	findings, err := reportFindings(skill, scan, report, emit)
 	if err != nil {
 		return nil, err
-	}
-	findings := rep.toFindings(scan.ID, scan.RepositoryID, scan.Commit, scan.SubPath, scan.Model)
-	// Grouping keeps the first entry's evidence, so stubs go before it.
-	if schemaRequiresEvidence(skill.SchemaJSON) {
-		findings = dropStubFindings(findings, emit)
-	}
-	findings = groupByFingerprint(findings, scan.SkillName)
-
-	if skill.MinConfidence != "" {
-		kept := findings[:0]
-		for _, f := range findings {
-			if db.ConfidenceAtLeast(f.Confidence, skill.MinConfidence) {
-				kept = append(kept, f)
-			}
-		}
-		if dropped := len(findings) - len(kept); dropped > 0 {
-			emit(Event{Kind: KindText, Text: fmt.Sprintf("dropped %d finding(s) below min_confidence=%s", dropped, skill.MinConfidence)})
-		}
-		findings = kept
 	}
 	scan.FindingsCount = len(findings)
 
@@ -717,12 +716,45 @@ func (w *Worker) ingestFindings(skill *db.Skill, scan *db.Scan, report string, e
 	return findings, nil
 }
 
+// reportFindings returns the findings a scan's report yields, deduped and
+// filtered exactly as ingestion would, without writing anything. VID and
+// snippet are left empty because they need the checkout on disk.
+func reportFindings(skill *db.Skill, scan *db.Scan, report string, emit func(Event)) ([]db.Finding, error) {
+	rep, err := parseReport([]byte(report))
+	if err != nil {
+		return nil, err
+	}
+	findings := rep.toFindings(scan.ID, scan.RepositoryID, scan.Commit, scan.SubPath, scan.Model)
+	// Grouping keeps the first entry's evidence, so stubs go before it.
+	if schemaRequiresEvidence(skill.SchemaJSON) {
+		findings = dropStubFindings(findings, emit)
+	}
+	findings = groupByFingerprint(findings, scan.SkillName)
+
+	if skill.MinConfidence == "" {
+		return findings, nil
+	}
+	kept := findings[:0]
+	for _, f := range findings {
+		if db.ConfidenceAtLeast(f.Confidence, skill.MinConfidence) {
+			kept = append(kept, f)
+		}
+	}
+	if dropped := len(findings) - len(kept); dropped > 0 {
+		emit(Event{Kind: KindText, Text: fmt.Sprintf("dropped %d finding(s) below min_confidence=%s", dropped, skill.MinConfidence)})
+	}
+	return kept, nil
+}
+
 // persistFinding writes one finding into the repository's finding set using
 // fingerprint dedup: a match re-observes the existing row, otherwise a new row
 // is created and OnFindingCreated fires. Shared by the end-of-scan report
 // ingestion and the streamed concurrent-finding log. On the dedup
 // branch f.ID is set to the existing row so callers can report the live id.
 func (w *Worker) persistFinding(scan *db.Scan, f *db.Finding) (created bool, err error) {
+	if scan.IsCandidate() {
+		return false, db.ErrCandidateProductionWrite
+	}
 	f.LastSeenScanID = scan.ID
 	f.LastSeenCommit = scan.Commit
 	f.SeenCount = 1
@@ -1651,11 +1683,34 @@ func (w *Worker) stageWorkspace(ctx context.Context, workRoot, skillDir string, 
 	if err != nil {
 		return skillContext{}, fmt.Errorf("filter promoted feedback: %w", err)
 	}
+	if scan.SubPath == "" && scan.ExplorationMode != ExplorationRandomDig {
+		scan.StagedThreatModelSHA256 = textDigest(model)
+	}
+	if err := w.checkCandidateThreatModel(scan); err != nil {
+		return skillContext{}, err
+	}
 	staged := *scan
 	staged.Repository.ThreatModel = model
 	return stageWorkspaceWithInputs(
 		workRoot, skillDir, w.apiBaseFor(skill.Name), w.ForkOrg, w.metadataDir(), &staged, skill, recon, novelty, controls, feedback,
 	)
+}
+
+// checkCandidateThreatModel fails a candidate whose staged threat model differs
+// from its baseline's, which a threat-model scan or a feedback promotion
+// landing while the candidate was queued would cause.
+func (w *Worker) checkCandidateThreatModel(scan *db.Scan) error {
+	if !scan.IsCandidate() {
+		return nil
+	}
+	var baseline db.Scan
+	if err := w.DB.Select("staged_threat_model_sha256").First(&baseline, *scan.CandidateOfScanID).Error; err != nil {
+		return fmt.Errorf("load candidate baseline %d: %w", *scan.CandidateOfScanID, err)
+	}
+	if baseline.StagedThreatModelSHA256 != scan.StagedThreatModelSHA256 {
+		return fmt.Errorf("candidate threat model drift: staged %q, baseline staged %q", scan.StagedThreatModelSHA256, baseline.StagedThreatModelSHA256)
+	}
+	return nil
 }
 
 // StageWorkspace writes the workspace side files shared by production skill

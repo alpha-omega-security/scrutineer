@@ -11,6 +11,7 @@ A local tool for scanning open source repositories for security vulnerabilities 
 - Imports from software bills of materials and external finding reports; exports in standard advisory and scanner formats, markdown and encrypted bundles.
 - Per-scan containers, language-specific runner profiles and configurable egress policies.
 - Token and cost tracking, batch controls and organisation reports.
+- Opt-in candidate scans that trial a model or prompt beside sampled production scans without touching findings or follow-up jobs.
 
 ## Quick start
 

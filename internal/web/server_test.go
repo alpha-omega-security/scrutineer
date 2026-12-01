@@ -4946,13 +4946,13 @@ func TestScansRetryFailed_emptyAndButtonHidden(t *testing.T) {
 
 	w = httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/scans"))
-	if strings.Contains(w.Body.String(), "Retry all failed") {
+	if strings.Contains(w.Body.String(), "Retry failed production scans") {
 		t.Error("button should not appear without status=failed filter")
 	}
 
 	w = httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/scans?status=failed"))
-	if strings.Contains(w.Body.String(), "Retry all failed") {
+	if strings.Contains(w.Body.String(), "Retry failed production scans") {
 		t.Error("button should not appear when no failed scans exist")
 	}
 }
@@ -4974,7 +4974,7 @@ func TestScansRetryFailed_buttonVisibleWhenFiltered(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/scans?status=failed"))
-	if !strings.Contains(w.Body.String(), "Retry all failed") {
+	if !strings.Contains(w.Body.String(), "Retry failed production scans") {
 		t.Error("button missing on failed-filtered view with failed scans")
 	}
 	if !strings.Contains(w.Body.String(), `action="/scans/retry-failed`) {

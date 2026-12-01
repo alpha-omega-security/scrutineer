@@ -12,6 +12,7 @@
     {{if .MaxTurnsHit}}<span class="badge-outline"><i data-lucide="timer-off"></i> max turns</span>{{end}}
     {{if .CostCapped}}<span class="badge-outline"><i data-lucide="circle-dollar-sign"></i> cost cap</span>{{end}}
     {{if .RefusalAuditWarning}}<span class="badge-outline"><i data-lucide="triangle-alert"></i> analysis incomplete</span>{{end}}
+    {{if .IsCandidate}}<span class="badge-outline">Candidate</span>{{end}}
   </h2>
   {{if and (eq .Kind "skill") .SkillID}}
     <div class="flex items-center gap-2">
@@ -133,6 +134,16 @@
   <div>
     <dt class="text-muted-foreground font-semibold">Skill</dt>
     <dd>{{if .SkillID}}<a href="/skills/{{.SkillID}}">{{.SkillName}}</a>{{else}}{{.SkillName}}{{end}}</dd>
+  </div>
+  {{end}}
+  {{if .IsCandidate}}
+  <div>
+    <dt class="text-muted-foreground font-semibold">Experiment</dt>
+    <dd><code>{{.CandidateExperiment}}</code></dd>
+  </div>
+  <div>
+    <dt class="text-muted-foreground font-semibold">Baseline scan</dt>
+    <dd><a href="/scans/{{.CandidateOfScanID}}">#{{.CandidateOfScanID}}</a></dd>
   </div>
   {{end}}
   {{if .SkillsRepoSHA}}

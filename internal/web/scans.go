@@ -23,7 +23,8 @@ const scanListColumns = `scans.id, scans.repository_id, scans.skill_id, scans.sk
 	scans.kind, scans.ref, scans.status, scans.max_turns_hit, scans.cost_capped,
 	scans.completeness, scans.sub_path, scans.focus_area, scans.scan_group,
 	scans.findings_count, scans.model, scans.cost_usd, scans.input_tokens, scans.output_tokens,
-	scans.cache_read_tokens, scans.cache_write_tokens, scans.started_at, scans.finished_at`
+	scans.cache_read_tokens, scans.cache_write_tokens, scans.started_at, scans.finished_at,
+	scans.candidate_of_scan_id, scans.candidate_experiment`
 
 func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 	completeness, err := parseScanCompletenessFilter(r.URL.Query().Get("completeness"))
@@ -42,6 +43,11 @@ func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 	group := r.URL.Query().Get("group")
 	if group != "" {
 		q = q.Where("scan_group = ?", group)
+	}
+	// Bulk retry skips candidates, so a list of failed candidates alone has nothing for it to retry.
+	var failedProduction int64
+	if status == string(db.ScanFailed) {
+		db.ProductionScans(q.Session(&gorm.Session{})).Count(&failedProduction)
 	}
 
 	sortCol, dir := splitSort(r.URL.Query().Get("sort"))
@@ -87,7 +93,7 @@ func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 		anyCompleteness = anyCompleteness || sc.Completeness == coverage.CompletenessComplete || sc.Completeness == coverage.CompletenessPartial
 	}
 	data := map[string]any{
-		"Scans": scans, "Page": page,
+		"Scans": scans, "Page": page, "FailedProductionCount": failedProduction,
 		"Skill": skillFilter.value(), "SkillLabel": skillFilter.label(),
 		"Status": status, "Sort": sort, "Skills": skillNames,
 		"Completeness": completeness,
@@ -422,7 +428,7 @@ func (s *Server) scanRetry(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusPreconditionFailed)
 			return
 		}
-		if errors.Is(err, ErrUnknownEgressPolicy) || errors.Is(err, ErrInvalidMaxCost) {
+		if errors.Is(err, ErrUnknownEgressPolicy) || errors.Is(err, ErrInvalidMaxCost) || errors.Is(err, ErrCandidateRefused) {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
@@ -475,8 +481,9 @@ func (s *Server) scansRetryFailed(w http.ResponseWriter, r *http.Request) {
 	}
 	skillFilter := parseScanSkillFilter(r.URL.Query().Get("skill"))
 	repoID, _ := strconv.Atoi(r.URL.Query().Get("repository"))
-	q := skillFilter.apply(s.DB.Model(&db.Scan{}).
-		Where("status = ? AND kind = ? AND skill_id IS NOT NULL", db.ScanFailed, worker.JobSkill))
+	// Candidate scans are retried one at a time from their own page.
+	q := db.ProductionScans(skillFilter.apply(s.DB.Model(&db.Scan{}).
+		Where("status = ? AND kind = ? AND skill_id IS NOT NULL", db.ScanFailed, worker.JobSkill)))
 	q = applyScanCompletenessFilter(q, completeness)
 	group := r.URL.Query().Get("group")
 	if group != "" {
@@ -494,7 +501,8 @@ func (s *Server) scansRetryFailed(w http.ResponseWriter, r *http.Request) {
 	// An unscoped focus area supersedes and is superseded by any area, while two
 	// scoped runs only supersede each other when their areas match. Cancelled is
 	// deliberately absent: a user-cancelled newer run must not block retrying an
-	// older genuine failure.
+	// older genuine failure. A candidate never supersedes, since it is not a
+	// production run even when it shares the tuple.
 	var scans []db.Scan
 	err = q.Select("id, repository_id, skill_id, model, effort, finding_id, remediation_attempt_id, sub_path, scope_mode, ref, profile, egress_policy, max_cost_usd, rescan_mode, diff_base_scan_id, scan_group, focus_area, triage_scan_id, fallback_from_scan_id, exploration_mode, exploration_path, backend, status, session_id, resumed_from_scan_id, import_payload, verification_feedback").
 		Where(`NOT EXISTS (
@@ -511,6 +519,7 @@ func (s *Server) scansRetryFailed(w http.ResponseWriter, r *http.Request) {
 				OR COALESCE(scans.focus_area, '') = ''
 			  )
 			  AND n.status IN ?
+			  AND n.candidate_of_scan_id IS NULL
 		)`, []db.ScanStatus{db.ScanQueued, db.ScanRunning, db.ScanDone, db.ScanFailed, db.ScanPaused}).
 		Find(&scans).Error
 	if err != nil {

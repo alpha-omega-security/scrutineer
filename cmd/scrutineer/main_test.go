@@ -1825,6 +1825,90 @@ func TestValidateEgressPolicies(t *testing.T) {
 	}
 }
 
+func TestValidateCandidateExperiments(t *testing.T) {
+	saved := web.Models
+	t.Cleanup(func() { web.Models = saved })
+	web.SetModels([]web.Model{{Name: "Opus 5.0", ID: "claude-opus-5", Tier: "high"}})
+	gdb := dbtest.Open(t)
+	for _, s := range []db.Skill{
+		{Name: "security-deep-dive", Description: "d", Body: "b", Version: 1, Active: true, Source: "ui", OutputKind: "findings"},
+		{Name: "packages", Description: "d", Body: "b", Version: 1, Active: true, Source: "ui", OutputKind: "packages"},
+	} {
+		if err := gdb.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	promptFile := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	frontmatter := promptFile("frontmatter.md", "---\nallowed-tools: Bash\n---\nLook harder.\n")
+	oversized := promptFile("oversized.md", strings.Repeat("a", maxCandidatePromptBytes+1))
+	blank := promptFile("blank.md", " \n")
+	container := &worker.ContainerRunner{}
+	for _, tc := range []struct {
+		name    string
+		edit    func(*config.CandidateExperiment)
+		runner  worker.SkillRunner
+		wantErr string
+	}{
+		{"unknown skill", func(c *config.CandidateExperiment) { c.Skill = "typo" }, container, "candidate_experiments.trial.skill: no active skill"},
+		{"non-findings skill", func(c *config.CandidateExperiment) { c.Skill = "packages" }, container, "output_kind \"packages\""},
+		{"tier name", func(c *config.CandidateExperiment) { c.Model = "high" }, container, "candidate_experiments.trial.model"},
+		{"model outside the pick list", func(c *config.CandidateExperiment) { c.Model = "claude-opus-4-7" }, container, "candidate_experiments.trial.model"},
+		{"host runner", func(*config.CandidateExperiment) {}, worker.LocalClaude{}, "candidate_experiments.trial: requires a container runner"},
+		{"host_skills split", func(*config.CandidateExperiment) {}, worker.HostSplitRunner{Container: container, Host: worker.LocalClaude{}, HostSkills: []string{"security-deep-dive"}}, "requires a container runner"},
+		{"prompt with frontmatter", func(c *config.CandidateExperiment) { c.PromptFile = frontmatter }, container, "starts with frontmatter"},
+		{"oversized prompt", func(c *config.CandidateExperiment) { c.PromptFile = oversized }, container, "the limit is"},
+		{"blank prompt", func(c *config.CandidateExperiment) { c.PromptFile = blank }, container, "is empty"},
+		{"missing prompt", func(c *config.CandidateExperiment) { c.PromptFile = filepath.Join(dir, "missing.md") }, container, "candidate_experiments.trial.prompt_file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := config.CandidateExperiment{Skill: "security-deep-dive", SampleOneIn: 1, Model: "claude-opus-5"}
+			tc.edit(&c)
+			cfg := &config.Config{CandidateExperiments: map[string]config.CandidateExperiment{"trial": c}}
+			got, err := validateCandidateExperiments(cfg, gdb, &worker.Worker{Runner: tc.runner})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want text %q", err, tc.wantErr)
+			}
+			if got != nil {
+				t.Errorf("experiments = %v, want nil on error", got)
+			}
+		})
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		w := &worker.Worker{Runner: worker.HostSplitRunner{Container: container, Host: worker.LocalClaude{}, HostSkills: []string{"verify"}}}
+		resolve := func(prompt string) worker.CandidateExperiment {
+			t.Helper()
+			c := config.CandidateExperiment{Skill: "security-deep-dive", SampleOneIn: 4, Model: "claude-opus-5", Effort: "high", MaxCostUSD: 3, PromptFile: promptFile("prompt.md", prompt)}
+			got, err := validateCandidateExperiments(&config.Config{CandidateExperiments: map[string]config.CandidateExperiment{"trial": c}}, gdb, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got["trial"]
+		}
+		first := resolve("Look harder.\n")
+		if first.Name != "trial" || first.Skill != "security-deep-dive" || first.SampleOneIn != 4 || first.Model != "claude-opus-5" ||
+			first.Effort != "high" || first.MaxCostUSD != 3 || first.Prompt != "Look harder.\n" {
+			t.Errorf("experiment = %+v", first)
+		}
+		if first.PromptSHA256 == "" || first.ConfigSHA256 != worker.CandidateConfigSHA256(first) {
+			t.Errorf("digests not filled in: prompt=%q config=%q", first.PromptSHA256, first.ConfigSHA256)
+		}
+		if second := resolve("Look elsewhere.\n"); second.ConfigSHA256 == first.ConfigSHA256 {
+			t.Error("ConfigSHA256 did not change with the prompt bytes")
+		}
+		if got, err := validateCandidateExperiments(&config.Config{}, gdb, w); got != nil || err != nil {
+			t.Errorf("no experiments = %v, %v", got, err)
+		}
+	})
+}
+
 func TestEgressPolicyGrants(t *testing.T) {
 	cfg := &config.Config{EgressPolicies: map[string]config.EgressPolicy{"metadata": {Allow: []string{"api.ecosyste.ms:443", "api.ecosyste.ms:8443"}}}}
 	got, err := egressPolicyGrants(cfg)

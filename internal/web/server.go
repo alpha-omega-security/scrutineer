@@ -1018,14 +1018,14 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		// Order by each repo's latest scan id (the row the Last scan column
 		// renders), most-recent first by default; never-scanned repos (NULL)
 		// sort last under DESC. Correlated subquery, like the findings case.
-		q = q.Order(orderByExpr("(SELECT MAX(id) FROM scans WHERE scans.repository_id = repositories.id)", dir, true)).Order("updated_at desc")
+		q = q.Order(orderByExpr("(SELECT MAX(id) FROM scans WHERE scans.repository_id = repositories.id AND scans.candidate_of_scan_id IS NULL)", dir, true)).Order("updated_at desc")
 	case statusKey:
 		// Order by the same rank the scans index uses: the denormalised
 		// status_priority column (0=running .. 3=terminal), lowest-first by
 		// default so active repos surface. COALESCE pushes never-scanned repos
 		// last. The Status badge is computed live for display, but sorting can
 		// use the indexed column, exactly as /scans does.
-		q = q.Order(orderByExpr("COALESCE((SELECT MIN(status_priority) FROM scans WHERE scans.repository_id = repositories.id), 99)", dir, false)).Order("updated_at desc")
+		q = q.Order(orderByExpr("COALESCE((SELECT MIN(status_priority) FROM scans WHERE scans.repository_id = repositories.id AND scans.candidate_of_scan_id IS NULL), 99)", dir, false)).Order("updated_at desc")
 	default:
 		sortCol, dir = defaultSort, ""
 		q = q.Order("updated_at desc")
@@ -1075,7 +1075,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		s.DB.Raw(`
 			SELECT s.* FROM scans s
 			JOIN (SELECT repository_id, MAX(id) AS max_id FROM scans
-				WHERE repository_id IN ? GROUP BY repository_id) latest
+				WHERE repository_id IN ? AND candidate_of_scan_id IS NULL GROUP BY repository_id) latest
 			ON latest.max_id = s.id
 		`, repoIDs).Scan(&scans)
 		for i := range scans {
@@ -1101,7 +1101,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 					END, s.id DESC
 				) AS rn
 				FROM scans s
-				WHERE s.repository_id IN ?
+				WHERE s.repository_id IN ? AND s.candidate_of_scan_id IS NULL
 			) ranked
 			WHERE rn = 1
 		`, db.ScanRunning, db.ScanQueued, db.ScanPaused, repoIDs).Scan(&scans)
@@ -1121,7 +1121,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		var refs []repoRef
 		s.DB.Model(&db.Scan{}).
 			Select("DISTINCT repository_id, ref").
-			Where("repository_id IN ? AND ref != ''", repoIDs).
+			Where("repository_id IN ? AND ref != '' AND candidate_of_scan_id IS NULL", repoIDs).
 			Order("ref").
 			Scan(&refs)
 		for _, rr := range refs {
@@ -2848,7 +2848,7 @@ func loadRepoLatestScansSelect(gdb *gorm.DB, repoID uint, columns string) []db.S
 		JOIN (
 			SELECT COALESCE(skill_name, '') AS sn, COALESCE(sub_path, '') AS sp,
 			       COALESCE(focus_area, '') AS fa, MAX(id) AS max_id
-			FROM scans WHERE repository_id = ?
+			FROM scans WHERE repository_id = ? AND candidate_of_scan_id IS NULL
 			GROUP BY sn, sp, fa
 		) latest ON latest.max_id = s.id
 		ORDER BY s.id DESC
@@ -3240,7 +3240,7 @@ func (s *Server) repoScanAll(w http.ResponseWriter, r *http.Request) {
 	for _, sub := range subprojects {
 		subPath := sub.ScanSubPath()
 		var inflight int64
-		s.DB.Model(&db.Scan{}).
+		db.ProductionScans(s.DB.Model(&db.Scan{})).
 			Where("repository_id = ? AND sub_path = ? AND skill_id = ? AND status IN ?",
 				repo.ID, subPath, skill.ID, []db.ScanStatus{db.ScanQueued, db.ScanRunning}).
 			Where("COALESCE(focus_area, '') = '' AND COALESCE(exploration_mode, '') = ''").
@@ -3682,7 +3682,8 @@ type ScanOpts struct {
 	Profile   string
 	// EgressPolicy names a scan_egress_policies entry. It is operator-only:
 	// only the repository page form and the operator retry paths fill it.
-	// It must never be filled from the skill API or a follow-up hook.
+	// It must never be filled from the skill API or a follow-up hook, except
+	// autoEnqueueCandidateScans, which copies it from the baseline row.
 	EgressPolicy string
 	// MaxCostUSD is the optional per-scan spend cap in USD. 0 means no cap.
 	// Negative, NaN and infinite values are rejected with ErrInvalidMaxCost.
@@ -3724,6 +3725,18 @@ type ScanOpts struct {
 	// ImportPayload is an ingest report or a retained reflection snapshot;
 	// the worker stages it at import/report. Empty for other enqueues.
 	ImportPayload []byte
+	// Candidate marks the scan as a candidate experiment run. Only
+	// autoEnqueueCandidateScans sets it, and enqueueSkillWith overwrites it
+	// from the parent row whenever ParentScanID is set. A form or the skill
+	// API never fills it.
+	Candidate *CandidateLink
+}
+
+// CandidateLink is the candidate marker written once onto a new scan row.
+type CandidateLink struct {
+	Experiment   string
+	OfScanID     uint
+	ConfigSHA256 string
 }
 
 // enqueueSkillScoped is a thin shim preserved for call sites that already
@@ -3795,15 +3808,11 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 	if opts.EgressPolicy != "" && !slices.Contains(s.ScanEgressPolicies, opts.EgressPolicy) {
 		return 0, fmt.Errorf("%w: %q", ErrUnknownEgressPolicy, opts.EgressPolicy)
 	}
-	if strings.TrimSpace(opts.FocusArea) != "" {
-		area, err := repoconfig.DecodeFocusAreaJSON(opts.FocusArea)
-		if err != nil {
-			return 0, fmt.Errorf("invalid scan focus area: %w", err)
-		}
-		opts.FocusArea, err = repoconfig.EncodeFocusAreaJSON(area)
-		if err != nil {
-			return 0, fmt.Errorf("encode scan focus area: %w", err)
-		}
+	if err := s.resolveCandidateEnqueue(&opts, sk); err != nil {
+		return 0, err
+	}
+	if err := normalizeFocusArea(&opts); err != nil {
+		return 0, err
 	}
 	if err := s.refuseClaimedOutreach(ctx, opts, sk, hasSkill); err != nil {
 		return 0, err
@@ -3865,6 +3874,10 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 		SkillsRepoSHA:        s.SkillsRepoSHA,
 		APIToken:             NewAPIToken(),
 	}
+	if c := opts.Candidate; c != nil {
+		of := c.OfScanID
+		scan.CandidateExperiment, scan.CandidateOfScanID, scan.CandidateConfigSHA256 = c.Experiment, &of, c.ConfigSHA256
+	}
 	if err := s.validateExploratoryEnqueue(&scan, &sk); err != nil {
 		return 0, err
 	}
@@ -3900,12 +3913,29 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 	if err := s.Queue.Enqueue(ctx, kind, scan.ID, prio); err != nil {
 		return 0, s.scanEnqueueFailure(scan, err, opts.AuditRetry)
 	}
-	s.DB.Model(&db.Repository{}).Where("id = ?", repoID).Update("updated_at", time.Now())
+	if opts.Candidate == nil {
+		s.DB.Model(&db.Repository{}).Where("id = ?", repoID).Update("updated_at", time.Now())
+	}
 	// Published without the scan ID on purpose: no open page holds a row for a
 	// scan that did not exist a moment ago, so the lists re-fetch their table
 	// rather than trying to swap a row that is not there.
 	s.publishScanList(repoID)
 	return scan.ID, nil
+}
+
+func normalizeFocusArea(opts *ScanOpts) error {
+	if strings.TrimSpace(opts.FocusArea) == "" {
+		return nil
+	}
+	area, err := repoconfig.DecodeFocusAreaJSON(opts.FocusArea)
+	if err != nil {
+		return fmt.Errorf("invalid scan focus area: %w", err)
+	}
+	opts.FocusArea, err = repoconfig.EncodeFocusAreaJSON(area)
+	if err != nil {
+		return fmt.Errorf("encode scan focus area: %w", err)
+	}
+	return nil
 }
 
 // prepareCreatedScan runs the checks and writes that must land in the same

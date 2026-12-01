@@ -187,7 +187,7 @@ func TestPreflightReflectionDefersAndPinsRecipe(t *testing.T) {
 	if err != nil || deferred || len(scan.ImportPayload) == 0 {
 		t.Fatalf("deferred=%v err=%v", deferred, err)
 	}
-	raw, err := buildScanRecipe(scan, "claude", "", "")
+	raw, err := buildScanRecipe(scan, "claude", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
