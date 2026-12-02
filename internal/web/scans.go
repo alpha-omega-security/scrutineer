@@ -265,7 +265,7 @@ func (s *Server) scanShow(w http.ResponseWriter, r *http.Request) {
 		label = scan.Kind
 	}
 	groupCap, groupSpend := s.scanGroupBudget(scan.ScanGroup)
-	s.render(w, r, "scan_show.html", map[string]any{
+	data := map[string]any{
 		pageTitleKey:         fmt.Sprintf("Scan #%d · %s · %s", scan.ID, label, scan.Repository.Name),
 		"Scan":               scan,
 		"GroupCostCap":       groupCap,
@@ -274,7 +274,16 @@ func (s *Server) scanShow(w http.ResponseWriter, r *http.Request) {
 		"Diff":               parseScanDiffView(scan),
 		"DisclosureReviewID": s.disclosureReviewFindingID(scan),
 		"CanExportReport":    hasExportableScanReport(s.DB, &scan, skill),
-	})
+	}
+	if scan.IsCandidate() {
+		c, err := buildCandidateComparison(s.DB, scan)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		data["Comparison"] = c
+	}
+	s.render(w, r, "scan_show.html", data)
 }
 
 // scanGroupBudget returns the group's shared cap and what its scans have

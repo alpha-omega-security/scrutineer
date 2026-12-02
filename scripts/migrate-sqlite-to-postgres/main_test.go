@@ -299,6 +299,7 @@ func seedHistory(t *testing.T, src *gorm.DB) {
 		&db.ChatMessage{ConversationID: 1, Role: "user", Content: "retain this conversation",
 			CreatedAt: time.Date(2020, 2, 3, 4, 5, 6, 123456000, time.UTC)},
 		&db.InterchangeRecord{Feed: "peer", PredicateType: "claim", SubjectDigest: "digest", Record: "{}"},
+		&db.CandidateAssessment{RepositoryID: 1, Fingerprint: "fp", Verdict: "true_positive", ScanID: 2},
 	} {
 		must(t, src.Create(row).Error)
 	}

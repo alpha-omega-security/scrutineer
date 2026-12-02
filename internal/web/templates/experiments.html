@@ -1,0 +1,75 @@
+{{template "head" .}}
+
+<h2 class="text-2xl font-semibold flex items-center gap-2 mb-2">
+  <i data-lucide="flask-conical"></i> Experiments
+</h2>
+<p class="text-sm text-muted-foreground mb-6">
+  Candidate scans compared with the production scans they trial. Totals cover the latest 50 candidates of each of the latest 5 configurations and count only comparable pairs.
+</p>
+
+{{range .Experiments}}
+<section class="card p-4 mb-6">
+  <h3 class="text-base font-semibold flex items-center gap-2">
+    <code>{{.Name}}</code>
+    {{if .Removed}}<span class="badge-outline">removed</span>{{end}}
+  </h3>
+  {{if not .Removed}}{{with .Config}}
+  <p class="text-sm text-muted-foreground">
+    {{.Skill}} · model {{or .Model "of the baseline"}} · effort {{or .Effort "default"}} · 1/{{.SampleOneIn}} baselines{{if .PromptSHA256}} · prompt <code>{{short .PromptSHA256}}</code>{{end}}
+  </p>
+  {{end}}{{end}}
+  {{range .Totals}}
+  <h4 class="text-sm font-medium mt-4 mb-2">Configuration <code>{{short .ConfigSHA256}}</code></h4>
+  <div class="overflow-x-auto">
+    <table class="table w-full mb-3">
+      <thead><tr>
+        <th>Runs</th><th>Comparable</th><th>Failed attempts</th><th>Additional confirmed</th><th>Missed confirmed</th>
+        <th>False positives</th><th>Cost</th><th>Tokens</th><th>Duration</th>
+      </tr></thead>
+      <tbody><tr>
+        <td>{{.Runs}}</td>
+        <td>{{.Comparable}}</td>
+        <td>{{.FailedAttempts}}</td>
+        {{if .Comparable}}
+        <td>{{.AdditionalConfirmed}}, {{.Unassessed}} unassessed</td>
+        <td>{{.MissedConfirmed}}</td>
+        <td>{{index .FalsePositives 0}} baseline / {{index .FalsePositives 1}} candidate</td>
+        {{else}}
+        {{range 3}}<td>unavailable: no comparable pair</td>{{end}}
+        {{end}}
+        {{if .Priced}}
+        <td>{{usd (index .Cost 0)}} / {{usd (index .Cost 1)}}</td>
+        <td>{{printf "%.0f" (index .Tokens 0)}} / {{printf "%.0f" (index .Tokens 1)}}</td>
+        <td>{{printf "%.0fs" (index .Seconds 0)}} / {{printf "%.0fs" (index .Seconds 1)}}</td>
+        {{else}}
+        {{range 3}}<td>unavailable: no comparable pair priced on both sides</td>{{end}}
+        {{end}}
+      </tr></tbody>
+    </table>
+  </div>
+  <p class="text-xs text-muted-foreground mb-3">Spend is baseline / candidate over {{.Priced}} of {{.Comparable}} comparable pairs priced on both sides.</p>
+  <div class="overflow-x-auto">
+    <table class="table w-full">
+      <thead><tr>
+        <th>Candidate</th><th>Baseline</th><th>Both / baseline only / candidate only</th><th>Candidate cost</th><th>Comparison</th>
+      </tr></thead>
+      <tbody>
+      {{range .Latest}}
+        <tr>
+          <td><a href="/scans/{{.Candidate.ID}}">#{{.Candidate.ID}}</a></td>
+          <td>{{if .Baseline}}<a href="/scans/{{.Baseline.ID}}">#{{.Baseline.ID}}</a>{{else}}unavailable: baseline deleted{{end}}</td>
+          <td>{{if .FindingsWhy}}unavailable: {{.FindingsWhy}}{{else}}{{len .Both}} / {{len .BaselineOnly}} / {{len .CandidateOnly}}{{end}}</td>
+          <td>{{(index .Cost 1).Format "$%.2f"}}</td>
+          <td>{{if .Mismatches}}not comparable: {{range $i, $m := .Mismatches}}{{if $i}}, {{end}}{{$m}}{{end}}{{else if .FindingsWhy}}unavailable{{else}}comparable{{end}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+</section>
+{{else}}
+  {{template "empty" (dict "Icon" "flask-conical" "Title" "No experiments" "Body" "Configure candidate_experiments to trial a model, effort or prompt against sampled production scans.")}}
+{{end}}
+
+{{template "foot" .}}

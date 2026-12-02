@@ -920,6 +920,22 @@ Federation records imported from peer feeds by the import sync, stored verbatim 
 | applied_repository_id | integer | The `repositories` row `applied_at` was written against, 0 for the kinds that act on nothing local (`certificate`, `claim`). Deleting that repository clears both columns, so a still-standing `optout` lands again on the row a re-added repository gets instead of staying closed against a row that no longer exists. |
 | received_at | datetime | When the import sync last read this record. |
 
+## candidate_assessments
+
+Operator verdicts, recorded from the comparison on a candidate scan's page (`POST /experiments/assessments`), on fingerprints a candidate scan reported that match no finding row of the repository, so a candidate-only result can count as confirmed or as a false positive when candidates are compared with their baselines. A fingerprint that matches a finding takes its verdict from that finding's `finding_reviews` and `finding_verifications` instead. Rows are unique per `(repository_id, fingerprint)`, so a later candidate or retry reporting the same fingerprint reuses the verdict. They never become `finding_reviews` rows and never feed skill feedback or its promotion into the threat model. Deleting the repository deletes them. See [candidate-experiments.md](candidate-experiments.md).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | integer PK | |
+| repository_id | integer | Repository the fingerprint belongs to, part of the unique key. |
+| fingerprint | text | Finding fingerprint parsed from the candidate's report, part of the unique key. |
+| verdict | text | `true_positive`, `false_positive` or `uncertain`. Only the first two count in comparisons. |
+| note | text | Optional free-text justification. |
+| by | text | Optional free-text operator label, not an authenticated identity. |
+| scan_id | integer | Candidate scan the verdict was made from. Informational only. |
+| created_at | datetime | |
+| updated_at | datetime | When the verdict was last replaced. |
+
 ## goqite
 
 Job queue managed by the goqite library. Not accessed directly by application code except through the queue package.
