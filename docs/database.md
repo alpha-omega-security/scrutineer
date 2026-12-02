@@ -66,7 +66,7 @@ The central entity. One row per git URL.
 | ecosystems_packages_data | text | Cached raw `packages.ecosyste.ms` lookup payload. |
 | ecosystems_packages_fetched_at | datetime | When `ecosystems_packages_data` was last refreshed. TTL 30 days. |
 | ecosystems_advisories_data | text | Cached `advisories.ecosyste.ms` payload, paginated and concatenated. |
-| ecosystems_advisories_fetched_at | datetime | When `ecosystems_advisories_data` was last refreshed. TTL 7 days. |
+| ecosystems_advisories_fetched_at | datetime | When `ecosystems_advisories_data` was last refreshed. TTL 7 days, or 24 hours while the cached payload is an empty array. |
 | ecosystems_commits_data | text | Cached raw `commits.ecosyste.ms` lookup payload. |
 | ecosystems_commits_fetched_at | datetime | When `ecosystems_commits_data` was last refreshed. TTL 7 days. |
 | ecosystems_issues_data | text | Cached raw `issues.ecosyste.ms` lookup payload. |

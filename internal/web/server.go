@@ -548,6 +548,27 @@ func (s *Server) ecosystemsPrefetch(repoID uint) {
 	}()
 }
 
+// repoEcosystemsRefresh refetches every ecosyste.ms source for one repository
+// regardless of TTL, in the background. It is the manual way to replace a
+// cached payload that went stale upstream, such as an empty advisories list.
+func (s *Server) repoEcosystemsRefresh(w http.ResponseWriter, r *http.Request) {
+	repo, ok := loadByID[db.Repository](s, w, r)
+	if !ok {
+		return
+	}
+	if !s.ecosystemsEnrichment || s.prefetchEcosystems == nil {
+		http.Error(w, "ecosyste.ms enrichment is disabled", http.StatusConflict)
+		return
+	}
+	if repo.IsLocal() {
+		http.Error(w, "local repositories have no ecosyste.ms data", http.StatusUnprocessableEntity)
+		return
+	}
+	s.prefetchEcosystems(repo.ID)
+	setFlash(w, Flash{Category: successKey, Title: "Refreshing ecosyste.ms data"})
+	s.redirect(w, r, fmt.Sprintf("/repositories/%d", repo.ID))
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /events", s.events)
@@ -577,6 +598,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /repositories/{id}/subprojects/{sub}/disclosure-channel", s.subprojectDisclosureChannel)
 	mux.HandleFunc("POST /repositories/{id}/federation-opt-out", s.repoFederationOptOut)
 	mux.HandleFunc("POST /repositories/{id}/schedule", s.repoScheduleUpdate)
+	mux.HandleFunc("POST /repositories/{id}/ecosystems/refresh", s.repoEcosystemsRefresh)
 	mux.HandleFunc("POST /repositories/{id}/threat-model", s.repoThreatModelSave)
 	mux.HandleFunc("POST /repositories/{id}/threat-model/run", s.repoThreatModelRun)
 	mux.HandleFunc("POST /repositories/{id}/threat-model/clear", s.repoThreatModelClear)
@@ -2625,6 +2647,7 @@ func (s *Server) repoShow(w http.ResponseWriter, r *http.Request) {
 	view := s.loadRepoShowView(repo, scans, latest, tmScan, r.URL.Query())
 	data := view.renderData()
 	data[pageTitleKey] = repo.Name
+	data["EcosystemsRefresh"] = s.ecosystemsEnrichment && s.prefetchEcosystems != nil && !repo.IsLocal()
 	if convs, err := db.ConversationsFor(s.DB, repo.ID, nil); err != nil {
 		s.Log.Warn("load repo conversations", "repo", repo.ID, "err", err)
 	} else {
