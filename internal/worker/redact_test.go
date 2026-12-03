@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -204,5 +205,39 @@ func TestRedactText_cutCredential(t *testing.T) {
 				t.Errorf("redactText = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
+	secret := `pa"ss\\word-0123456789abcdef`
+	t.Setenv("REDACT_TEST_PASSWORD", secret)
+	escaped := `pa\"ss\\\\word-0123456789abcdef`
+
+	whole, err := json.Marshal(map[string]string{"prompt": "use " + secret + " here"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(whole), escaped) {
+		t.Fatalf("test input %s does not hold the escaped form %s", whole, escaped)
+	}
+	prefix := `{"prompt":"`
+	cut, err := json.Marshal(map[string]string{"prompt": strings.Repeat("x", 290-len(prefix)) + secret + " tail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scan, published, emit, snapshot := newRedactEmitter(t, "")
+	emit(Event{Kind: KindTool, Tool: "Agent", Text: string(whole)})
+	emit(Event{Kind: KindTool, Tool: "Agent", Text: harnessCut(string(cut))})
+	snapshot()
+
+	leak := escaped[:minCutCredentialBytes]
+	if strings.Contains(scan.Log, leak) || strings.Count(scan.Log, "[redacted]") != 2 {
+		t.Errorf("scan.Log leaks the JSON-escaped credential: %q", scan.Log)
+	}
+	for _, line := range *published {
+		if strings.Contains(line, leak) {
+			t.Errorf("published line leaks the JSON-escaped credential: %q", line)
+		}
 	}
 }

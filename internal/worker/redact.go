@@ -1,6 +1,8 @@
 package worker
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"regexp"
 	"slices"
@@ -49,7 +51,32 @@ func scanCredentials(scan *db.Scan) []string {
 			credentials = append(credentials, value)
 		}
 	}
+	for _, credential := range credentials {
+		credentials = append(credentials, jsonEscapedForms(credential)...)
+	}
 	return credentials
+}
+
+// jsonEscapedForms returns how credential reads inside a JSON string when that
+// differs from the raw value. The harness logs most tool inputs as raw JSON, so
+// a credential holding a quote or backslash only appears there escaped. Both
+// the HTML-escaped and plain encodings are covered since backends differ.
+func jsonEscapedForms(credential string) []string {
+	var forms []string
+	for _, escapeHTML := range []bool{false, true} {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(escapeHTML)
+		if err := enc.Encode(credential); err != nil {
+			continue
+		}
+		quoted := strings.TrimSuffix(b.String(), "\n")
+		form := quoted[1 : len(quoted)-1]
+		if form != credential && !slices.Contains(forms, form) {
+			forms = append(forms, form)
+		}
+	}
+	return forms
 }
 
 // redactText replaces model proxy tokens and every non-empty credential in text
