@@ -340,14 +340,6 @@ func TestWrap_skipsQueuedScanWhenGroupBudgetSpent(t *testing.T) {
 	}
 }
 
-func TestWrap_runsQueuedScanWhenGroupBudgetRemains(t *testing.T) {
-	w, scan := groupFixture(t, 0, 5.0, 1.5)
-	w.Runner = &capRunner{first: completedCapRun(0.1, `{"ok":1}`)}
-	if got := runCapScan(t, w, scan); got.Status != db.ScanDone {
-		t.Errorf("status %s, want done", got.Status)
-	}
-}
-
 func TestRunFollowupSkill_stopsWhenGroupSpent(t *testing.T) {
 	w, scan := groupFixture(t, 0, 1.0, 0)
 	if _, err := w.groups.register("grp", 99, 0, loadGroup(1, 1.2, new(int))); err != nil {

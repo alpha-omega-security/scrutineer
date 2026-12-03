@@ -30,26 +30,24 @@ func TestPackageRepositoriesResolvePreset(t *testing.T) {
 }
 
 func TestPackageRepositoriesResolveExplicitWins(t *testing.T) {
-	got := PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", NPM: "https://npm.example.org/"}.Resolve()
-	if got["npm"] != "https://npm.example.org/" {
-		t.Errorf("npm = %q, explicit value must win", got["npm"])
-	}
-	if got["pypi"] != "https://pkgs.example.com/pypi/simple/" {
-		t.Errorf("pypi = %q, preset must still apply", got["pypi"])
-	}
-}
-
-func TestPackageRepositoriesResolveRubyGemsExplicitWins(t *testing.T) {
-	got := PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", RubyGems: "https://gems.example.org/"}.Resolve()
-	if got["rubygems"] != "https://gems.example.org/" {
-		t.Errorf("rubygems = %q, explicit value must win", got["rubygems"])
-	}
-}
-
-func TestPackageRepositoriesResolveMavenExplicitWins(t *testing.T) {
-	got := PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", Maven: "https://maven.example.org/"}.Resolve()
-	if got["maven"] != "https://maven.example.org/" {
-		t.Errorf("maven = %q, explicit value must win", got["maven"])
+	for _, tc := range []struct {
+		p    PackageRepositories
+		key  string
+		want string
+	}{
+		{PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", NPM: "https://npm.example.org/"}, "npm", "https://npm.example.org/"},
+		{PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", RubyGems: "https://gems.example.org/"}, "rubygems", "https://gems.example.org/"},
+		{PackageRepositories{GitPkgsProxy: "https://pkgs.example.com", Maven: "https://maven.example.org/"}, "maven", "https://maven.example.org/"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			got := tc.p.Resolve()
+			if got[tc.key] != tc.want {
+				t.Errorf("%s = %q, explicit value must win", tc.key, got[tc.key])
+			}
+			if got["pypi"] != "https://pkgs.example.com/pypi/simple/" {
+				t.Errorf("pypi = %q, preset must still apply", got["pypi"])
+			}
+		})
 	}
 }
 

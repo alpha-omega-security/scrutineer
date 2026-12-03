@@ -51,44 +51,35 @@ func TestFindingShowRendersAttackPathAndBlocksDisclosure(t *testing.T) {
 	}
 }
 
-func TestNonViableFindingCannotTransitionToReported(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	f := seedFindingForForm(t, s)
-	if err := s.DB.Model(&f).Updates(map[string]any{
-		"status": db.FindingReady, "production_viability": db.ProductionViabilityNonViable,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	w := postForm(t, s, fmt.Sprintf("/findings/%d/status", f.ID), url.Values{"status": {string(db.FindingReported)}})
-	if w.Code != http.StatusPreconditionFailed {
-		t.Fatalf("status = %d, want 412; body=%s", w.Code, w.Body)
-	}
-	var got db.Finding
-	s.DB.First(&got, f.ID)
-	if got.Status != db.FindingReady {
-		t.Fatalf("finding status = %q, want ready", got.Status)
-	}
-}
-
-func TestNonViableFindingCannotTransitionToReady(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	f := seedFindingForForm(t, s)
-	if err := s.DB.Model(&f).Updates(map[string]any{
-		"status": db.FindingTriaged, "disclosure_draft": "reviewed draft",
-		"production_viability": db.ProductionViabilityNonViable,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	w := postForm(t, s, fmt.Sprintf("/findings/%d/status", f.ID), url.Values{"status": {string(db.FindingReady)}})
-	if w.Code != http.StatusPreconditionFailed {
-		t.Fatalf("status = %d, want 412; body=%s", w.Code, w.Body)
-	}
-	var got db.Finding
-	s.DB.First(&got, f.ID)
-	if got.Status != db.FindingTriaged {
-		t.Fatalf("finding status = %q, want triaged", got.Status)
+func TestNonViableFindingCannotTransitionToReportingStates(t *testing.T) {
+	for _, tc := range []struct {
+		target db.FindingLifecycle
+		from   db.FindingLifecycle
+		draft  string
+	}{
+		{target: db.FindingReported, from: db.FindingReady},
+		{target: db.FindingReady, from: db.FindingTriaged, draft: "reviewed draft"},
+	} {
+		t.Run(string(tc.target), func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			f := seedFindingForForm(t, s)
+			if err := s.DB.Model(&f).Updates(map[string]any{
+				"status": tc.from, "disclosure_draft": tc.draft,
+				"production_viability": db.ProductionViabilityNonViable,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			w := postForm(t, s, fmt.Sprintf("/findings/%d/status", f.ID), url.Values{"status": {string(tc.target)}})
+			if w.Code != http.StatusPreconditionFailed {
+				t.Fatalf("status = %d, want 412; body=%s", w.Code, w.Body)
+			}
+			var got db.Finding
+			s.DB.First(&got, f.ID)
+			if got.Status != tc.from {
+				t.Fatalf("finding status = %q, want %q", got.Status, tc.from)
+			}
+		})
 	}
 }
 

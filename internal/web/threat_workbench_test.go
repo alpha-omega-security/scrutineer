@@ -165,24 +165,6 @@ func TestRepoThreatModelSave(t *testing.T) {
 	}
 }
 
-func TestRepoThreatModelSave_rejectsInvalidJSON(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := db.Repository{URL: "https://github.com/o/r2", Name: "r2"}
-	s.DB.Create(&repo)
-
-	w := postForm(t, s, fmt.Sprintf("/repositories/%d/threat-model", repo.ID),
-		url.Values{"threat_model": {"{not json"}})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", w.Code)
-	}
-	var got db.Repository
-	s.DB.First(&got, repo.ID)
-	if got.ThreatModel != "" {
-		t.Errorf("ThreatModel = %q, want empty after rejected save", got.ThreatModel)
-	}
-}
-
 func TestRepoThreatModelRun_savesAndEnqueues(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -344,21 +326,30 @@ func TestNormaliseThreatModelNamesTheConditionalEntry(t *testing.T) {
 
 const conditionalWithoutCondition = `{"spec_version":1,"entry_points":[{"entry_point":"f","parameter":"p","attacker_controllable":"conditional","provenance":"inferred"}]}`
 
-func TestRepoThreatModelSave_rejectsConditionalWithoutCondition(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := db.Repository{URL: "https://github.com/o/r5", Name: "r5", ThreatModel: `{"spec_version":1}`}
-	s.DB.Create(&repo)
+func TestRepoThreatModelSave_rejectsInvalidModel(t *testing.T) {
+	for _, tc := range []struct {
+		name, seed, input, wantBody string
+	}{
+		{"invalid json", "", "{not json", "not valid JSON"},
+		{"conditional without condition", `{"spec_version":1}`, conditionalWithoutCondition, "condition"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			repo := db.Repository{URL: "https://github.com/o/r5", Name: "r5", ThreatModel: tc.seed}
+			s.DB.Create(&repo)
 
-	w := postForm(t, s, fmt.Sprintf("/repositories/%d/threat-model", repo.ID),
-		url.Values{"threat_model": {conditionalWithoutCondition}})
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "condition") {
-		t.Fatalf("status = %d, body = %s; want 400 naming the condition", w.Code, w.Body)
-	}
-	var got db.Repository
-	s.DB.First(&got, repo.ID)
-	if got.ThreatModel != repo.ThreatModel {
-		t.Errorf("ThreatModel = %q, want unchanged %q", got.ThreatModel, repo.ThreatModel)
+			w := postForm(t, s, fmt.Sprintf("/repositories/%d/threat-model", repo.ID),
+				url.Values{"threat_model": {tc.input}})
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.wantBody) {
+				t.Fatalf("status = %d, body = %s; want 400 naming %q", w.Code, w.Body, tc.wantBody)
+			}
+			var got db.Repository
+			s.DB.First(&got, repo.ID)
+			if got.ThreatModel != tc.seed {
+				t.Errorf("ThreatModel = %q, want unchanged %q", got.ThreatModel, tc.seed)
+			}
+		})
 	}
 }
 

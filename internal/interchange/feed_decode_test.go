@@ -21,6 +21,11 @@ func TestReadFeedValidatesDecodedStatements(t *testing.T) {
 		}{
 			{name: "normal"},
 			{name: "envelope extension", field: "metadata", value: map[string]string{"producer": "fixture"}},
+			// A record whose envelope carries a valid lowercase "subject" plus a
+			// case-variant "Subject":[] passes schema validation (the in-toto envelope
+			// is open to extensions) but encoding/json's case-insensitive, last-wins
+			// field matching decodes it to an empty slice. ReadFeed must surface that as
+			// a record error so storeImportedRecord never indexes Subject[0] on it.
 			{name: "empty subject", field: "Subject", value: []ResourceDescriptor{}, invalid: true},
 			{name: "missing digest", field: "Subject", value: []ResourceDescriptor{{Name: "target"}}, invalid: true},
 			{name: "non-hex digest", field: "Subject", value: []ResourceDescriptor{{Name: "target", Digest: map[string]string{"sha256": "../../not-hex"}}}, invalid: true},

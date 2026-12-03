@@ -121,26 +121,6 @@ func TestScanRetry_carriesScanEgressPolicy(t *testing.T) {
 	}
 }
 
-func TestScansRetryFailed_carriesScanEgressPolicy(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	s.ScanEgressPolicies = []string{"net"}
-	repo, skill := seedEgressPolicyFixture(t, s)
-	failed := db.Scan{RepositoryID: repo.ID, Kind: worker.JobSkill, Status: db.ScanFailed,
-		StatusPriority: db.StatusPriorityFor(db.ScanFailed), SkillID: &skill.ID, SkillName: skill.Name, EgressPolicy: "net"}
-	s.DB.Create(&failed)
-
-	w := httptest.NewRecorder()
-	s.scansRetryFailed(w, localReq("POST", "/scans/retry-failed"))
-	var retry db.Scan
-	if err := s.DB.Where("parent_scan_id = ?", failed.ID).First(&retry).Error; err != nil {
-		t.Fatalf("no retry created: %v", err)
-	}
-	if retry.EgressPolicy != "net" {
-		t.Errorf("retry EgressPolicy = %q, want net", retry.EgressPolicy)
-	}
-}
-
 func TestAPIRunSkill_ignoresEgressPolicyAndDoesNotInherit(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()

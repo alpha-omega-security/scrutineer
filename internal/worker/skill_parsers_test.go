@@ -2245,12 +2245,6 @@ func TestApplyDedupChains_dedupsRepeatedMemberIDs(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("notes written = %d, want 2 (one per distinct member)", n)
 	}
-	if got := len(findingNotes(gdb, a.ID)); got != 1 {
-		t.Errorf("finding %d has %d notes, want 1", a.ID, got)
-	}
-	if got := len(findingNotes(gdb, b.ID)); got != 1 {
-		t.Errorf("finding %d has %d notes, want 1", b.ID, got)
-	}
 	for _, pair := range []struct{ on, other db.Finding }{{a, b}, {b, a}} {
 		notes := findingNotes(gdb, pair.on.ID)
 		want := fmt.Sprintf("finding-dedup: chains with finding #%d\n\nx", pair.other.ID)

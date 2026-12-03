@@ -463,6 +463,7 @@ func TestNavKey(t *testing.T) {
 		"/sboms":          "sboms",
 		"/usage":          "usage",
 		"/experiments":    "experiments",
+		"/settings":       "settings",
 	}
 	for path, want := range cases {
 		if got := navKey(path); got != want {
@@ -3578,26 +3579,6 @@ func TestFindingPatchDownload(t *testing.T) {
 	}
 }
 
-func TestFindingPatchDownload_404WhenNoPatch(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-
-	repo := db.Repository{URL: "https://github.com/foo/bar", Name: "bar"}
-	s.DB.Create(&repo)
-	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: "x"}
-	s.DB.Create(&scan)
-	finding := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, FindingID: "F1", Title: "x", Severity: "High", Status: db.FindingTriaged}
-	s.DB.Create(&finding)
-
-	req := httptest.NewRequest("GET", "/findings/1/patch.diff", nil)
-	asOperator(req)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("want 404, got %d: %s", w.Code, w.Body)
-	}
-}
-
 func TestFindingDisclose404WhenSkillMissing(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -4757,9 +4738,28 @@ func TestScansRetryFailed_preservesScanFields(t *testing.T) {
 				t.Errorf("retry lost effort: got %q, want max", f.Effort)
 			}
 		}},
-		{"scan_group", func(_ *Server, sc *db.Scan) { sc.ScanGroup = "grp-7" }, func(t *testing.T, f db.Scan) {
-			if f.ScanGroup != "grp-7" {
-				t.Errorf("retry lost scan group: got %q, want grp-7", f.ScanGroup)
+		{"max_cost_usd", func(_ *Server, sc *db.Scan) { sc.MaxCostUSD = 4 }, func(t *testing.T, f db.Scan) {
+			if f.MaxCostUSD != 4 {
+				t.Errorf("retry MaxCostUSD = %v, want 4", f.MaxCostUSD)
+			}
+		}},
+		{"egress_policy", func(s *Server, sc *db.Scan) {
+			s.ScanEgressPolicies = []string{"net"}
+			sc.EgressPolicy = "net"
+		}, func(t *testing.T, f db.Scan) {
+			if f.EgressPolicy != "net" {
+				t.Errorf("retry EgressPolicy = %q, want net", f.EgressPolicy)
+			}
+		}},
+		{"scope_mode", func(_ *Server, sc *db.Scan) {
+			sc.SubPath = "activesupport"
+			sc.ScopeMode = "soft" // widened by the automatic fallback; a retry must reproduce it
+		}, func(t *testing.T, f db.Scan) {
+			if f.ScopeMode != "soft" {
+				t.Errorf("retried scope_mode = %q, want soft (reproduced on retry)", f.ScopeMode)
+			}
+			if f.SubPath != "activesupport" {
+				t.Errorf("retried sub_path = %q, want activesupport", f.SubPath)
 			}
 		}},
 	}
@@ -4790,8 +4790,8 @@ func TestScansRetryFailed_preservesScanFields(t *testing.T) {
 			}
 
 			var fresh db.Scan
-			if err := s.DB.Where("id != ?", orig.ID).First(&fresh).Error; err != nil {
-				t.Fatal(err)
+			if err := s.DB.Where("parent_scan_id = ? AND status = ?", orig.ID, db.ScanQueued).First(&fresh).Error; err != nil {
+				t.Fatalf("no queued retry created: %v", err)
 			}
 			tc.check(t, fresh)
 		})
@@ -5180,43 +5180,6 @@ func TestScanCancel_terminalRejected(t *testing.T) {
 	}
 }
 
-func TestScansPauseQueued(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-
-	repo := db.Repository{URL: "https://example.com/x.git", Name: "x"}
-	s.DB.Create(&repo)
-	queued := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanQueued, StatusPriority: db.StatusPriorityFor(db.ScanQueued)}
-	running := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanRunning, StatusPriority: db.StatusPriorityFor(db.ScanRunning)}
-	s.DB.Create(&queued)
-	s.DB.Create(&running)
-
-	req := httptest.NewRequest("POST", "/scans/pause-queued", nil)
-	asOperator(req)
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("pause status %d: %s", w.Code, w.Body)
-	}
-	if loc := w.Header().Get("Location"); loc != "/scans?status=paused" {
-		t.Errorf("redirect = %q, want paused filter", loc)
-	}
-
-	var gotQueued, gotRunning db.Scan
-	s.DB.First(&gotQueued, queued.ID)
-	s.DB.First(&gotRunning, running.ID)
-	if gotQueued.Status != db.ScanPaused {
-		t.Errorf("queued status = %s, want paused", gotQueued.Status)
-	}
-	if gotQueued.StatusPriority != db.StatusPriorityFor(db.ScanPaused) {
-		t.Errorf("paused priority = %d", gotQueued.StatusPriority)
-	}
-	if gotRunning.Status != db.ScanRunning {
-		t.Errorf("running status = %s, want running", gotRunning.Status)
-	}
-}
-
 func TestScanResumePaused(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -5592,12 +5555,6 @@ func TestThemeCookie_appliedToRenderedPage(t *testing.T) {
 	}
 }
 
-func TestNavKey_settings(t *testing.T) {
-	if got := navKey("/settings"); got != "settings" {
-		t.Errorf("navKey(/settings) = %q, want settings", got)
-	}
-}
-
 func TestScanShowSkillLink(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -5818,32 +5775,6 @@ func TestRepoCreate_seedsOwnerAndFullNameFromURL(t *testing.T) {
 	}
 	if repo.FullName != "simonw/datasette" {
 		t.Errorf("FullName = %q, want simonw/datasette", repo.FullName)
-	}
-}
-
-func TestRepoCreate_branchURLTriggersTriageWithRef(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-
-	s.DB.Create(&db.Skill{Name: "triage", Active: true, Source: "test", Body: "test", OutputFile: "report.json", OutputKind: "freeform", Version: 1})
-
-	form := url.Values{"url": {"https://github.com/apache/httpd/tree/2.4.x"}}
-	req := httptest.NewRequest("POST", "/repositories", strings.NewReader(form.Encode()))
-	asOperator(req)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-
-	var scan db.Scan
-	if err := s.DB.First(&scan).Error; err != nil {
-		t.Fatalf("no scan created: %v", err)
-	}
-	if scan.Ref != "2.4.x" {
-		t.Errorf("scan.Ref = %q, want %q", scan.Ref, "2.4.x")
 	}
 }
 

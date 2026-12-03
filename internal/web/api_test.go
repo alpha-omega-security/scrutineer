@@ -112,7 +112,7 @@ func TestAPIRejectsCrossRepoAccess(t *testing.T) {
 	}
 }
 
-func TestAPIGetRepository_includesPostureFields(t *testing.T) {
+func TestAPIGetRepository_includesPostureFieldsAndOrigin(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
 	repo, scan := seedRunningScan(t, s)
@@ -122,6 +122,7 @@ func TestAPIGetRepository_includesPostureFields(t *testing.T) {
 		"posture_summary": "SECURITY.md present, PVR disabled",
 		"baseline_level":  2,
 		"health":          db.RepositoryHealthZombie,
+		"origin":          db.RepositoryOriginDependency,
 	})
 
 	r := httptest.NewRequest("GET", "/api/repositories/"+strconv.FormatUint(uint64(repo.ID), 10), nil)
@@ -147,6 +148,9 @@ func TestAPIGetRepository_includesPostureFields(t *testing.T) {
 	}
 	if body["health"] != "zombie" {
 		t.Errorf("health = %v, want zombie", body["health"])
+	}
+	if body["origin"] != db.RepositoryOriginDependency {
+		t.Errorf("origin = %v, want dependency", body["origin"])
 	}
 }
 
@@ -1307,25 +1311,5 @@ func TestAPIFindingIdentity(t *testing.T) {
 				t.Errorf("response missing %s: %s", want, body)
 			}
 		}
-	}
-}
-
-func TestAPIGetRepository_includesOrigin(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo, scan := seedRunningScan(t, s)
-	s.DB.Model(&repo).UpdateColumn("origin", db.RepositoryOriginDependency)
-
-	r := httptest.NewRequest("GET", "/api/repositories/"+strconv.FormatUint(uint64(repo.ID), 10), nil)
-	asOperator(r)
-	r.Header.Set("Authorization", "Bearer "+scan.APIToken)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if body["origin"] != db.RepositoryOriginDependency {
-		t.Errorf("origin = %v, want dependency", body["origin"])
 	}
 }

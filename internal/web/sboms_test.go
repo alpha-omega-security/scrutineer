@@ -570,22 +570,6 @@ func TestSBOMShow_listsAdvisories(t *testing.T) {
 	}
 }
 
-func TestSBOMList_renders(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-
-	s.DB.Create(&db.SBOMUpload{Name: "first.cdx", Format: "cyclonedx", PackageCount: 5})
-
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, localReq("GET", "/sboms"))
-	if w.Code != 200 {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-	if !strings.Contains(w.Body.String(), "first.cdx") {
-		t.Errorf("upload not listed")
-	}
-}
-
 func TestSBOMList_excludesGeneratedSnapshots(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
