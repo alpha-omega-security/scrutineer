@@ -507,7 +507,7 @@ func TestUpdateDependentsTable_mapsEnrichmentPayload(t *testing.T) {
 	}
 }
 
-func TestEcosystemsSourceStale_emptyAdvisoriesRecheckedSooner(t *testing.T) {
+func TestEcosystemsSourceStale_advisoriesDailyTTL(t *testing.T) {
 	var src ecosystemsSource
 	for _, s := range ecosystemsSources() {
 		if s.key == "advisories" {
@@ -518,20 +518,15 @@ func TestEcosystemsSourceStale_emptyAdvisoriesRecheckedSooner(t *testing.T) {
 	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 	cases := []struct {
 		name string
-		data string
 		age  time.Duration
 		want bool
 	}{
-		{"empty array at 25h", "[]", 25 * time.Hour, true},
-		{"empty array at 23h", "[]", 23 * time.Hour, false},
-		{"padded empty array at 25h", " [] \n", 25 * time.Hour, true},
-		{"null at 25h", "null", 25 * time.Hour, true},
-		{"non-empty at 25h", `[{"uuid":"a"}]`, 25 * time.Hour, false},
-		{"non-empty at 8 days", `[{"uuid":"a"}]`, 8 * 24 * time.Hour, true},
+		{"fresh at 23h", 23 * time.Hour, false},
+		{"stale at 25h", 25 * time.Hour, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := db.Repository{EcosystemsAdvisoriesData: tc.data, EcosystemsAdvisoriesFetchedAt: ago(tc.age)}
+			repo := db.Repository{EcosystemsAdvisoriesData: `[{"uuid":"a"}]`, EcosystemsAdvisoriesFetchedAt: ago(tc.age)}
 			if got := src.stale(repo, now); got != tc.want {
 				t.Errorf("stale = %v, want %v", got, tc.want)
 			}

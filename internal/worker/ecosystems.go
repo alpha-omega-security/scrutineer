@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net"
 	"slices"
-	"strings"
 	"time"
 
 	ecosystems "github.com/ecosyste-ms/ecosystems-go"
@@ -20,20 +19,18 @@ import (
 	"scrutineer/internal/db"
 )
 
-// Per-source cache TTLs. Commits/issues/advisories move on a
-// disclosure-relevant cadence (lead-maintainer turnover, freshly published
-// CVEs) so they refresh weekly; registry ownership, dependents and repo
-// cosmetics drift slowly enough for a month.
+// Per-source cache TTLs. Advisories refresh daily so a newly published
+// advisory reaches scans quickly. Commits and issues move on a
+// disclosure-relevant cadence (lead-maintainer turnover) so they refresh
+// weekly; registry ownership, dependents and repo cosmetics drift slowly
+// enough for a month.
 const (
 	ttlCommits    = 7 * 24 * time.Hour
 	ttlIssues     = 7 * 24 * time.Hour
-	ttlAdvisories = 7 * 24 * time.Hour
-	// ttlEmptyAdvisories rechecks a cached empty advisories payload sooner,
-	// since "no advisories yet" is the answer most likely to change upstream.
-	ttlEmptyAdvisories = 24 * time.Hour
-	ttlPackages        = 30 * 24 * time.Hour
-	ttlDependents      = 30 * 24 * time.Hour
-	ttlRepo            = 30 * 24 * time.Hour
+	ttlAdvisories = 24 * time.Hour
+	ttlPackages   = 30 * 24 * time.Hour
+	ttlDependents = 30 * 24 * time.Hour
+	ttlRepo       = 30 * 24 * time.Hour
 )
 
 // EcosystemsPrefetchTimeout bounds the eager on-add prefetch goroutine, which
@@ -295,23 +292,7 @@ func unreachable(err error) bool {
 // its TTL as of now.
 func (s ecosystemsSource) stale(repo db.Repository, now time.Time) bool {
 	at := ecosystemsFetchedAt(repo, s.key)
-	if at == nil {
-		return true
-	}
-	ttl := s.ttl
-	if s.key == "advisories" && emptyJSONArray(repo.EcosystemsAdvisoriesData) {
-		ttl = ttlEmptyAdvisories
-	}
-	return now.Sub(*at) >= ttl
-}
-
-// emptyJSONArray reports whether a cached payload is an empty array or null.
-func emptyJSONArray(data string) bool {
-	switch strings.TrimSpace(data) {
-	case "[]", "null":
-		return true
-	}
-	return false
+	return at == nil || now.Sub(*at) >= s.ttl
 }
 
 func ecosystemsFetchedAt(repo db.Repository, key string) *time.Time {

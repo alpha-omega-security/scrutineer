@@ -44,8 +44,8 @@ func TestRepoEcosystemsRefresh_enrichmentOffRefused(t *testing.T) {
 	s.ecosystemsEnrichment = false
 
 	w := postForm(t, s, refreshPath(repo.ID), url.Values{})
-	if w.Code < 400 || w.Code >= 500 {
-		t.Fatalf("status %d, want 4xx", w.Code)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status %d, want %d", w.Code, http.StatusConflict)
 	}
 	if called {
 		t.Error("prefetch ran with enrichment off")
@@ -61,8 +61,8 @@ func TestRepoEcosystemsRefresh_localRepoRefused(t *testing.T) {
 	s.prefetchEcosystems = func(uint) { called = true }
 
 	w := postForm(t, s, refreshPath(repo.ID), url.Values{})
-	if w.Code < 400 || w.Code >= 500 {
-		t.Fatalf("status %d, want 4xx", w.Code)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d, want %d", w.Code, http.StatusUnprocessableEntity)
 	}
 	if called {
 		t.Error("prefetch ran for a local repo")

@@ -21,7 +21,7 @@ metadata:
 ## What to do
 
 1. Read `./context.json` and extract `repository.url`, `scrutineer.api_base`, `scrutineer.token` and `scrutineer.repository_id`.
-2. Ask scrutineer for the cached payload first: `GET {api_base}/repositories/{repository_id}/ecosystems/advisories/raw` with the bearer token. A 200 is the verbatim upstream response, already collated by the prefetcher — use it, skip the pagination in step 3, and go to step 4. This is the only path that works under `--hardened`, where ecosyste.ms is not in the egress allowlist. A cached `[]` can be up to a day old. A user can refresh it from the repository page.
+2. Ask scrutineer for the cached payload first: `GET {api_base}/repositories/{repository_id}/ecosystems/advisories/raw` with the bearer token. A 200 is the verbatim upstream response, already collated by the prefetcher — use it, skip the pagination in step 3, and go to step 4. This is the only path that works under `--hardened`, where ecosyste.ms is not in the egress allowlist.
 3. On 404 nothing is cached — the steady state under `ecosystems_enrichment: false` — so fetch `https://advisories.ecosyste.ms/api/v1/advisories?repository_url={URL-ENCODED_URL}` directly. Follow pagination (`Link: <...>; rel="next"`) if present.
 4. For each advisory returned, emit one entry in `report.json` under `advisories`:
    - `uuid` from upstream `uuid`

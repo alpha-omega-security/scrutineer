@@ -548,9 +548,7 @@ func (s *Server) ecosystemsPrefetch(repoID uint) {
 	}()
 }
 
-// repoEcosystemsRefresh refetches every ecosyste.ms source for one repository
-// regardless of TTL, in the background. It is the manual way to replace a
-// cached payload that went stale upstream, such as an empty advisories list.
+// repoEcosystemsRefresh refetches every ecosyste.ms source for one repository regardless of TTL.
 func (s *Server) repoEcosystemsRefresh(w http.ResponseWriter, r *http.Request) {
 	repo, ok := loadByID[db.Repository](s, w, r)
 	if !ok {
