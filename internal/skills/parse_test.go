@@ -1215,81 +1215,96 @@ func TestBundledAuditNetworkBoundaryMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse %s: %v", tc.skill, err)
 			}
-			if p.OutputKind != "findings" || p.MaxTurns != 48 ||
-				p.Model != "high" || p.MinConfidence != "high" {
-				t.Errorf("%s metadata = kind %q, turns %d, model %q, confidence %q",
-					tc.skill, p.OutputKind, p.MaxTurns, p.Model, p.MinConfidence)
-			}
-			if !strings.Contains(p.Compatibility, "external network") ||
-				!strings.Contains(p.Compatibility, "api_base is allowed") {
-				t.Errorf("%s compatibility does not distinguish external network from api_base: %q",
-					tc.skill, p.Compatibility)
-			}
-			if !strings.Contains(p.Body, "external network access") ||
-				!strings.Contains(p.Body, "api_base is allowed") {
-				t.Errorf("%s body does not distinguish external network from api_base", tc.skill)
-			}
-			if !slices.Equal(p.Paths, []string{"**"}) {
-				t.Errorf("%s paths = %v, want [**]", tc.skill, p.Paths)
-			}
-			wantIgnores := []string{
-				"**/node_modules/**",
-				"**/dist/**",
-				"**/generated/**",
-				"**/__generated__/**",
-				"**/*.min.js",
-				"**/*.min.css",
-			}
-			if !slices.Equal(p.IgnorePaths, wantIgnores) {
-				t.Errorf("%s ignore paths = %v, want %v", tc.skill, p.IgnorePaths, wantIgnores)
-			}
-			for _, name := range []string{
-				"pnpm-lock.yaml",
-				"package-lock.json",
-				"yarn.lock",
-				"Cargo.lock",
-				"go.sum",
-				"Gemfile.lock",
-				"poetry.lock",
-				"composer.lock",
-				"Package.resolved",
-			} {
-				if !PathIncluded(name, p.Paths, p.IgnorePaths) {
-					t.Errorf("%s path filters exclude lockfile %q", tc.skill, name)
-				}
-			}
-			for _, name := range []string{"node_modules/pkg/index.js", "dist/app.js", "app.min.js"} {
-				if PathIncluded(name, p.Paths, p.IgnorePaths) {
-					t.Errorf("%s path filters include ignored path %q", tc.skill, name)
-				}
-			}
-			const wantTools = "Read,Write,Bash,Grep,Glob"
-			if p.AllowedTools != wantTools {
-				t.Errorf("%s allowed tools = %q, want %q", tc.skill, p.AllowedTools, wantTools)
-			}
-			for _, name := range tc.refs {
-				data, err := os.ReadFile(filepath.Join(dir, "references", name))
-				if err != nil {
-					t.Errorf("read %s reference %s: %v", tc.skill, name, err)
-					continue
-				}
-				if !strings.HasPrefix(string(data), "# ") {
-					t.Errorf("%s reference %s has no heading", tc.skill, name)
-				}
-			}
-			for name, required := range tc.guidance {
-				data, err := os.ReadFile(filepath.Join(dir, "references", name))
-				if err != nil {
-					t.Errorf("read %s reference %s: %v", tc.skill, name, err)
-					continue
-				}
-				for _, text := range required {
-					if !strings.Contains(string(data), text) {
-						t.Errorf("%s reference %s missing %q", tc.skill, name, text)
-					}
-				}
-			}
+			checkNetworkBoundaryMetadata(t, tc.skill, p)
+			checkNetworkBoundaryPathFilters(t, tc.skill, p)
+			checkNetworkBoundaryReferences(t, tc.skill, dir, tc.refs, tc.guidance)
 		})
+	}
+}
+
+func checkNetworkBoundaryMetadata(t *testing.T, skill string, p *Parsed) {
+	t.Helper()
+	if p.OutputKind != "findings" || p.MaxTurns != 48 ||
+		p.Model != "high" || p.MinConfidence != "high" {
+		t.Errorf("%s metadata = kind %q, turns %d, model %q, confidence %q",
+			skill, p.OutputKind, p.MaxTurns, p.Model, p.MinConfidence)
+	}
+	if !strings.Contains(p.Compatibility, "external network") ||
+		!strings.Contains(p.Compatibility, "api_base is allowed") {
+		t.Errorf("%s compatibility does not distinguish external network from api_base: %q",
+			skill, p.Compatibility)
+	}
+	if !strings.Contains(p.Body, "external network access") ||
+		!strings.Contains(p.Body, "api_base is allowed") {
+		t.Errorf("%s body does not distinguish external network from api_base", skill)
+	}
+	const wantTools = "Read,Write,Bash,Grep,Glob"
+	if p.AllowedTools != wantTools {
+		t.Errorf("%s allowed tools = %q, want %q", skill, p.AllowedTools, wantTools)
+	}
+}
+
+func checkNetworkBoundaryPathFilters(t *testing.T, skill string, p *Parsed) {
+	t.Helper()
+	if !slices.Equal(p.Paths, []string{"**"}) {
+		t.Errorf("%s paths = %v, want [**]", skill, p.Paths)
+	}
+	wantIgnores := []string{
+		"**/node_modules/**",
+		"**/dist/**",
+		"**/generated/**",
+		"**/__generated__/**",
+		"**/*.min.js",
+		"**/*.min.css",
+	}
+	if !slices.Equal(p.IgnorePaths, wantIgnores) {
+		t.Errorf("%s ignore paths = %v, want %v", skill, p.IgnorePaths, wantIgnores)
+	}
+	for _, name := range []string{
+		"pnpm-lock.yaml",
+		"package-lock.json",
+		"yarn.lock",
+		"Cargo.lock",
+		"go.sum",
+		"Gemfile.lock",
+		"poetry.lock",
+		"composer.lock",
+		"Package.resolved",
+	} {
+		if !PathIncluded(name, p.Paths, p.IgnorePaths) {
+			t.Errorf("%s path filters exclude lockfile %q", skill, name)
+		}
+	}
+	for _, name := range []string{"node_modules/pkg/index.js", "dist/app.js", "app.min.js"} {
+		if PathIncluded(name, p.Paths, p.IgnorePaths) {
+			t.Errorf("%s path filters include ignored path %q", skill, name)
+		}
+	}
+}
+
+func checkNetworkBoundaryReferences(t *testing.T, skill, dir string, refs []string, guidance map[string][]string) {
+	t.Helper()
+	for _, name := range refs {
+		data, err := os.ReadFile(filepath.Join(dir, "references", name))
+		if err != nil {
+			t.Errorf("read %s reference %s: %v", skill, name, err)
+			continue
+		}
+		if !strings.HasPrefix(string(data), "# ") {
+			t.Errorf("%s reference %s has no heading", skill, name)
+		}
+	}
+	for name, required := range guidance {
+		data, err := os.ReadFile(filepath.Join(dir, "references", name))
+		if err != nil {
+			t.Errorf("read %s reference %s: %v", skill, name, err)
+			continue
+		}
+		for _, text := range required {
+			if !strings.Contains(string(data), text) {
+				t.Errorf("%s reference %s missing %q", skill, name, text)
+			}
+		}
 	}
 }
 
