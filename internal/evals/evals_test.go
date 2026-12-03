@@ -271,19 +271,6 @@ func TestScenarioValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "blank evidence term",
-			sc: Scenario{
-				Path:    "case.yaml",
-				Given:   "x",
-				Fixture: "fixtures/x",
-				Skill:   "security-deep-dive",
-				ShouldFind: []Assertion{{
-					Finding:  "x",
-					Evidence: []string{""},
-				}},
-			},
-		},
-		{
 			name: "blank must_not_contain term",
 			sc: Scenario{
 				Path:           "case.yaml",

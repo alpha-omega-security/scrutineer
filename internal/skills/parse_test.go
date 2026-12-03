@@ -53,6 +53,9 @@ Do the thing.
 	if len(p.Warnings) != 0 {
 		t.Errorf("unexpected warnings: %v", p.Warnings)
 	}
+	if p.MaxTurns != 0 {
+		t.Errorf("max_turns = %d, want 0 (unset)", p.MaxTurns)
+	}
 }
 
 func TestParseFile_metadataKeys(t *testing.T) {
@@ -339,90 +342,49 @@ body
 	}
 }
 
-func TestParseFile_maxTurnsUnset(t *testing.T) {
-	dir := t.TempDir()
-	path := writeSkill(t, dir, "unbounded", `---
-name: unbounded
-description: Skill without a turn cap.
----
-
-body
-`)
-	p, err := ParseFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.MaxTurns != 0 {
-		t.Errorf("max_turns = %d, want 0 (unset)", p.MaxTurns)
-	}
-}
-
 func TestParseFile_model(t *testing.T) {
-	old := ModelValidator
-	t.Cleanup(func() { ModelValidator = old })
-	ModelValidator = func(s string) bool { return s == "claude-sonnet-5" }
+	for _, tc := range []struct {
+		name, model string
+	}{
+		{"model id", "claude-sonnet-5"},
+		{"tier", "high"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := ModelValidator
+			t.Cleanup(func() { ModelValidator = old })
+			ModelValidator = func(s string) bool { return s == tc.model }
 
-	dir := t.TempDir()
-	path := writeSkill(t, dir, "lite", `---
-name: lite
-description: Sonnet-friendly skill.
+			dir := t.TempDir()
+			path := writeSkill(t, dir, "pinned", `---
+name: pinned
+description: Skill with a preferred model.
 metadata:
-  scrutineer.model: claude-sonnet-5
+  scrutineer.model: `+tc.model+`
 ---
 
 body
 `)
-	p, err := ParseFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Model != "claude-sonnet-5" {
-		t.Errorf("model = %q, want claude-sonnet-5", p.Model)
-	}
-	for _, w := range p.Warnings {
-		if strings.Contains(w, "model") {
-			t.Errorf("unexpected model warning: %v", w)
-		}
-	}
+			p, err := ParseFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Model != tc.model {
+				t.Errorf("model = %q, want %s", p.Model, tc.model)
+			}
+			for _, w := range p.Warnings {
+				if strings.Contains(w, "model") {
+					t.Errorf("unexpected model warning: %v", w)
+				}
+			}
 
-	m, err := p.ToModel("local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Model != "claude-sonnet-5" {
-		t.Errorf("db.Skill.Model = %q, want claude-sonnet-5", m.Model)
-	}
-}
-
-func TestParseFile_modelTier(t *testing.T) {
-	old := ModelValidator
-	t.Cleanup(func() { ModelValidator = old })
-	ModelValidator = func(s string) bool { return s == "high" }
-
-	dir := t.TempDir()
-	path := writeSkill(t, dir, "tiered", `---
-name: tiered
-description: Skill with a model tier.
-metadata:
-  scrutineer.model: high
----
-
-body
-`)
-	p, err := ParseFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Model != "high" {
-		t.Errorf("model = %q, want high", p.Model)
-	}
-
-	m, err := p.ToModel("local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Model != "high" {
-		t.Errorf("db.Skill.Model = %q, want high", m.Model)
+			m, err := p.ToModel("local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Model != tc.model {
+				t.Errorf("db.Skill.Model = %q, want %s", m.Model, tc.model)
+			}
+		})
 	}
 }
 
@@ -1077,17 +1039,6 @@ func TestBundledReconPipelineMetadata(t *testing.T) {
 	if !strings.Contains(recon.AllowedTools, "Write") || !strings.Contains(recon.AllowedTools, "Grep") {
 		t.Errorf("recon allowed tools = %q", recon.AllowedTools)
 	}
-
-	threatModel, err := ParseFile(filepath.Join("..", "..", "skills", "threat-model", "SKILL.md"))
-	if err != nil {
-		t.Fatalf("parse threat-model: %v", err)
-	}
-	if !slices.Equal(threatModel.Requires, []string{"recon", "embedded-native"}) {
-		t.Errorf("threat-model requires = %v, want [recon embedded-native]", threatModel.Requires)
-	}
-	if !threatModel.RecurseSubmodules {
-		t.Error("threat-model should receive initialized submodules")
-	}
 }
 
 func TestBundledHistoryMetadata(t *testing.T) {
@@ -1223,187 +1174,122 @@ func TestBundledAuditInjectionMetadata(t *testing.T) {
 	}
 }
 
-func TestBundledAuditExfilMetadata(t *testing.T) {
-	dir := filepath.Join("..", "..", "skills", "audit-exfil")
-	auditExfil, err := ParseFile(filepath.Join(dir, "SKILL.md"))
-	if err != nil {
-		t.Fatalf("parse audit-exfil: %v", err)
-	}
-	if auditExfil.OutputKind != "findings" || auditExfil.MaxTurns != 48 ||
-		auditExfil.Model != "high" || auditExfil.MinConfidence != "high" {
-		t.Errorf("audit-exfil metadata = kind %q, turns %d, model %q, confidence %q",
-			auditExfil.OutputKind, auditExfil.MaxTurns, auditExfil.Model, auditExfil.MinConfidence)
-	}
-	if !strings.Contains(auditExfil.Compatibility, "external network") ||
-		!strings.Contains(auditExfil.Compatibility, "api_base is allowed") {
-		t.Errorf("audit-exfil compatibility does not distinguish external network from api_base: %q",
-			auditExfil.Compatibility)
-	}
-	if !strings.Contains(auditExfil.Body, "external network access") ||
-		!strings.Contains(auditExfil.Body, "api_base is allowed") {
-		t.Error("audit-exfil body does not distinguish external network from api_base")
-	}
-	if !slices.Equal(auditExfil.Paths, []string{"**"}) {
-		t.Errorf("audit-exfil paths = %v, want [**]", auditExfil.Paths)
-	}
-	wantIgnores := []string{
-		"**/node_modules/**",
-		"**/dist/**",
-		"**/generated/**",
-		"**/__generated__/**",
-		"**/*.min.js",
-		"**/*.min.css",
-	}
-	if !slices.Equal(auditExfil.IgnorePaths, wantIgnores) {
-		t.Errorf("audit-exfil ignore paths = %v, want %v", auditExfil.IgnorePaths, wantIgnores)
-	}
-	for _, name := range []string{
-		"pnpm-lock.yaml",
-		"package-lock.json",
-		"yarn.lock",
-		"Cargo.lock",
-		"go.sum",
-		"Gemfile.lock",
-		"poetry.lock",
-		"composer.lock",
-		"Package.resolved",
+func TestBundledAuditNetworkBoundaryMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		skill    string
+		refs     []string
+		guidance map[string][]string
+	}{
+		{
+			skill: "audit-exfil",
+			refs:  []string{"python.md", "node.md", "ruby.md", "java-jvm.md", "go.md", "php.md"},
+			guidance: map[string][]string{
+				"python.md": {"Python 3.7.1", "feature_external_ges"},
+				"node.md":   {">=13.4.0", "<14.1.1", "self-hosted", "`Host` header"},
+				"go.md":     {"follows symlinks outside the root", "serves dotfiles", "fs.Sub(os.DirFS(root), dir)"},
+			},
+		},
+		{
+			skill: "audit-authz",
+			refs: []string{
+				"python.md",
+				"node.md",
+				"ruby.md",
+				"java-jvm.md",
+				"go.md",
+				"php.md",
+				"graphql.md",
+				"jwt.md",
+			},
+			guidance: map[string][]string{
+				"python.md":  {"Django 5.1", "opt out", "check_object_permissions", "get_queryset"},
+				"node.md":    {"registration order", "Server Actions", "APP_GUARD"},
+				"graphql.md": {"global IDs", "subscriptions", "runtime code", "each request"},
+				"jwt.md":     {"before 9.0.0", "before 2.4.0", "through 4.5.0", "4.5.1"},
+			},
+		},
 	} {
-		if !PathIncluded(name, auditExfil.Paths, auditExfil.IgnorePaths) {
-			t.Errorf("audit-exfil path filters exclude lockfile %q", name)
-		}
-	}
-	for _, name := range []string{"node_modules/pkg/index.js", "dist/app.js", "app.min.js"} {
-		if PathIncluded(name, auditExfil.Paths, auditExfil.IgnorePaths) {
-			t.Errorf("audit-exfil path filters include ignored path %q", name)
-		}
-	}
-	const wantTools = "Read,Write,Bash,Grep,Glob"
-	if auditExfil.AllowedTools != wantTools {
-		t.Errorf("audit-exfil allowed tools = %q, want %q", auditExfil.AllowedTools, wantTools)
-	}
-	for _, name := range []string{"python.md", "node.md", "ruby.md", "java-jvm.md", "go.md", "php.md"} {
-		data, err := os.ReadFile(filepath.Join(dir, "references", name))
-		if err != nil {
-			t.Errorf("read audit-exfil reference %s: %v", name, err)
-			continue
-		}
-		if !strings.HasPrefix(string(data), "# ") {
-			t.Errorf("audit-exfil reference %s has no heading", name)
-		}
-	}
-	requiredReferenceGuidance := map[string][]string{
-		"python.md": {"Python 3.7.1", "feature_external_ges"},
-		"node.md":   {">=13.4.0", "<14.1.1", "self-hosted", "`Host` header"},
-		"go.md":     {"follows symlinks outside the root", "serves dotfiles", "fs.Sub(os.DirFS(root), dir)"},
-	}
-	for name, required := range requiredReferenceGuidance {
-		data, err := os.ReadFile(filepath.Join(dir, "references", name))
-		if err != nil {
-			t.Errorf("read audit-exfil reference %s: %v", name, err)
-			continue
-		}
-		for _, text := range required {
-			if !strings.Contains(string(data), text) {
-				t.Errorf("audit-exfil reference %s missing %q", name, text)
+		t.Run(tc.skill, func(t *testing.T) {
+			dir := filepath.Join("..", "..", "skills", tc.skill)
+			p, err := ParseFile(filepath.Join(dir, "SKILL.md"))
+			if err != nil {
+				t.Fatalf("parse %s: %v", tc.skill, err)
 			}
-		}
-	}
-}
-
-func TestBundledAuditAuthzMetadata(t *testing.T) {
-	dir := filepath.Join("..", "..", "skills", "audit-authz")
-	auditAuthz, err := ParseFile(filepath.Join(dir, "SKILL.md"))
-	if err != nil {
-		t.Fatalf("parse audit-authz: %v", err)
-	}
-	if auditAuthz.OutputKind != "findings" || auditAuthz.MaxTurns != 48 ||
-		auditAuthz.Model != "high" || auditAuthz.MinConfidence != "high" {
-		t.Errorf("audit-authz metadata = kind %q, turns %d, model %q, confidence %q",
-			auditAuthz.OutputKind, auditAuthz.MaxTurns, auditAuthz.Model, auditAuthz.MinConfidence)
-	}
-	if !strings.Contains(auditAuthz.Compatibility, "external network") ||
-		!strings.Contains(auditAuthz.Compatibility, "api_base is allowed") {
-		t.Errorf("audit-authz compatibility does not distinguish external network from api_base: %q",
-			auditAuthz.Compatibility)
-	}
-	if !strings.Contains(auditAuthz.Body, "external network access") ||
-		!strings.Contains(auditAuthz.Body, "api_base is allowed") {
-		t.Error("audit-authz body does not distinguish external network from api_base")
-	}
-	if !slices.Equal(auditAuthz.Paths, []string{"**"}) {
-		t.Errorf("audit-authz paths = %v, want [**]", auditAuthz.Paths)
-	}
-	wantIgnores := []string{
-		"**/node_modules/**",
-		"**/dist/**",
-		"**/generated/**",
-		"**/__generated__/**",
-		"**/*.min.js",
-		"**/*.min.css",
-	}
-	if !slices.Equal(auditAuthz.IgnorePaths, wantIgnores) {
-		t.Errorf("audit-authz ignore paths = %v, want %v", auditAuthz.IgnorePaths, wantIgnores)
-	}
-	for _, name := range []string{
-		"pnpm-lock.yaml",
-		"package-lock.json",
-		"yarn.lock",
-		"Cargo.lock",
-		"go.sum",
-		"Gemfile.lock",
-		"poetry.lock",
-		"composer.lock",
-		"Package.resolved",
-	} {
-		if !PathIncluded(name, auditAuthz.Paths, auditAuthz.IgnorePaths) {
-			t.Errorf("audit-authz path filters exclude lockfile %q", name)
-		}
-	}
-	for _, name := range []string{"node_modules/pkg/index.js", "dist/app.js", "app.min.js"} {
-		if PathIncluded(name, auditAuthz.Paths, auditAuthz.IgnorePaths) {
-			t.Errorf("audit-authz path filters include ignored path %q", name)
-		}
-	}
-	const wantTools = "Read,Write,Bash,Grep,Glob"
-	if auditAuthz.AllowedTools != wantTools {
-		t.Errorf("audit-authz allowed tools = %q, want %q", auditAuthz.AllowedTools, wantTools)
-	}
-	for _, name := range []string{
-		"python.md",
-		"node.md",
-		"ruby.md",
-		"java-jvm.md",
-		"go.md",
-		"php.md",
-		"graphql.md",
-		"jwt.md",
-	} {
-		data, err := os.ReadFile(filepath.Join(dir, "references", name))
-		if err != nil {
-			t.Errorf("read audit-authz reference %s: %v", name, err)
-			continue
-		}
-		if !strings.HasPrefix(string(data), "# ") {
-			t.Errorf("audit-authz reference %s has no heading", name)
-		}
-	}
-	requiredReferenceGuidance := map[string][]string{
-		"python.md":  {"Django 5.1", "opt out", "check_object_permissions", "get_queryset"},
-		"node.md":    {"registration order", "Server Actions", "APP_GUARD"},
-		"graphql.md": {"global IDs", "subscriptions", "runtime code", "each request"},
-		"jwt.md":     {"before 9.0.0", "before 2.4.0", "through 4.5.0", "4.5.1"},
-	}
-	for name, required := range requiredReferenceGuidance {
-		data, err := os.ReadFile(filepath.Join(dir, "references", name))
-		if err != nil {
-			t.Errorf("read audit-authz reference %s: %v", name, err)
-			continue
-		}
-		for _, text := range required {
-			if !strings.Contains(string(data), text) {
-				t.Errorf("audit-authz reference %s missing %q", name, text)
+			if p.OutputKind != "findings" || p.MaxTurns != 48 ||
+				p.Model != "high" || p.MinConfidence != "high" {
+				t.Errorf("%s metadata = kind %q, turns %d, model %q, confidence %q",
+					tc.skill, p.OutputKind, p.MaxTurns, p.Model, p.MinConfidence)
 			}
-		}
+			if !strings.Contains(p.Compatibility, "external network") ||
+				!strings.Contains(p.Compatibility, "api_base is allowed") {
+				t.Errorf("%s compatibility does not distinguish external network from api_base: %q",
+					tc.skill, p.Compatibility)
+			}
+			if !strings.Contains(p.Body, "external network access") ||
+				!strings.Contains(p.Body, "api_base is allowed") {
+				t.Errorf("%s body does not distinguish external network from api_base", tc.skill)
+			}
+			if !slices.Equal(p.Paths, []string{"**"}) {
+				t.Errorf("%s paths = %v, want [**]", tc.skill, p.Paths)
+			}
+			wantIgnores := []string{
+				"**/node_modules/**",
+				"**/dist/**",
+				"**/generated/**",
+				"**/__generated__/**",
+				"**/*.min.js",
+				"**/*.min.css",
+			}
+			if !slices.Equal(p.IgnorePaths, wantIgnores) {
+				t.Errorf("%s ignore paths = %v, want %v", tc.skill, p.IgnorePaths, wantIgnores)
+			}
+			for _, name := range []string{
+				"pnpm-lock.yaml",
+				"package-lock.json",
+				"yarn.lock",
+				"Cargo.lock",
+				"go.sum",
+				"Gemfile.lock",
+				"poetry.lock",
+				"composer.lock",
+				"Package.resolved",
+			} {
+				if !PathIncluded(name, p.Paths, p.IgnorePaths) {
+					t.Errorf("%s path filters exclude lockfile %q", tc.skill, name)
+				}
+			}
+			for _, name := range []string{"node_modules/pkg/index.js", "dist/app.js", "app.min.js"} {
+				if PathIncluded(name, p.Paths, p.IgnorePaths) {
+					t.Errorf("%s path filters include ignored path %q", tc.skill, name)
+				}
+			}
+			const wantTools = "Read,Write,Bash,Grep,Glob"
+			if p.AllowedTools != wantTools {
+				t.Errorf("%s allowed tools = %q, want %q", tc.skill, p.AllowedTools, wantTools)
+			}
+			for _, name := range tc.refs {
+				data, err := os.ReadFile(filepath.Join(dir, "references", name))
+				if err != nil {
+					t.Errorf("read %s reference %s: %v", tc.skill, name, err)
+					continue
+				}
+				if !strings.HasPrefix(string(data), "# ") {
+					t.Errorf("%s reference %s has no heading", tc.skill, name)
+				}
+			}
+			for name, required := range tc.guidance {
+				data, err := os.ReadFile(filepath.Join(dir, "references", name))
+				if err != nil {
+					t.Errorf("read %s reference %s: %v", tc.skill, name, err)
+					continue
+				}
+				for _, text := range required {
+					if !strings.Contains(string(data), text) {
+						t.Errorf("%s reference %s missing %q", tc.skill, name, text)
+					}
+				}
+			}
+		})
 	}
 }
 

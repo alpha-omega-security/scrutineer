@@ -58,36 +58,6 @@ func TestEnqueueSkill_allowedWhenNotOptedOut(t *testing.T) {
 	}
 }
 
-// The scheduler has to refuse before it makes any network call: the upstream
-// sync is a force-push to the maintainer's host, which is the other half of
-// what the opt-out asks us not to do.
-func TestRunScheduledScan_skipsOptedOutRepositoryBeforeAnyNetworkCall(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := seedOptOutRepo(t, s, true)
-	// A bogus upstream: reaching syncUpstream at all would try to talk to it,
-	// so the skip reason proves the check fired first.
-	s.DB.Model(&db.Repository{}).Where("id = ?", repo.ID).
-		Update("upstream_url", "https://127.0.0.1:1/never/reached.git")
-
-	s.runScheduledScan(context.Background(), db.Repository{
-		ID: repo.ID, Name: repo.Name, URL: repo.URL,
-		UpstreamURL:        "https://127.0.0.1:1/never/reached.git",
-		FederationOptOutAt: repo.FederationOptOutAt,
-	}, schedulerRemoteHeadTimeout)
-
-	var skip db.Scan
-	if err := s.DB.Where("repository_id = ?", repo.ID).Order("id desc").First(&skip).Error; err != nil {
-		t.Fatal(err)
-	}
-	if skip.Status != db.ScanSkipped || skip.Kind != scheduleKind {
-		t.Fatalf("expected a scheduled skip row, got kind %q status %q", skip.Kind, skip.Status)
-	}
-	if skip.Error != "maintainer opted out of federated scanning" {
-		t.Errorf("skip reason = %q; the opt-out must be why, not a network failure", skip.Error)
-	}
-}
-
 func TestRepoFederationOptOut_setEditAndClear(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -243,10 +213,14 @@ func TestScansResumePaused_skipsOptedOutRepository(t *testing.T) {
 	}
 }
 
+// The scheduler has to refuse before it makes any network call: the upstream
+// sync is a force-push to the maintainer's host, which is the other half of
+// what the opt-out asks us not to do.
+//
 // The tick loads every due repository up front and then dispatches them
 // through a bounded pool, so a repository still waiting for a worker must be
 // re-read rather than trusted from the snapshot.
-func TestRunScheduledScan_rereadsOptOutRecordedAfterTheSnapshot(t *testing.T) {
+func TestRunScheduledScan_rereadsOptOutAndSkipsBeforeAnyNetworkCall(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
 	repo := seedOptOutRepo(t, s, true)
@@ -254,12 +228,17 @@ func TestRunScheduledScan_rereadsOptOutRecordedAfterTheSnapshot(t *testing.T) {
 	// The snapshot predates the opt-out: no FederationOptOutAt on the struct.
 	s.runScheduledScan(context.Background(), db.Repository{
 		ID: repo.ID, Name: repo.Name, URL: repo.URL,
+		// A bogus upstream: reaching syncUpstream at all would try to talk to it,
+		// so the skip reason proves the check fired first.
 		UpstreamURL: "https://127.0.0.1:1/never/reached.git",
 	}, schedulerRemoteHeadTimeout)
 
 	var skip db.Scan
 	if err := s.DB.Where("repository_id = ?", repo.ID).Order("id desc").First(&skip).Error; err != nil {
 		t.Fatal(err)
+	}
+	if skip.Status != db.ScanSkipped || skip.Kind != scheduleKind {
+		t.Fatalf("expected a scheduled skip row, got kind %q status %q", skip.Kind, skip.Status)
 	}
 	if skip.Error != "maintainer opted out of federated scanning" {
 		t.Errorf("skip reason = %q; a stale snapshot must not let the sync through", skip.Error)

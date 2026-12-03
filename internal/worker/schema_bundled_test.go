@@ -11,67 +11,50 @@ import (
 	"scrutineer/internal/skills"
 )
 
-const sharedAuditSchemaRef = "../_shared/audit-findings.schema.json"
-
-func TestAuditFindingSchemasReferenceSharedContract(t *testing.T) {
-	paths := []string{
-		"../../skills/audit-injection/schema.json",
-		"../../skills/audit-exfil/schema.json",
-		"../../skills/audit-authz/schema.json",
-		"../../skills/audit-pii/schema.json",
-		"../../skills/audit-memory/schema.json",
-	}
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		var wrapper map[string]any
-		if err := json.Unmarshal(raw, &wrapper); err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if got := wrapper["$ref"]; got != sharedAuditSchemaRef {
-			t.Errorf("%s $ref = %v, want %q", path, got, sharedAuditSchemaRef)
-		}
-		for _, keyword := range []string{"type", "properties", "$defs"} {
-			if _, ok := wrapper[keyword]; ok {
-				t.Errorf("%s defines validation keyword %q instead of using the shared contract", path, keyword)
-			}
-		}
-	}
-}
-
-// Audit modes share one report envelope (scope, inventory, negative results,
-// assumptions and design properties) so each new mode wraps it instead of
-// copying it.
-func TestAuditModeSchemasReferenceSharedEnvelope(t *testing.T) {
-	const sharedModeRef = "../_shared/audit-mode-report.schema.json"
-	for _, path := range []string{
-		"../../skills/audit-package-manager/schema.json",
-		"../../skills/audit-web/schema.json",
-		"../../skills/audit-embedded/schema.json",
-		"../../skills/audit-build-tooling/schema.json",
-		"../../skills/audit-file-parser/schema.json",
-		"../../skills/audit-mobile/schema.json",
+func TestAuditSchemasReferenceSharedContracts(t *testing.T) {
+	for _, tc := range []struct {
+		ref, noun string
+		paths     []string
+	}{
+		{"../_shared/audit-findings.schema.json", "contract", []string{
+			"../../skills/audit-injection/schema.json",
+			"../../skills/audit-exfil/schema.json",
+			"../../skills/audit-authz/schema.json",
+			"../../skills/audit-pii/schema.json",
+			"../../skills/audit-memory/schema.json",
+		}},
+		// Audit modes share one report envelope (scope, inventory, negative results,
+		// assumptions and design properties) so each new mode wraps it instead of
+		// copying it.
+		{"../_shared/audit-mode-report.schema.json", "envelope", []string{
+			"../../skills/audit-package-manager/schema.json",
+			"../../skills/audit-web/schema.json",
+			"../../skills/audit-embedded/schema.json",
+			"../../skills/audit-build-tooling/schema.json",
+			"../../skills/audit-file-parser/schema.json",
+			"../../skills/audit-mobile/schema.json",
+		}},
 	} {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		var wrapper map[string]any
-		if err := json.Unmarshal(raw, &wrapper); err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if got := wrapper["$ref"]; got != sharedModeRef {
-			t.Errorf("%s $ref = %v, want %q", path, got, sharedModeRef)
-		}
-		for _, keyword := range []string{"type", "properties", "$defs"} {
-			if _, ok := wrapper[keyword]; ok {
-				t.Errorf("%s defines validation keyword %q instead of using the shared envelope", path, keyword)
+		for _, path := range tc.paths {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
 			}
-		}
-		if bundled := loadBundledSchema(t, path); strings.Contains(bundled, ".schema.json") {
-			t.Errorf("%s bundled schema still references an external file", path)
+			var wrapper map[string]any
+			if err := json.Unmarshal(raw, &wrapper); err != nil {
+				t.Fatalf("decode %s: %v", path, err)
+			}
+			if got := wrapper["$ref"]; got != tc.ref {
+				t.Errorf("%s $ref = %v, want %q", path, got, tc.ref)
+			}
+			for _, keyword := range []string{"type", "properties", "$defs"} {
+				if _, ok := wrapper[keyword]; ok {
+					t.Errorf("%s defines validation keyword %q instead of using the shared %s", path, keyword, tc.noun)
+				}
+			}
+			if bundled := loadBundledSchema(t, path); strings.Contains(bundled, ".schema.json") {
+				t.Errorf("%s bundled schema still references an external file", path)
+			}
 		}
 	}
 }

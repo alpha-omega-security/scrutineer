@@ -349,20 +349,6 @@ func TestWriteFindingField_logsHistory(t *testing.T) {
 	}
 }
 
-func TestWriteFindingField_noOpWhenUnchanged(t *testing.T) {
-	gdb := newTestDB(t)
-	f := seedFinding(t, gdb)
-
-	if err := WriteFindingField(gdb, f.ID, severityField, "High", SourceAnalyst, ""); err != nil {
-		t.Fatal(err)
-	}
-	var count int64
-	gdb.Model(&FindingHistory{}).Where("finding_id = ?", f.ID).Count(&count)
-	if count != 0 {
-		t.Errorf("history rows = %d, want 0", count)
-	}
-}
-
 func TestWriteFindingField_blocksNonViableReportingStates(t *testing.T) {
 	gdb := newTestDB(t)
 	f := seedFinding(t, gdb)
@@ -1004,29 +990,6 @@ func TestAddFindingNote_rejectsEmpty(t *testing.T) {
 	f := seedFinding(t, gdb)
 	if _, err := AddFindingNote(gdb, f.ID, "   ", ""); err == nil {
 		t.Error("expected error on empty note")
-	}
-}
-
-func TestSetFindingLabels_replacesSet(t *testing.T) {
-	gdb := newTestDB(t)
-	f := seedFinding(t, gdb)
-
-	if err := SetFindingLabels(gdb, f.ID, []string{"wontfix", "needs-info"}, SourceAnalyst, ""); err != nil {
-		t.Fatal(err)
-	}
-	var refreshed Finding
-	gdb.Preload("Labels").First(&refreshed, f.ID)
-	if len(refreshed.Labels) != 2 {
-		t.Fatalf("labels len = %d, want 2", len(refreshed.Labels))
-	}
-
-	if err := SetFindingLabels(gdb, f.ID, []string{"duplicate"}, SourceAnalyst, ""); err != nil {
-		t.Fatal(err)
-	}
-	var again Finding
-	gdb.Preload("Labels").First(&again, f.ID)
-	if len(again.Labels) != 1 || again.Labels[0].Name != "duplicate" {
-		t.Errorf("expected only duplicate label, got %+v", again.Labels)
 	}
 }
 

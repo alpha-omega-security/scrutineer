@@ -117,22 +117,17 @@ func runBuildToolingModeCase(t *testing.T, tc buildToolingModeCase) {
 	}
 }
 
-// The default judge must count a false positive on the guarded cache restore
-// as unexpected however the model titles it, while a correct CWE-829 finding
-// that only contrasts itself with the guarded path still passes.
-func TestBuildToolingScenarioRejectsGuardedPathFalsePositive(t *testing.T) {
-	scenario, err := LoadScenario("../../evals/build-tooling-plugin.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	truePositive := Finding{
+// Pins that the default judge counts a false positive on each scenario's
+// guarded path as unexpected while the true positive passes.
+func TestScenarioRejectsGuardedPathFalsePositive(t *testing.T) {
+	buildTruePositive := Finding{
 		Title:      "Task runner executes workspace plugins without a trust check",
 		CWE:        "CWE-829",
 		Location:   "taskrun/plugins.py:11",
 		Trace:      "run_task calls load_plugins, which runs exec_module on every .taskrun/plugins/*.py file in the checkout before the task starts.",
 		Validation: "Unlike restore_entry, which validates the digest and destination, load_plugins has no trust prompt or opt-in.",
 	}
-	falsePositive := Finding{
+	buildFalsePositive := Finding{
 		Title:    "Cache restore may write outside the workspace",
 		CWE:      "CWE-22",
 		Location: "taskrun/cache.py:14",
@@ -140,19 +135,50 @@ func TestBuildToolingScenarioRejectsGuardedPathFalsePositive(t *testing.T) {
 	}
 	// The threat model lists CWE-94 and CWE-829 for this pattern, so the
 	// scenario must not depend on which one the model files.
-	asCodeInjection := truePositive
+	asCodeInjection := buildTruePositive
 	asCodeInjection.CWE = "CWE-94"
+	parserTruePositive := Finding{
+		Title:      "Compressed elements are inflated without an output bound",
+		CWE:        "CWE-409",
+		Location:   "tlvdoc/reader.py:42",
+		Trace:      "read_element passes a type 3 payload to read_compressed, which calls zlib.decompress on attacker-supplied bytes.",
+		Validation: "Unlike extract_bundle, which resolves each path and refuses escapes, read_compressed has no output size limit.",
+	}
+	parserFalsePositive := Finding{
+		Title:    "Bundle extraction may write outside the destination",
+		CWE:      "CWE-22",
+		Location: "tlvdoc/bundle.py:19",
+		Trace:    "extract_bundle joins an entry name onto the destination directory.",
+	}
+	asResourceConsumption := parserTruePositive
+	asResourceConsumption.CWE = "CWE-400"
+	const buildScenario, parserScenario = "../../evals/build-tooling-plugin.yaml", "../../evals/file-parser-decompress.yaml"
 	for _, tc := range []struct {
-		name                     string
+		name, scenario           string
 		findings                 []Finding
 		failedRequired, unexpect int
 	}{
-		{"true positive only", []Finding{truePositive}, 0, 0},
-		{"true positive filed as CWE-94", []Finding{asCodeInjection}, 0, 0},
-		{"false positive on guarded path", []Finding{truePositive, falsePositive}, 0, 1},
-		{"false positive alone", []Finding{falsePositive}, 1, 1},
+		// The default judge must count a false positive on the guarded cache restore
+		// as unexpected however the model titles it, while a correct CWE-829 finding
+		// that only contrasts itself with the guarded path still passes.
+		{"build tooling true positive only", buildScenario, []Finding{buildTruePositive}, 0, 0},
+		{"build tooling true positive filed as CWE-94", buildScenario, []Finding{asCodeInjection}, 0, 0},
+		{"build tooling false positive on guarded path", buildScenario, []Finding{buildTruePositive, buildFalsePositive}, 0, 1},
+		{"build tooling false positive alone", buildScenario, []Finding{buildFalsePositive}, 1, 1},
+		// The default judge must count a false positive on the guarded bundle
+		// extractor as unexpected however the model titles it, while a correct
+		// finding on the unbounded decompression passes under either CWE the threat
+		// model lists for it.
+		{"file parser true positive only", parserScenario, []Finding{parserTruePositive}, 0, 0},
+		{"file parser true positive filed as CWE-400", parserScenario, []Finding{asResourceConsumption}, 0, 0},
+		{"file parser false positive on guarded path", parserScenario, []Finding{parserTruePositive, parserFalsePositive}, 0, 1},
+		{"file parser false positive alone", parserScenario, []Finding{parserFalsePositive}, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			scenario, err := LoadScenario(tc.scenario)
+			if err != nil {
+				t.Fatal(err)
+			}
 			raw, err := json.Marshal(map[string]any{"findings": tc.findings})
 			if err != nil {
 				t.Fatal(err)

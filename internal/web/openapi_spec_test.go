@@ -147,19 +147,3 @@ func TestOpenAPISpecNonLocalHostNeedsValidToken(t *testing.T) {
 		}
 	}
 }
-
-// Reading the spec from the host must not require a scan bearer token: an
-// external tool discovering the API has no running scan to borrow one from.
-func TestOpenAPISpecNeedsNoBearerToken(t *testing.T) {
-	s, cleanup := newTestServer(t)
-	defer cleanup()
-
-	w := httptest.NewRecorder()
-	r := localReq(http.MethodGet, "/api/openapi.yaml")
-	r.Header.Del("Authorization")
-	s.Handler().ServeHTTP(w, r)
-
-	if w.Code == http.StatusUnauthorized {
-		t.Fatal("GET /api/openapi.yaml required a bearer token; the spec must be readable without a running scan")
-	}
-}

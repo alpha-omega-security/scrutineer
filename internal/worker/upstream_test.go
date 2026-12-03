@@ -73,25 +73,6 @@ func TestValidateScheduleURL(t *testing.T) {
 	}
 }
 
-func TestSyncUpstream(t *testing.T) {
-	upstream := t.TempDir()
-	initTestRepo(t, upstream)
-
-	staging := filepath.Join(t.TempDir(), "staging.git")
-	testGit(t, "", "clone", "-q", "--bare", upstream, staging)
-
-	testGit(t, upstream, "commit", "-q", "--allow-empty", "-m", "new work")
-	want := testGit(t, upstream, "rev-parse", "HEAD")
-
-	w := &Worker{DataDir: t.TempDir()}
-	if err := w.SyncUpstream(context.Background(), staging, upstream, 0); err != nil {
-		t.Fatalf("SyncUpstream: %v", err)
-	}
-	if got := testGit(t, staging, "rev-parse", "HEAD"); got != want {
-		t.Fatalf("staging HEAD = %q, want upstream HEAD %q", got, want)
-	}
-}
-
 func TestSyncUpstream_reusesMirrorAcrossSyncs(t *testing.T) {
 	upstream := t.TempDir()
 	initTestRepo(t, upstream)

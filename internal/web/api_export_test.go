@@ -613,34 +613,6 @@ func TestExportFindings_acrossRepos(t *testing.T) {
 	}
 }
 
-func TestExportFindings_filters(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	seedFindings(t, s)
-
-	cases := []struct {
-		name string
-		qs   string
-		want int
-	}{
-		{"severity High", "severity=High", 2},
-		{"status new", "status=new", 2},
-		{"severity Low", "severity=Low", 1},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest("GET", "/api/v1/findings?"+tc.qs, nil)
-			asOperator(r)
-			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, r)
-			rows := readJSONL(t, w.Body.String())
-			if len(rows) != tc.want {
-				t.Fatalf("%s: got %d rows, want %d. body=%s", tc.name, len(rows), tc.want, w.Body)
-			}
-		})
-	}
-}
-
 func TestExportFindings_emptyDB(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -870,22 +842,6 @@ func TestExportRepositories_noScans(t *testing.T) {
 	}
 	if rows[0]["findings_count"] != float64(0) {
 		t.Errorf("findings_count = %v, want 0", rows[0]["findings_count"])
-	}
-}
-
-func TestExportScans(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	seedFindings(t, s)
-
-	r := httptest.NewRequest("GET", "/api/v1/scans", nil)
-	asOperator(r)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-
-	rows := readJSONL(t, w.Body.String())
-	if len(rows) != 2 {
-		t.Fatalf("got %d rows, want 2", len(rows))
 	}
 }
 

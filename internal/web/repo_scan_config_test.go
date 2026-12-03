@@ -135,34 +135,6 @@ func TestRepoScanConfigClear(t *testing.T) {
 	}
 }
 
-func TestRepoIgnoredPathAddPreservesScanConfig(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := db.Repository{URL: "https://example.com/config-ignore", Name: "config-ignore", ScanConfig: `focus_areas:
-  - name: parser
-    paths: [src/parse/**]
-    surface: accepts bytes
-known_bugs:
-  - GHSA-xxxx-yyyy
-skip:
-  - tests/**
-`}
-	s.DB.Create(&repo)
-
-	w := postForm(t, s, fmt.Sprintf("/repositories/%d/scan-config/ignored-paths", repo.ID), url.Values{"pattern": {"spec/**"}})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("code = %d body=%s", w.Code, w.Body.String())
-	}
-
-	var got db.Repository
-	s.DB.First(&got, repo.ID)
-	for _, want := range []string{"focus_areas:", "known_bugs:", "tests/**", "spec/**"} {
-		if !strings.Contains(got.ScanConfig, want) {
-			t.Fatalf("ScanConfig = %q, want %q", got.ScanConfig, want)
-		}
-	}
-}
-
 func TestRepoIgnoredPathAddDetectsNormalisedDuplicate(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -195,38 +167,27 @@ func TestRepoIgnoredPathAddRejectsInvalidPattern(t *testing.T) {
 }
 
 func TestRepoIgnoredPathDelete(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := db.Repository{URL: "https://example.com/config-ignore-delete", Name: "config-ignore-delete", ScanConfig: "skip:\n  - tests/**\n  - spec/**\n"}
-	s.DB.Create(&repo)
+	for _, tc := range []struct{ name, pattern string }{
+		{"slash", "tests/**"},
+		{"backslash", `tests\**`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			repo := db.Repository{URL: "https://example.com/config-ignore-delete", Name: "config-ignore-delete", ScanConfig: "skip:\n  - tests/**\n  - spec/**\n"}
+			s.DB.Create(&repo)
 
-	w := postForm(t, s, fmt.Sprintf("/repositories/%d/scan-config/ignored-paths/delete", repo.ID), url.Values{"pattern": {"tests/**"}})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("code = %d body=%s", w.Code, w.Body.String())
-	}
+			w := postForm(t, s, fmt.Sprintf("/repositories/%d/scan-config/ignored-paths/delete", repo.ID), url.Values{"pattern": {tc.pattern}})
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("code = %d body=%s", w.Code, w.Body.String())
+			}
 
-	var got db.Repository
-	s.DB.First(&got, repo.ID)
-	if strings.Contains(got.ScanConfig, "tests/**") || !strings.Contains(got.ScanConfig, "spec/**") {
-		t.Fatalf("ScanConfig = %q", got.ScanConfig)
-	}
-}
-
-func TestRepoIgnoredPathDeleteNormalisesPattern(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo := db.Repository{URL: "https://example.com/config-ignore-delete-normalised", Name: "config-ignore-delete-normalised", ScanConfig: "skip:\n  - tests/**\n  - spec/**\n"}
-	s.DB.Create(&repo)
-
-	w := postForm(t, s, fmt.Sprintf("/repositories/%d/scan-config/ignored-paths/delete", repo.ID), url.Values{"pattern": {`tests\**`}})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("code = %d body=%s", w.Code, w.Body.String())
-	}
-
-	var got db.Repository
-	s.DB.First(&got, repo.ID)
-	if strings.Contains(got.ScanConfig, "tests/**") || !strings.Contains(got.ScanConfig, "spec/**") {
-		t.Fatalf("ScanConfig = %q", got.ScanConfig)
+			var got db.Repository
+			s.DB.First(&got, repo.ID)
+			if strings.Contains(got.ScanConfig, "tests/**") || !strings.Contains(got.ScanConfig, "spec/**") {
+				t.Fatalf("ScanConfig = %q", got.ScanConfig)
+			}
+		})
 	}
 }
 

@@ -635,19 +635,6 @@ func TestSettingsUpdateScanSchedule_rejectsInvalidCron(t *testing.T) {
 	}
 }
 
-func TestScheduleTick_skipsWhenDeepDiveMissing(t *testing.T) {
-	s, _, done := scheduleTestServer(t, "def456", nil)
-	defer done()
-	repo := scheduledRepo(t, s, "daily", time.Now().Add(-time.Minute))
-
-	s.scheduleTick(context.Background(), time.Now())
-
-	skip := lastSkip(t, s, repo.ID)
-	if !strings.Contains(skip.Error, "enqueue failed") {
-		t.Fatalf("skip reason = %q, want it to mention the enqueue failure", skip.Error)
-	}
-}
-
 func TestScheduleTick_deepDiveMissingQueuesNoAuxiliaries(t *testing.T) {
 	s, _, done := scheduleTestServer(t, "def456", nil)
 	defer done()

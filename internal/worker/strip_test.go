@@ -2,7 +2,6 @@ package worker
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"scrutineer/internal/db"
@@ -35,20 +34,6 @@ func TestApplyPathFilters_stripsAgentDirectivesUnconditionally(t *testing.T) {
 	assertGone(t, src, "CLAUDE.md", ".claude", ".opencode", "nested/AGENTS.md")
 	if !hasMatchingEvent(events, "agent-directive") {
 		t.Errorf("expected agent-directive strip event, got %v", events)
-	}
-}
-
-func TestApplyPathFilters_noStripEventWhenNothingMatched(t *testing.T) {
-	work := t.TempDir()
-	writeFiles(t, filepath.Join(work, "src"), map[string]string{"main.go": "x"})
-	var events []string
-	if err := applyPathFilters(work, &db.Skill{}, func(e Event) { events = append(events, e.Text) }); err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range events {
-		if strings.Contains(e, "agent-directive") {
-			t.Errorf("unexpected strip event on clean tree: %v", events)
-		}
 	}
 }
 

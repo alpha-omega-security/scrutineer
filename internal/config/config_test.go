@@ -219,31 +219,25 @@ func TestLoad_maxAgentAPIOpenScansPerRepository(t *testing.T) {
 	}
 }
 
-func TestLoad_codexAuthFile(t *testing.T) {
-	c, err := Load(write(t, `
-codex:
-  auth_file: /var/lib/scrutineer/codex-rubygems/auth.json
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Codex.AuthFile != "/var/lib/scrutineer/codex-rubygems/auth.json" {
-		t.Errorf("codex.auth_file: %q", c.Codex.AuthFile)
-	}
-}
-
-// TestLoad_codexCyberAccessProgram checks codex.cyber_access_program is read
-// from YAML into Codex.CyberAccessProgram.
-func TestLoad_codexCyberAccessProgram(t *testing.T) {
-	c, err := Load(write(t, `
-codex:
-  cyber_access_program: daybreak_blue
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Codex.CyberAccessProgram != "daybreak_blue" {
-		t.Errorf("codex.cyber_access_program: %q", c.Codex.CyberAccessProgram)
+func TestLoad_codexFields(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		get  func(*Config) string
+		want string
+	}{
+		{"auth_file", "codex:\n  auth_file: /var/lib/scrutineer/codex-rubygems/auth.json\n", func(c *Config) string { return c.Codex.AuthFile }, "/var/lib/scrutineer/codex-rubygems/auth.json"},
+		{"cyber_access_program", "codex:\n  cyber_access_program: daybreak_blue\n", func(c *Config) string { return c.Codex.CyberAccessProgram }, "daybreak_blue"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Load(write(t, tc.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tc.get(c); got != tc.want {
+				t.Errorf("codex.%s: %q", tc.name, got)
+			}
+		})
 	}
 }
 
@@ -306,11 +300,6 @@ func TestLoad_rejectsInvalidOpencodeProviders(t *testing.T) {
 			want: "managed by scrutineer",
 		},
 		{
-			name: "harness safety env",
-			yaml: "opencode:\n  providers:\n    groq:\n      pass_env: [OPENCODE_DISABLE_AUTOUPDATE]\n",
-			want: "managed by scrutineer",
-		},
-		{
 			name: "api key variable",
 			yaml: "opencode:\n  providers:\n    groq:\n      api_key_env: GROQ_API_KEY\n      pass_env: [SCRUTINEER_OPENCODE_API_KEY]\n      egress_allow: [api.groq.com]\n",
 			want: "managed by scrutineer",
@@ -350,27 +339,13 @@ func TestLoad_rejectsInvalidOpencodeProviders(t *testing.T) {
 	}
 }
 
-func TestValidateOpencodeRejectsHarnessSafetyEnvironment(t *testing.T) {
+func TestValidateOpencodeRejectsManagedEnvironment(t *testing.T) {
 	for _, name := range []string{
 		"OPENCODE_DISABLE_AUTOUPDATE",
 		"OPENCODE_DISABLE_MODELS_FETCH",
 		"OPENCODE_DISABLE_SHARE",
 		"OPENCODE_PRINT_LOGS",
 		"OPENCODE_LOG_LEVEL",
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := ValidateOpencode(Opencode{Providers: map[string]OpencodeProvider{
-				"groq": {PassEnv: []string{name}, EgressAllow: []string{"api.groq.com"}},
-			}})
-			if err == nil || !strings.Contains(err.Error(), "managed by scrutineer") {
-				t.Fatalf("ValidateOpencode error = %v", err)
-			}
-		})
-	}
-}
-
-func TestValidateOpencodeRejectsManagedProxyEnvironment(t *testing.T) {
-	for _, name := range []string{
 		"HTTPS_PROXY", "https_proxy",
 		"HTTP_PROXY", "http_proxy",
 		"ALL_PROXY", "all_proxy",
@@ -588,14 +563,25 @@ func TestLoad_rejectsInvalidTheme(t *testing.T) {
 	}
 }
 
-func TestLoad_parsesTheme(t *testing.T) {
-	path := write(t, "theme: catppuccin\n")
-	c, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Theme != "catppuccin" {
-		t.Errorf("theme=%q, want catppuccin", c.Theme)
+func TestLoad_parsesThemeAndEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		get  func(*Config) string
+		want string
+	}{
+		{"theme", "theme: catppuccin\n", func(c *Config) string { return c.Theme }, "catppuccin"},
+		{"effort", "effort: max\n", func(c *Config) string { return c.Effort }, "max"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Load(write(t, tc.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tc.get(c); got != tc.want {
+				t.Errorf("%s=%q, want %q", tc.name, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -614,17 +600,6 @@ func TestLoad_rejectsInvalidEffort(t *testing.T) {
 	path := write(t, "effort: superhigh\n")
 	if _, err := Load(path); err == nil {
 		t.Error("expected error for invalid effort value")
-	}
-}
-
-func TestLoad_parsesEffort(t *testing.T) {
-	path := write(t, "effort: max\n")
-	c, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Effort != "max" {
-		t.Errorf("effort=%q, want max", c.Effort)
 	}
 }
 

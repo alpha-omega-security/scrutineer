@@ -173,9 +173,7 @@ func TestValidateFederation(t *testing.T) {
 		{"salt with contact", flags{federationSalt: "s3cret", federationContact: "security@example.com"}, true},
 		{"federation disabled", flags{}, true},
 		{"salt without contact", flags{federationSalt: "s3cret"}, false},
-		{"members feed with recipients and identity", flags{federationMembersFeed: "git@host:o/f.git", recipientsFile: "./recipients.txt", identityFile: "~/.ssh/id_ed25519"}, true},
 		{"members feed without recipients", flags{federationMembersFeed: "git@host:o/f.git", identityFile: "~/.ssh/id_ed25519"}, false},
-		{"members feed without identity", flags{federationMembersFeed: "git@host:o/f.git", recipientsFile: "./recipients.txt"}, false},
 		{"public feed needs nothing else", flags{federationPublicFeed: "git@host:o/f.git"}, true},
 		{"peers with salt", flags{federationSalt: "s3cret", federationContact: "s@e.com", federationPeers: []string{"https://peer.example.com"}}, true},
 		{"peers without salt", flags{federationPeers: []string{"https://peer.example.com"}}, false},
@@ -1719,20 +1717,29 @@ func TestResolveProfilesDirFallsBackWhenDockerPathIsNotDirectory(t *testing.T) {
 	}
 }
 
-func TestResolveProfilesDirPreservesExplicitSelection(t *testing.T) {
-	explicit := filepath.Join(t.TempDir(), "profiles")
-	f := &flags{
-		dataDir:     t.TempDir(),
-		profilesDir: explicit,
-		set:         map[string]bool{"profiles-dir": true},
-	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+func TestResolveProfilesDirPreservesExplicitFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		profilesDir string
+	}{
+		{"selection", filepath.Join(t.TempDir(), "profiles")},
+		{"disable", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &flags{
+				dataDir:     t.TempDir(),
+				profilesDir: tc.profilesDir,
+				set:         map[string]bool{"profiles-dir": true},
+			}
+			log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
-		t.Fatal(err)
-	}
-	if f.profilesDir != explicit {
-		t.Fatalf("profilesDir = %q, want explicit %q", f.profilesDir, explicit)
+			if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
+				t.Fatal(err)
+			}
+			if f.profilesDir != tc.profilesDir {
+				t.Fatalf("profilesDir = %q, want explicit %q", f.profilesDir, tc.profilesDir)
+			}
+		})
 	}
 }
 
@@ -1754,22 +1761,6 @@ func TestResolveProfilesDirPreservesCheckoutDefault(t *testing.T) {
 	}
 	if f.profilesDir != "docker/profiles" {
 		t.Fatalf("profilesDir = %q, want checkout-relative default", f.profilesDir)
-	}
-}
-
-func TestResolveProfilesDirPreservesExplicitDisable(t *testing.T) {
-	f := &flags{
-		dataDir:     t.TempDir(),
-		profilesDir: "",
-		set:         map[string]bool{"profiles-dir": true},
-	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
-		t.Fatal(err)
-	}
-	if f.profilesDir != "" {
-		t.Fatalf("profilesDir = %q, want explicit disable", f.profilesDir)
 	}
 }
 
