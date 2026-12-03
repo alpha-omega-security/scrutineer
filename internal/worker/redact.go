@@ -14,6 +14,19 @@ import (
 // and the scan log both redact them.
 var modelProxyTokenPattern = regexp.MustCompile(modelProxyTokenPrefix + `[0-9a-f]{64}`)
 
+// The harness cuts the raw input of most tools to 300 bytes and appends this
+// marker before scrutineer sees the event, so a credential can arrive cut in
+// two. cutProxyTokenPattern finds a proxy token cut the same way.
+var (
+	truncationMarkerPattern = regexp.MustCompile(`\.\.\. \(\d+ chars\)$`)
+	cutProxyTokenPattern    = regexp.MustCompile(modelProxyTokenPrefix + `[0-9a-f]+$`)
+)
+
+// minCutCredentialBytes is the shortest leading fragment of a cut credential
+// that is redacted. Shorter fragments reveal too little to matter and would
+// match ordinary text too often.
+const minCutCredentialBytes = 8
+
 var credentialEnvSuffixes = []string{"_API_KEY", "_TOKEN", "_AUTH_CONTENT", "_SECRET", "_ACCESS_KEY", "_PASSWORD"}
 
 // minCredentialBytes keeps short flag values such as GH_TOKEN=1 from
@@ -60,6 +73,9 @@ func redactText(text string, credentials []string) string {
 			from += i + 1
 		}
 	}
+	if span, ok := cutCredentialSpan(text, credentials); ok {
+		spans = append(spans, span)
+	}
 	if len(spans) == 0 {
 		return text
 	}
@@ -84,4 +100,30 @@ func redactText(text string, credentials []string) string {
 	flush()
 	out.WriteString(text[last:])
 	return out.String()
+}
+
+// cutCredentialSpan finds the leading fragment of a credential that ends right
+// before a harness truncation marker, where the rest of it was cut off.
+func cutCredentialSpan(text string, credentials []string) ([2]int, bool) {
+	loc := truncationMarkerPattern.FindStringIndex(text)
+	if loc == nil {
+		return [2]int{}, false
+	}
+	head := text[:loc[0]]
+	longest := 0
+	if m := cutProxyTokenPattern.FindStringIndex(head); m != nil {
+		longest = m[1] - m[0]
+	}
+	for _, credential := range credentials {
+		for n := len(credential) - 1; n >= minCutCredentialBytes && n > longest; n-- {
+			if strings.HasSuffix(head, credential[:n]) {
+				longest = n
+				break
+			}
+		}
+	}
+	if longest == 0 {
+		return [2]int{}, false
+	}
+	return [2]int{len(head) - longest, len(head)}, true
 }

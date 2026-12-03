@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -161,5 +162,47 @@ func TestFinishScan_redactsRunnerError(t *testing.T) {
 	}
 	if strings.Contains(scan.Error, redactTestToken) || !strings.Contains(scan.Error, "[redacted]") {
 		t.Errorf("scan.Error not redacted: %q", scan.Error)
+	}
+}
+
+// harnessCut mirrors the harness, which cuts raw tool input to 300 bytes and
+// appends a length marker before the event reaches scrutineer.
+func harnessCut(raw string) string {
+	return raw[:300] + fmt.Sprintf("... (%d chars)", len(raw))
+}
+
+func TestScanEmitter_redactsCredentialCutByHarness(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	prefix := `{"description":"probe","prompt":"curl -H 'Authorization: Bearer `
+	raw := prefix + strings.Repeat("x", 237-len(prefix)) + redactTestToken + `' http://host.docker.internal:8081/api"}`
+
+	emit(Event{Kind: KindTool, Tool: "Agent", Text: harnessCut(raw)})
+	snapshot()
+
+	leak := redactTestToken[:minCutCredentialBytes]
+	if strings.Contains(scan.Log, leak) || !strings.Contains(scan.Log, "[redacted]") {
+		t.Errorf("scan.Log leaks the cut scan token: %q", scan.Log)
+	}
+	if len(*published) != 1 || strings.Contains((*published)[0], leak) {
+		t.Errorf("published line leaks the cut scan token: %q", *published)
+	}
+}
+
+func TestRedactText_cutCredential(t *testing.T) {
+	proxy := modelProxyTokenPrefix + redactTestToken
+	cases := []struct {
+		name, text, want string
+	}{
+		{"cut token", "pre " + redactTestToken[:20] + "... (400 chars)", "pre [redacted]... (400 chars)"},
+		{"cut proxy token", "pre " + proxy[:30] + "... (400 chars)", "pre [redacted]... (400 chars)"},
+		{"fragment too short", "pre " + redactTestToken[:minCutCredentialBytes-1] + "... (400 chars)", "pre " + redactTestToken[:minCutCredentialBytes-1] + "... (400 chars)"},
+		{"no marker", "pre " + redactTestToken[:20], "pre " + redactTestToken[:20]},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := redactText(tc.text, []string{redactTestToken}); got != tc.want {
+				t.Errorf("redactText = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
