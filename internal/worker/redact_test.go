@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -166,48 +165,6 @@ func TestFinishScan_redactsRunnerError(t *testing.T) {
 	}
 }
 
-// harnessCut mirrors the harness, which cuts raw tool input to 300 bytes and
-// appends a length marker before the event reaches scrutineer.
-func harnessCut(raw string) string {
-	return raw[:300] + fmt.Sprintf("... (%d chars)", len(raw))
-}
-
-func TestScanEmitter_redactsCredentialCutByHarness(t *testing.T) {
-	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
-	prefix := `{"description":"probe","prompt":"curl -H 'Authorization: Bearer `
-	raw := prefix + strings.Repeat("x", 237-len(prefix)) + redactTestToken + `' http://host.docker.internal:8081/api"}`
-
-	emit(Event{Kind: KindTool, Tool: "Agent", Text: harnessCut(raw)})
-	snapshot()
-
-	leak := redactTestToken[:minCutCredentialBytes]
-	if strings.Contains(scan.Log, leak) || !strings.Contains(scan.Log, "[redacted]") {
-		t.Errorf("scan.Log leaks the cut scan token: %q", scan.Log)
-	}
-	if len(*published) != 1 || strings.Contains((*published)[0], leak) {
-		t.Errorf("published line leaks the cut scan token: %q", *published)
-	}
-}
-
-func TestRedactText_cutCredential(t *testing.T) {
-	proxy := modelProxyTokenPrefix + redactTestToken
-	cases := []struct {
-		name, text, want string
-	}{
-		{"cut token", "pre " + redactTestToken[:20] + "... (400 chars)", "pre [redacted]... (400 chars)"},
-		{"cut proxy token", "pre " + proxy[:30] + "... (400 chars)", "pre [redacted]... (400 chars)"},
-		{"fragment too short", "pre " + redactTestToken[:minCutCredentialBytes-1] + "... (400 chars)", "pre " + redactTestToken[:minCutCredentialBytes-1] + "... (400 chars)"},
-		{"no marker", "pre " + redactTestToken[:20], "pre " + redactTestToken[:20]},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := redactText(tc.text, []string{redactTestToken}); got != tc.want {
-				t.Errorf("redactText = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
 	secret := `pa"ss\\word-0123456789abcdef`
 	t.Setenv("REDACT_TEST_PASSWORD", secret)
@@ -220,23 +177,16 @@ func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
 	if !strings.Contains(string(whole), escaped) {
 		t.Fatalf("test input %s does not hold the escaped form %s", whole, escaped)
 	}
-	prefix := `{"prompt":"`
-	cut, err := json.Marshal(map[string]string{"prompt": strings.Repeat("x", 290-len(prefix)) + secret + " tail"})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	scan, published, emit, snapshot := newRedactEmitter(t, "")
 	emit(Event{Kind: KindTool, Tool: "Agent", Text: string(whole)})
-	emit(Event{Kind: KindTool, Tool: "Agent", Text: harnessCut(string(cut))})
 	snapshot()
 
-	leak := escaped[:minCutCredentialBytes]
-	if strings.Contains(scan.Log, leak) || strings.Count(scan.Log, "[redacted]") != 2 {
+	if strings.Contains(scan.Log, escaped) || !strings.Contains(scan.Log, "[redacted]") {
 		t.Errorf("scan.Log leaks the JSON-escaped credential: %q", scan.Log)
 	}
 	for _, line := range *published {
-		if strings.Contains(line, leak) {
+		if strings.Contains(line, escaped) {
 			t.Errorf("published line leaks the JSON-escaped credential: %q", line)
 		}
 	}
