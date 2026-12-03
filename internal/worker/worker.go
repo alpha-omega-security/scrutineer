@@ -595,7 +595,10 @@ func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 		if e.Kind == KindResult {
 			e = w.recordScanResult(scan, e)
 		}
-		line := redactText(FormatEvent(e), credentials)
+		// Redact before FormatEvent, which cuts tool text to 300 bytes and can
+		// leave part of a credential that no longer matches in full.
+		e.Text = redactText(e.Text, credentials)
+		line := FormatEvent(e)
 		logBuilder.WriteString(line)
 		logBuilder.WriteByte('\n')
 		if w.now().Sub(lastFlush) >= interval {

@@ -1,6 +1,8 @@
 package worker
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -126,5 +128,38 @@ func TestScanCredentials_envSuffixes(t *testing.T) {
 	}
 	if slices.Contains(got, "AKIA-not-a-secret-0123456789") {
 		t.Error("scanCredentials must not include AWS_ACCESS_KEY_ID")
+	}
+}
+
+func TestScanEmitter_redactsToolCommandAcrossTruncation(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	prefix := `curl -sS -H "Authorization: Bearer `
+	// Place the token so it straddles the 300 byte cut FormatEvent applies.
+	pad := strings.Repeat("x", 280-len(prefix))
+	cmd := pad + prefix + redactTestToken + `" http://host.docker.internal:8081/api/repositories/5/ecosystems/advisories/raw`
+
+	emit(Event{Kind: KindTool, Tool: "Bash", Text: cmd})
+	snapshot()
+
+	leak := redactTestToken[:16]
+	if strings.Contains(scan.Log, leak) {
+		t.Errorf("scan.Log leaks part of the scan token: %q", scan.Log)
+	}
+	if len(*published) != 1 || strings.Contains((*published)[0], leak) {
+		t.Errorf("published line leaks part of the scan token: %q", *published)
+	}
+}
+
+func TestFinishScan_redactsRunnerError(t *testing.T) {
+	scan := db.Scan{APIToken: redactTestToken}
+	err := errors.New(`runner failed: curl -H "Authorization: Bearer ` + redactTestToken + `"`)
+
+	finishScan(context.Background(), &scan, "", err, 0, "", func(Event) {})
+
+	if scan.Status != db.ScanFailed {
+		t.Fatalf("status = %q, want %q", scan.Status, db.ScanFailed)
+	}
+	if strings.Contains(scan.Error, redactTestToken) || !strings.Contains(scan.Error, "[redacted]") {
+		t.Errorf("scan.Error not redacted: %q", scan.Error)
 	}
 }
