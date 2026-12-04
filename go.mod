@@ -17,7 +17,7 @@ require (
 	github.com/git-pkgs/purl v0.3.0
 	github.com/git-pkgs/sarif v0.1.3
 	github.com/git-pkgs/sbom v0.2.0
-	github.com/git-pkgs/skills v0.2.1
+	github.com/git-pkgs/skills v0.2.2
 	github.com/git-pkgs/vulns v0.2.4
 	github.com/glebarez/sqlite v1.11.0
 	github.com/google/uuid v1.6.0
@@ -38,10 +38,12 @@ require (
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
+	github.com/ProtonMail/go-crypto v1.5.2 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/git-pkgs/registries v0.14.0 // indirect
+	github.com/git-pkgs/registries v0.15.0 // indirect
 	github.com/git-pkgs/spdx v0.3.6 // indirect
 	github.com/git-pkgs/vers v0.7.2 // indirect
 	github.com/github/go-spdx/v2 v2.8.0 // indirect
