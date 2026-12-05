@@ -53,7 +53,7 @@
       {{if .Refresh}}<span class="badge-outline ml-1" data-tooltip="{{range .Refresh}}{{.}}. {{end}}">stale</span>{{end}}
     </td>
     <td class="text-muted-foreground">{{if .LastScanAt}}<a href="/scans/{{.LastScanID}}" title="{{.LastScanAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScanAt.Format "2006-01-02"}}</a>{{else}}never{{end}}</td>
-    <td class="whitespace-normal">{{range .Signals}}{{if .ScanID}}<a class="badge-outline" href="/scans/{{.ScanID}}" data-tooltip="{{.Evidence}}">{{.Label}}</a>{{else}}<span class="badge-outline" data-tooltip="{{.Evidence}}">{{.Label}}</span>{{end}} {{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
+    <td>{{range .Signals}}{{if .ScanID}}<a class="badge-outline" href="/scans/{{.ScanID}}" data-tooltip="{{.Evidence}}">{{.Label}}</a>{{else}}<span class="badge-outline" data-tooltip="{{.Evidence}}">{{.Label}}</span>{{end}} {{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
     <td>{{if .Gaps}}<span class="text-muted-foreground" role="img" aria-label="Missing evidence" data-tooltip="{{range .Gaps}}{{.}}. {{end}}"><i data-lucide="info"></i></span>{{end}}</td>
     <td>{{if $.InventorySkillID}}
       <form method="post" action="/repositories/{{.ID}}/skill-scan">

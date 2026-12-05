@@ -58,7 +58,7 @@
     <tbody>
     {{range .Pkgs}}
       <tr id="package-{{.ID}}">
-        <td class="whitespace-normal"><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
+        <td><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
         <td><span class="badge-outline">{{.Ecosystem}}</span></td>
         <td class="text-muted-foreground">{{if .RegistryURL}}{{domain .RegistryURL}}{{end}}</td>
         <td class="text-muted-foreground">{{.LatestVersion}}</td>

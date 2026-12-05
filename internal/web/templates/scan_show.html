@@ -316,7 +316,7 @@
         {{range .Findings}}
           <tr id="finding-{{.ID}}">
             <td>{{template "severity-badge" .Severity}}</td>
-            <td class="min-w-0 whitespace-normal">
+            <td class="min-w-0">
               <a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a>
               {{template "finding-summary" (dict "Text" .Summary "Class" "text-xs text-muted-foreground line-clamp-2")}}
             </td>
@@ -324,7 +324,7 @@
             <td class="text-muted-foreground">
               {{template "cwe-cell" .CWE}}
             </td>
-            <td class="whitespace-normal">{{template "loc-link" (dict "RepoID" $.Scan.Repository.ID "Commit" $.Scan.Commit "Location" .Location "Extra" .ExtraLocationCount)}}</td>
+            <td>{{template "loc-link" (dict "RepoID" $.Scan.Repository.ID "Commit" $.Scan.Commit "Location" .Location "Extra" .ExtraLocationCount)}}</td>
           </tr>
         {{end}}
         </tbody>

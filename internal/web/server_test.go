@@ -4292,6 +4292,53 @@ func TestRepoList_showsBranchTags(t *testing.T) {
 	}
 }
 
+func TestRepoList_shortensCommitRefTags(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	const sha = "7da997d28b1ac57dd3a7108a865b327493fd4239"
+	const branch = "feature/a-long-branch-name-that-is-not-a-commit"
+	ocaml := db.Repository{URL: "https://github.com/ocaml/ocaml", Name: "ocaml"}
+	s.DB.Create(&ocaml)
+	for _, ref := range []string{sha, branch} {
+		s.DB.Create(&db.Scan{RepositoryID: ocaml.ID, Kind: "skill", SkillName: "triage", Status: db.ScanDone, Ref: ref})
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", "/"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `title="`+sha+`"`) || !strings.Contains(body, "</i>"+sha[:12]+"</span>") {
+		t.Errorf("commit ref should render shortened with the full sha as title; body=%q", body)
+	}
+	if strings.Contains(body, "</i>"+sha+"</span>") {
+		t.Error("full commit sha must not be the tag text")
+	}
+	if !strings.Contains(body, "</i>"+branch+"</span>") {
+		t.Error("branch names must render in full")
+	}
+	if !strings.Contains(body, `<div class="overflow-x-auto">`) {
+		t.Error("repo table should sit in a horizontal scroll container")
+	}
+}
+
+func TestShortRef(t *testing.T) {
+	for in, want := range map[string]string{
+		"":     "",
+		"main": "main",
+		"7da997d28b1ac57dd3a7108a865b327493fd4239":                         "7da997d28b1a",
+		"7DA997D28B1AC57DD3A7108A865B327493FD4239":                         "7DA997D28B1A",
+		"7da997d28b1ac57dd3a7108a865b327493fd42397da997d28b1ac57dd3a7108a": "7da997d28b1a",
+		"zda997d28b1ac57dd3a7108a865b327493fd4239":                         "zda997d28b1ac57dd3a7108a865b327493fd4239",
+		"7da997d28b1ac57dd3a7108a865b327493fd423":                          "7da997d28b1ac57dd3a7108a865b327493fd423",
+	} {
+		if got := shortRef(in); got != want {
+			t.Errorf("shortRef(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestRepoList_showsLastScanDate(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()

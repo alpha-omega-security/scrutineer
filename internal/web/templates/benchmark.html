@@ -45,8 +45,8 @@
       <td class="text-right">{{pct .F1}}</td>
       <td>{{.Matched}} / {{.Expected}}</td>
       <td>{{if .Scan}}<a class="hover:underline" href="/scans/{{.Scan.ID}}">#{{.Scan.ID}}</a>{{else}}<span class="text-muted-foreground">none</span>{{end}}</td>
-      <td class="whitespace-normal">{{.Skill}}</td>
-      <td class="whitespace-normal">{{.Model}}</td>
+      <td>{{.Skill}}</td>
+      <td>{{.Model}}</td>
       <td>{{if .SkillSchemaVersion}}v{{.SkillSchemaVersion}}{{end}}</td>
       <td>{{if .HarnessSHA}}<code class="text-xs">{{short .HarnessSHA}}</code>{{end}}</td>
     </tr>

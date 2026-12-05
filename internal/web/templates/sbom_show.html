@@ -101,7 +101,7 @@
       {{$hasScope := .HasScope}}
       {{range .Packages}}
         <tr>
-          <td class="whitespace-normal">
+          <td>
             <div class="font-medium">{{.Name}}</div>
             {{if .PURL}}<code class="text-xs text-muted-foreground break-all">{{.PURL}}</code>{{end}}
           </td>
@@ -114,7 +114,7 @@
           {{end}}
           <td class="text-muted-foreground text-xs">{{.Version}}</td>
           <td class="text-muted-foreground text-xs">{{.License}}</td>
-          <td class="whitespace-normal">
+          <td>
             {{if .SourceRepository}}
               <a href="/repositories/{{.SourceRepository.ID}}" class="hover:underline">{{.SourceRepository.Name}}</a>
             {{else if .ResolveError}}
@@ -200,7 +200,7 @@
         {{$repo := index $repos .RepositoryID}}
         <tr id="finding-{{.ID}}">
           <td>{{template "severity-badge" .Severity}}</td>
-          <td class="min-w-0 whitespace-normal"><a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a></td>
+          <td class="min-w-0"><a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a></td>
           <td class="truncate">{{$repo.Name}}</td>
           <td>{{template "finding-status" (fstatus .Status)}}</td>
           <td class="text-muted-foreground">{{template "cwe-cell" .CWE}}</td>
@@ -229,7 +229,7 @@
         <tr>
           <td>{{template "severity-badge" .Severity}}</td>
           <td class="text-muted-foreground">{{if .CVSSScore}}{{printf "%.1f" .CVSSScore}}{{end}}</td>
-          <td class="min-w-0 whitespace-normal font-medium">{{.Title}}</td>
+          <td class="min-w-0font-medium">{{.Title}}</td>
           <td class="truncate"><a href="/repositories/{{$repo.ID}}" class="hover:underline">{{$repo.Name}}</a></td>
           <td class="text-muted-foreground">{{if .PublishedAt}}{{.PublishedAt.Format "2006-01-02"}}{{end}}</td>
           <td>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener" class="btn-sm-ghost"

@@ -238,7 +238,7 @@
 
 {{define "finding-summary"}}<div class="{{.Class}}">{{unmark .Text}}</div>{{end}}
 
-{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground whitespace-normal">{{.}}</div>{{end}}{{end}}{{end}}
+{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground">{{.}}</div>{{end}}{{end}}{{end}}
 
 {{define "severity-badge"}}
   {{if or (eq . "Critical") (eq . "CRITICAL")}}<span class="badge-outline sev-critical">Critical</span>
@@ -372,7 +372,7 @@
 
 {{define "scan-cost"}}{{if gt .CostUSD 0.0}}{{usd .CostUSD}}{{else if .CostUnpriced}}<span data-tooltip="Tokens were recorded but no price is known for {{if .Model}}{{.Model}}{{else}}this model{{end}}">unpriced</span>{{else}}-{{end}}{{end}}
 
-{{define "branch-tag"}}{{if .}}<span class="badge-outline"><i data-lucide="git-branch"></i>{{.}}</span>{{end}}{{end}}
+{{define "branch-tag"}}{{if .}}<span class="badge-outline" title="{{.}}"><i data-lucide="git-branch"></i>{{shortref .}}</span>{{end}}{{end}}
 
 {{define "focus-area"}}
   {{if .Name}}{{template "focus-tag" .}}
