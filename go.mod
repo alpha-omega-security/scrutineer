@@ -15,10 +15,10 @@ require (
 	github.com/git-pkgs/magic v0.6.0
 	github.com/git-pkgs/pom v0.1.9
 	github.com/git-pkgs/purl v0.3.0
-	github.com/git-pkgs/sarif v0.1.3
+	github.com/git-pkgs/sarif v0.2.0
 	github.com/git-pkgs/sbom v0.2.0
 	github.com/git-pkgs/skills v0.2.2
-	github.com/git-pkgs/vulns v0.2.4
+	github.com/git-pkgs/vulns v0.3.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
@@ -40,7 +40,7 @@ require (
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/ProtonMail/go-crypto v1.5.2 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
-	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/cloudflare/circl v1.6.5 // indirect
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/git-pkgs/registries v0.15.0 // indirect
