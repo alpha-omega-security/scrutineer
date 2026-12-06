@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm/clause"
@@ -20,23 +19,13 @@ var pocFindingID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 const pocExecutablePerm = 0o700
 
-// Agents can read the scan token from context.json, and a model proxy token
-// or the host model credentials from their environment.
-var modelProxyTokenPattern = regexp.MustCompile(modelProxyTokenPrefix + `[0-9a-f]{64}`)
-
-var credentialEnvSuffixes = []string{"_API_KEY", "_TOKEN", "_AUTH_CONTENT", "_SECRET"}
-
-// minCredentialBytes keeps short flag values such as GH_TOKEN=1 from
-// rejecting every PoC that contains the same characters.
-const minCredentialBytes = 16
-
 // PoCCaptureError reports a failed capture after the finding was saved.
 type PoCCaptureError struct{ error }
 
 func (e *PoCCaptureError) Unwrap() error { return e.error }
 
 func (w *Worker) captureFindingPoC(scan *db.Scan, finding *db.Finding) (err error) {
-	credentials := pocCredentials(scan)
+	credentials := scanCredentials(scan)
 	defer func() {
 		if err != nil {
 			err = redactCredentials(err, credentials)
@@ -159,23 +148,6 @@ func writePoCFiles(workRoot, prefix string, files []poc.File) error {
 	return nil
 }
 
-func pocCredentials(scan *db.Scan) []string {
-	var credentials []string
-	if scan.APIToken != "" {
-		credentials = append(credentials, scan.APIToken)
-	}
-	for _, entry := range os.Environ() {
-		key, value, _ := strings.Cut(entry, "=")
-		if len(value) < minCredentialBytes {
-			continue
-		}
-		if slices.ContainsFunc(credentialEnvSuffixes, func(suffix string) bool { return strings.HasSuffix(key, suffix) }) {
-			credentials = append(credentials, value)
-		}
-	}
-	return credentials
-}
-
 func containsCredential(files []poc.File, credentials []string) bool {
 	for _, file := range files {
 		if modelProxyTokenPattern.MatchString(file.Path) || modelProxyTokenPattern.Match(file.Data) {
@@ -191,10 +163,7 @@ func containsCredential(files []poc.File, credentials []string) bool {
 }
 
 func redactCredentials(err error, credentials []string) error {
-	text := modelProxyTokenPattern.ReplaceAllString(err.Error(), "[redacted]")
-	for _, credential := range credentials {
-		text = strings.ReplaceAll(text, credential, "[redacted]")
-	}
+	text := redactText(err.Error(), credentials)
 	if text == err.Error() {
 		return err
 	}
