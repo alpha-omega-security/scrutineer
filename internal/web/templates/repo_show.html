@@ -76,6 +76,13 @@
              data-tooltip="Trimmed report for an upstream maintainer: summary, threat model, findings and fixes only — no internal notes, communications, labels, or repo-wide inventory." data-side="left">
             <i data-lucide="share-2"></i> Export for upstream
           </a>
+          {{if .EcosystemsRefresh}}
+          <form method="post" action="/repositories/{{.Repo.ID}}/ecosystems/refresh"
+                hx-post="/repositories/{{.Repo.ID}}/ecosystems/refresh" hx-swap="none">
+            <button type="submit" role="menuitem" class="w-full"
+                    data-tooltip="Refetch packages, advisories, dependents and other ecosyste.ms data now instead of waiting for the cache to expire." data-side="left"><i data-lucide="refresh-cw"></i> Refresh ecosyste.ms data</button>
+          </form>
+          {{end}}
           <hr role="separator">
           <form method="post" action="/repositories/{{.Repo.ID}}/delete"
                 hx-post="/repositories/{{.Repo.ID}}/delete" hx-swap="none"
