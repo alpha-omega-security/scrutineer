@@ -15,8 +15,8 @@
     <tbody>
     {{range .Skills}}
       <tr id="skill-{{.ID}}">
-        <td><a href="/skills/{{.ID}}" class="font-medium">{{.Name}}</a></td>
-        <td class="text-muted-foreground whitespace-normal">{{.Description}}</td>
+        <td class="whitespace-nowrap"><a href="/skills/{{.ID}}" class="font-medium">{{.Name}}</a></td>
+        <td class="text-muted-foreground">{{.Description}}</td>
         <td>{{if .OutputKind}}<span class="badge-outline">{{.OutputKind}}</span>{{end}}</td>
         <td class="text-muted-foreground">{{.Source}}</td>
         <td class="text-muted-foreground">v{{.Version}}</td>

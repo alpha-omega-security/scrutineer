@@ -302,7 +302,7 @@
           <tr>
             <td><a class="hover:underline" href="/repositories/{{$repoID}}/subprojects/{{.ID}}"><code class="text-xs">{{if eq .Path "."}}root{{else}}{{.Path}}{{end}}</code></a>{{if and .Name (ne .Name .Path)}}<div class="text-xs text-muted-foreground">{{.Name}}</div>{{end}}</td>
             <td>{{if .Kind}}<span class="badge-outline text-xs">{{.Kind}}</span>{{end}}</td>
-            <td class="whitespace-normal text-sm text-muted-foreground">{{.Description}}</td>
+            <td class="text-sm text-muted-foreground">{{.Description}}</td>
             <td class="text-right text-sm text-muted-foreground">{{index $counts .ScanSubPath}}</td>
             <td>
               <form method="post" action="/repositories/{{$repoID}}/scan" hx-post="/repositories/{{$repoID}}/scan" hx-swap="none">
@@ -342,14 +342,14 @@
           {{range .Latest.Findings}}
             <tr id="finding-{{.ID}}">
               <td>{{template "severity-badge" .Severity}}</td>
-              <td class="min-w-0 whitespace-normal"><a href="/findings/{{.ID}}">{{.Title}}</a></td>
+              <td class="min-w-0"><a href="/findings/{{.ID}}">{{.Title}}</a></td>
               <td>
                 {{template "finding-status" (fstatus .Status)}}
                 {{if $.ExpectedFindings}}
                   {{if index $.ExpectedFindingStatus .ID}}<span class="badge-outline text-xs mt-1">expected</span>{{else}}<span class="badge-outline text-xs mt-1">unexpected</span>{{end}}
                 {{end}}
               </td>
-              <td class="whitespace-normal">
+              <td>
                 {{template "loc-link" (dict "RepoID" $.Repo.ID "Commit" $.Latest.Commit "Location" .Location "Extra" .ExtraLocationCount)}}
               </td>
             </tr>
@@ -482,7 +482,7 @@
       <tbody>
       {{range .Pkgs}}
         <tr id="package-{{.ID}}">
-          <td class="whitespace-normal"><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
+          <td><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
           <td><span class="badge-outline">{{.Ecosystem}}</span></td>
           <td class="text-muted-foreground">{{if .RegistryURL}}{{domain .RegistryURL}}{{end}}</td>
           <td class="text-muted-foreground">{{.LatestVersion}}</td>
@@ -509,9 +509,9 @@
           <tbody>
           {{range .Alternatives}}
             <tr>
-              <td class="whitespace-normal"><code class="text-sm break-all">{{.PURL}}</code></td>
+              <td><code class="text-sm break-all">{{.PURL}}</code></td>
               <td><span class="badge-outline">{{.Kind}}</span></td>
-              <td class="text-muted-foreground whitespace-normal">{{.Note}}</td>
+              <td class="text-muted-foreground">{{.Note}}</td>
               <td>
                 <form method="post" action="/repositories/{{$.Repo.ID}}/alternatives/{{.ID}}/delete"
                       hx-post="/repositories/{{$.Repo.ID}}/alternatives/{{.ID}}/delete" hx-swap="none"
@@ -580,11 +580,11 @@
         <tbody>
         {{range .Deps}}
           <tr>
-            <td class="whitespace-normal font-medium"><code class="text-sm break-all">{{.Name}}</code></td>
+            <td class="font-medium"><code class="text-sm break-all">{{.Name}}</code></td>
             <td><span class="badge-outline">{{.Ecosystem}}</span></td>
-            <td class="text-muted-foreground whitespace-normal break-all">{{if .Requirement}}{{.Requirement}}{{else}}-{{end}}{{if .RequirementUnresolved}} <span class="badge-outline" data-tooltip="{{if .RequirementResolution}}{{.RequirementResolution}}{{else}}Requirement contains an unresolved manifest expression{{end}}">unresolved</span>{{end}}</td>
+            <td class="text-muted-foregroundbreak-all">{{if .Requirement}}{{.Requirement}}{{else}}-{{end}}{{if .RequirementUnresolved}} <span class="badge-outline" data-tooltip="{{if .RequirementResolution}}{{.RequirementResolution}}{{else}}Requirement contains an unresolved manifest expression{{end}}">unresolved</span>{{end}}</td>
             <td class="text-muted-foreground">{{.DependencyType}}</td>
-            <td class="whitespace-normal text-muted-foreground text-xs">{{range $i, $m := .Manifests}}{{if $i}}, {{end}}{{$u := locurl $.Repo.ID $.DepsCommit $m}}{{if $u}}<a href="{{$u}}" class="hover:underline break-all">{{$m}}</a>{{else}}{{$m}}{{end}}{{end}}</td>
+            <td class="text-muted-foreground text-xs">{{range $i, $m := .Manifests}}{{if $i}}, {{end}}{{$u := locurl $.Repo.ID $.DepsCommit $m}}{{if $u}}<a href="{{$u}}" class="hover:underline break-all">{{$m}}</a>{{else}}{{$m}}{{end}}{{end}}</td>
             <td>{{if .PURL}}{{$rid := lookup $.KnownPURLs .PURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependencies/{{.ID}}/scan" hx-post="/dependencies/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository" data-tooltip="Import repository"><i data-lucide="import"></i></button></form>{{end}}{{end}}</td>
           </tr>
         {{end}}
@@ -621,7 +621,7 @@
           <td class="font-medium"><code>{{.ControlID}}</code></td>
           <td>{{.Level}}</td>
           <td>{{if eq .Status "PASS"}}<span class="badge-secondary">PASS</span>{{else if eq .Status "FAIL"}}<span class="badge-destructive">FAIL</span>{{else}}<span class="badge-outline">{{.Status}}</span>{{end}}</td>
-          <td class="whitespace-normal text-sm">{{.Details}}</td>
+          <td class="text-sm">{{.Details}}</td>
           <td class="text-xs text-muted-foreground">{{.Source}}</td>
         </tr>
       {{end}}
@@ -670,10 +670,10 @@
               <td>
                 {{if .Matched}}<span class="badge-outline">matched</span>{{else}}<span class="badge-destructive">missed</span>{{end}}
               </td>
-              <td class="whitespace-normal"><code class="text-xs break-all">{{.Expected.File}}</code></td>
+              <td><code class="text-xs break-all">{{.Expected.File}}</code></td>
               <td><span class="badge-outline">{{.Expected.CWE}}</span></td>
               <td class="text-muted-foreground">{{.Expected.CVE}}</td>
-              <td class="whitespace-normal text-sm text-muted-foreground">{{.Expected.Note}}</td>
+              <td class="text-sm text-muted-foreground">{{.Expected.Note}}</td>
               <td class="text-right">
                 {{if .FindingID}}<a href="/findings/{{.FindingID}}" class="btn-sm-ghost" aria-label="View matched finding" data-tooltip="View matched finding"><i data-lucide="external-link"></i></a>{{end}}
                 <form method="post" action="/repositories/{{$.Repo.ID}}/expected/{{.Expected.ID}}/delete" class="inline">
@@ -701,7 +701,7 @@
         <tr>
           <td>{{template "severity-badge" .Severity}}</td>
           <td class="text-muted-foreground">{{if .CVSSScore}}{{printf "%.1f" .CVSSScore}}{{end}}</td>
-          <td class="whitespace-normal">
+          <td>
             <div class="font-medium">{{.Title}}</div>
             {{if .WithdrawnAt}}<span class="badge-outline text-xs">withdrawn</span>{{end}}
             {{$a := .}}{{with index $.AdvisoryAudits .ID}}
@@ -710,7 +710,7 @@
               {{else}}<span class="badge-outline text-xs">fix audit: {{.}}</span>{{end}}
             {{end}}
           </td>
-          <td class="whitespace-normal text-muted-foreground text-xs">{{.Packages}}</td>
+          <td class="text-muted-foreground text-xs">{{.Packages}}</td>
           <td class="text-muted-foreground">{{if .PublishedAt}}{{since .PublishedAt}}{{end}}</td>
           <td>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener" class="btn-sm-ghost"
               aria-label="View advisory" data-tooltip="View advisory"><i data-lucide="external-link"></i></a>{{end}}</td>
@@ -732,7 +732,7 @@
       <tbody>
       {{range .Dependents}}
         <tr>
-          <td class="whitespace-normal font-medium">{{.Name}}</td>
+          <td class="font-medium">{{.Name}}</td>
           <td><span class="badge-outline">{{.Ecosystem}}</span></td>
           <td class="text-muted-foreground">{{.LatestVersion}}</td>
           <td class="text-muted-foreground">{{bignum .Downloads}}</td>

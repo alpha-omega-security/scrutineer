@@ -372,7 +372,7 @@
               <td>{{if .SkillName}}{{.SkillName}}{{else}}-{{end}}</td>
               <td class="text-muted-foreground">{{if or .Backend .Model}}{{.Backend}}{{if and .Backend .Model}} · {{end}}{{.Model}}{{else}}-{{end}}</td>
               <td>{{if .Severity}}{{template "severity-badge" .Severity}}{{end}}{{if .Confidence}}<div class="text-xs text-muted-foreground mt-1">confidence {{.Confidence}}</div>{{end}}{{if .Reachability}}<div class="text-xs text-muted-foreground">{{.Reachability}}</div>{{end}}</td>
-              <td class="whitespace-normal">
+              <td>
                 {{if .Title}}<div>{{.Title}}</div>{{end}}
                 {{if .Rating}}<div class="text-muted-foreground mt-1">{{.Rating}}</div>{{end}}
                 {{if ne .FindingID $f.ID}}<a href="/findings/{{.FindingID}}" class="text-xs hover:underline">from finding #{{.FindingID}}</a>{{end}}
@@ -412,12 +412,12 @@
               <td><a href="/scans/{{.ScanID}}" class="font-medium hover:underline">#{{.ScanID}}</a></td>
               <td><span class="badge-outline">{{.Status}}</span></td>
               <td><span class="badge-outline">{{.ScoreLabel}}</span></td>
-              <td class="text-muted-foreground">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
-              <td class="whitespace-normal">{{with .VerificationFeedback}}<pre class="whitespace-pre-wrap break-words font-sans">{{.}}</pre>{{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
+              <td class="text-muted-foreground whitespace-nowrap">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+              <td>{{with .VerificationFeedback}}<pre class="whitespace-pre-wrap break-words font-sans">{{.}}</pre>{{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
             </tr>
             {{if .HasRubric}}
             <tr>
-              <td colspan="5" class="whitespace-normal">
+              <td colspan="5">
                 <details>
                   <summary class="text-xs text-muted-foreground cursor-pointer">Rubric for scan #{{.ScanID}}</summary>
                   <div class="mt-3">
@@ -1115,9 +1115,9 @@ git commit -m "fix: {{$f.Title}}"</pre>
           <tbody>
           {{range .References}}
             <tr class="align-top">
-              <td class="whitespace-normal"><a href="{{.URL}}" target="_blank" rel="noopener" class="underline underline-offset-2 break-all">{{.URL}}</a></td>
+              <td><a href="{{.URL}}" target="_blank" rel="noopener" class="underline underline-offset-2 break-all">{{.URL}}</a></td>
               <td class="text-muted-foreground">{{if .Tags}}{{.Tags}}{{else}}-{{end}}</td>
-              <td class="whitespace-normal text-muted-foreground">{{if .Summary}}{{.Summary}}{{else}}-{{end}}</td>
+              <td class="text-muted-foreground">{{if .Summary}}{{.Summary}}{{else}}-{{end}}</td>
             </tr>
           {{end}}
           </tbody>
