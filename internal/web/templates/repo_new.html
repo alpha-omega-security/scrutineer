@@ -17,8 +17,8 @@
       {{if .IncludeArchived}}<input type="hidden" name="include_archived" value="1">{{end}}
       <footer class="flex justify-end gap-2">
         <a href="/" class="btn-outline">Cancel</a>
-        <button type="submit" class="btn">
-          <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}}
+        <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+          <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}} {{template "model_job_marker"}}
         </button>
       </footer>
     </form>
@@ -49,7 +49,7 @@
     </label>
     <footer class="flex justify-end gap-2">
       <a href="/" class="btn-outline">Cancel</a>
-      <button type="submit" class="btn"><i data-lucide="play"></i> Import</button>
+      <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Import {{template "model_job_marker"}}</button>
     </footer>
   </form>
 {{else if .Bulk}}
@@ -74,7 +74,7 @@
       </a>
       <div class="flex gap-2">
         <a href="/" class="btn-outline">Cancel</a>
-        <button type="submit" class="btn"><i data-lucide="play"></i> Import</button>
+        <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Import {{template "model_job_marker"}}</button>
       </div>
     </footer>
   </form>
@@ -97,7 +97,7 @@
       </a>
       <div class="flex gap-2">
         <a href="/" class="btn-outline">Cancel</a>
-        <button type="submit" class="btn"><i data-lucide="play"></i> Scan</button>
+        <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan {{template "model_job_marker"}}</button>
       </div>
     </footer>
   </form>

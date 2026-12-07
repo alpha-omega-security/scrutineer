@@ -12,7 +12,7 @@
     <textarea id="investigation-report" class="input font-mono text-sm" name="report" rows="16" required>{{.Report}}</textarea>
     <p class="text-sm text-muted-foreground">Include any reproduction steps, suspected impact and unanswered questions. File locations are optional. Maximum 64 KB.</p>
     <footer class="flex justify-end gap-2">
-      <button type="submit" class="btn">Investigate</button>
+      <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">Investigate {{template "model_job_marker"}}</button>
     </footer>
   </form>
 </div>

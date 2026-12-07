@@ -137,8 +137,8 @@
           </a>
           <div class="flex gap-2">
             <button type="button" class="btn-outline" data-close>Cancel</button>
-            <button type="submit" class="btn">
-              <i data-lucide="play"></i> Scan
+            <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+              <i data-lucide="play"></i> Scan {{template "model_job_marker"}}
             </button>
           </div>
         </footer>
@@ -176,8 +176,8 @@
           </a>
           <div class="flex gap-2">
             <button type="button" class="btn-outline" data-close>Cancel</button>
-            <button type="submit" class="btn">
-              <i data-lucide="play"></i> Import
+            <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+              <i data-lucide="play"></i> Import {{template "model_job_marker"}}
             </button>
           </div>
         </footer>
@@ -272,12 +272,12 @@
   {{else if eq (status .Status) "paused"}}
     <form method="post" action="/scans/{{.ID}}/resume" hx-post="/scans/{{.ID}}/resume"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan" data-tooltip="Resume" data-align="end"><i data-lucide="play"></i></button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan" data-model-job data-tooltip="Resume. Starts a model scan and uses tokens." data-align="end"><i data-lucide="play"></i>{{template "model_job_marker"}}</button>
     </form>
   {{else if and (or (eq (status .Status) "failed") (eq (status .Status) "cancelled") .MaxTurnsHit .CostCapped) .SkillID}}
     <form method="post" action="/scans/{{.ID}}/retry" hx-post="/scans/{{.ID}}/retry"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan" data-tooltip="Retry" data-align="end"><i data-lucide="refresh-cw"></i></button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan" data-model-job data-tooltip="Retry. Starts a model scan and uses tokens." data-align="end"><i data-lucide="refresh-cw"></i>{{template "model_job_marker"}}</button>
     </form>
   {{end}}
 {{end}}
@@ -327,7 +327,7 @@
       {{if .Model}}<input type="hidden" name="model" value="{{.Model}}">{{end}}
       {{if .SubPath}}<input type="hidden" name="sub_path" value="{{.SubPath}}">{{end}}
       {{if .GroupMax}}<input type="hidden" name="group_max_cost_usd" value="{{.GroupMax}}">{{end}}
-      <button class="btn-outline" type="submit"><i data-lucide="git-compare-arrows"></i> Queue diff rescan anyway</button>
+      <button class="btn-outline" type="submit" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="git-compare-arrows"></i> Queue diff rescan anyway {{template "model_job_marker"}}</button>
       <a href="/repositories/{{.RepoID}}" class="btn-ghost">Cancel</a>
     </form>
   </section>
@@ -352,8 +352,8 @@
     {{if .IncludeArchived}}<input type="hidden" name="include_archived" value="1">{{end}}
     <footer class="flex justify-end gap-2">
       <button type="button" class="btn-outline" data-close>Cancel</button>
-      <button type="submit" class="btn">
-        <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}}
+      <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+        <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}} {{template "model_job_marker"}}
       </button>
     </footer>
   </form>

@@ -18,9 +18,9 @@
     <button type="submit" class="btn-outline">
       <i data-lucide="save"></i> Save
     </button>
-    <button type="submit" class="btn"
+    <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens."
             formaction="/repositories/{{.Repo.ID}}/threat-model/run">
-      <i data-lucide="play"></i> Save &amp; run deep-dive
+      <i data-lucide="play"></i> Save &amp; run deep-dive {{template "model_job_marker"}}
     </button>
     {{if $wb.HasOverride}}
       <button type="submit" class="btn-outline ml-auto"

@@ -514,3 +514,7 @@ pre.skill-src code { background: none; padding: 0; }
 /* A status past intake is filled but quiet, so severity and the primary
    action stay the loudest things on the row. */
 .status-active { background: color-mix(in oklch, var(--foreground) 10%, transparent); color: var(--foreground); border-color: transparent; }
+
+/* Marks a button that starts a model scan and uses tokens. Kept subtle so it
+   reads as a cue next to the label rather than a second icon competing with it. */
+.model-job { opacity: 0.75; flex-shrink: 0; }

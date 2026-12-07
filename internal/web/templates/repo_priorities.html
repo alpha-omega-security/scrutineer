@@ -58,7 +58,7 @@
     <td>{{if $.InventorySkillID}}
       <form method="post" action="/repositories/{{.ID}}/skill-scan">
         <input type="hidden" name="skill_id" value="{{$.InventorySkillID}}">
-        <button type="submit" class="btn-sm-outline">{{if .Inventory}}<i data-lucide="refresh-cw"></i> Refresh{{else}}<i data-lucide="play"></i> Inventory{{end}}</button>
+        <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">{{if .Inventory}}<i data-lucide="refresh-cw"></i> Refresh{{else}}<i data-lucide="play"></i> Inventory{{end}} {{template "model_job_marker"}}</button>
       </form>
     {{end}}</td>
   </tr>{{end}}</tbody>

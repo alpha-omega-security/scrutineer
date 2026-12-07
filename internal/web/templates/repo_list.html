@@ -77,7 +77,7 @@
         <td>
           <form method="post" action="/repositories/{{.ID}}/scan"
                 hx-post="/repositories/{{.ID}}/scan" hx-swap="none">
-            <button type="submit" class="btn-sm-outline"><i data-lucide="refresh-cw"></i> Rescan</button>
+            <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="refresh-cw"></i> Rescan {{template "model_job_marker"}}</button>
           </form>
         </td>
       </tr>

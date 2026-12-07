@@ -62,8 +62,8 @@
             placeholder="Ask about the code or findings..."
             {{if $.Active}}disabled{{end}}></textarea>
   <div class="flex justify-end">
-    <button type="submit" class="btn" {{if $.Active}}disabled{{end}}>
-      <i data-lucide="send"></i> Send
+    <button type="submit" class="btn" data-model-job data-tooltip="Sends your message to the model. Uses tokens." {{if $.Active}}disabled{{end}}>
+      <i data-lucide="send"></i> Send {{template "model_job_marker"}}
     </button>
   </div>
 </form>
@@ -80,7 +80,7 @@
     <label class="label" for="chat-panel-message">Message</label>
     <textarea class="input" id="chat-panel-message" name="message" rows="3" required placeholder="{{.Placeholder}}"></textarea>
     <div class="flex justify-end">
-      <button type="submit" class="btn"><i data-lucide="message-square-plus"></i> Start chat</button>
+      <button type="submit" class="btn" data-model-job data-tooltip="Sends your message to the model. Uses tokens."><i data-lucide="message-square-plus"></i> Start chat {{template "model_job_marker"}}</button>
     </div>
   </form>
   {{if .Conversations}}

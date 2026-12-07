@@ -88,6 +88,7 @@
         <p class="text-sm mb-1 font-medium">Not a security bug</p>
         <p class="text-sm text-muted-foreground">This is a real bug but not a security issue, so it can be fixed in public without a disclosure. Reopen if new evidence appears.</p>
       {{end}}
+      <p class="text-xs text-muted-foreground mt-3">Buttons marked with {{template "model_job_marker"}} start a model scan and use tokens. <a href="/findings/lifecycle" class="underline underline-offset-2">How findings move</a></p>
     </div>
 
     <form method="post" action="/findings/{{$id}}/status" hx-swap="none"
@@ -124,9 +125,9 @@
             <i data-lucide="loader-circle" class="animate-spin"></i> Viability in progress
           </button>
         {{else}}
-          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic"
+          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic" data-model-job data-tooltip="Starts a model scan and uses tokens."
                   hx-post="/findings/{{$id}}/critic">
-            <i data-lucide="route"></i> Assess viability
+            <i data-lucide="route"></i> Assess viability {{template "model_job_marker"}}
           </button>
         {{end}}
 
@@ -144,10 +145,10 @@
               <i data-lucide="loader-circle" class="animate-spin"></i> Regeneration in progress
             </button>
           {{else}}
-            <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/disclose"
+            <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/disclose" data-model-job data-tooltip="Starts a model scan and uses tokens."
                     hx-post="/findings/{{$id}}/disclose"
                     hx-confirm="Regenerating may overwrite the latest saved disclosure edits. Continue?">
-              <i data-lucide="refresh-cw"></i> Regenerate draft
+              <i data-lucide="refresh-cw"></i> Regenerate draft {{template "model_job_marker"}}
             </button>
           {{end}}
         {{else if .DiscloseInFlight}}
@@ -155,9 +156,9 @@
             <i data-lucide="loader-circle" class="animate-spin"></i> Drafting disclosure
           </button>
         {{else}}
-          <button type="submit" class="btn" formaction="/findings/{{$id}}/disclose"
+          <button type="submit" class="btn" formaction="/findings/{{$id}}/disclose" data-model-job data-tooltip="Starts a model scan and uses tokens."
                   hx-post="/findings/{{$id}}/disclose">
-            <i data-lucide="file-pen"></i> Draft disclosure
+            <i data-lucide="file-pen"></i> Draft disclosure {{template "model_job_marker"}}
           </button>
         {{end}}
         {{if .CriticInFlight}}
@@ -165,18 +166,18 @@
             <i data-lucide="loader-circle" class="animate-spin"></i> Viability in progress
           </button>
         {{else}}
-          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic"
+          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic" data-model-job data-tooltip="Starts a model scan and uses tokens."
                   hx-post="/findings/{{$id}}/critic">
-            <i data-lucide="route"></i> Reassess viability
+            <i data-lucide="route"></i> Reassess viability {{template "model_job_marker"}}
           </button>
         {{end}}
-        <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/patch"
+        <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/patch" data-model-job data-tooltip="Starts a model scan and uses tokens."
                 hx-post="/findings/{{$id}}/patch">
-          <i data-lucide="wrench"></i> Propose patch
+          <i data-lucide="wrench"></i> Propose patch {{template "model_job_marker"}}
         </button>
-        <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/mitigate"
+        <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/mitigate" data-model-job data-tooltip="Starts a model scan and uses tokens."
                 hx-post="/findings/{{$id}}/mitigate">
-          <i data-lucide="shield"></i> Draft mitigation
+          <i data-lucide="shield"></i> Draft mitigation {{template "model_job_marker"}}
         </button>
         {{if and .HasDisclosureDraft (not .DisclosureBlocked)}}
           <button type="submit" name="status" value="ready" class="btn-outline"
@@ -204,9 +205,9 @@
           </a>
         {{end}}
         {{if and (not .DisclosureBlocked) (not (or (eq .Severity "High") (eq .Severity "Critical")))}}
-          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/public-issue"
+          <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/public-issue" data-model-job data-tooltip="Starts a model scan and uses tokens."
                   hx-post="/findings/{{$id}}/public-issue">
-            <i data-lucide="message-square-plus"></i> File public issue
+            <i data-lucide="message-square-plus"></i> File public issue {{template "model_job_marker"}}
           </button>
         {{end}}
         {{if .DisclosureBlocked}}
@@ -215,9 +216,9 @@
               <i data-lucide="loader-circle" class="animate-spin"></i> Viability in progress
             </button>
           {{else}}
-            <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic"
+            <button type="submit" class="btn-outline" formaction="/findings/{{$id}}/critic" data-model-job data-tooltip="Starts a model scan and uses tokens."
                     hx-post="/findings/{{$id}}/critic">
-              <i data-lucide="route"></i> Reassess viability
+              <i data-lucide="route"></i> Reassess viability {{template "model_job_marker"}}
             </button>
           {{end}}
           <button type="button" class="btn" disabled title="The latest critic assessment is NON_VIABLE">
@@ -275,7 +276,7 @@
         {{if .VerifyInFlight}}
         <button type="button" class="btn-sm-outline ml-auto" disabled><i data-lucide="loader-circle" class="animate-spin"></i> Verification in progress</button>
         {{else}}
-        <button type="submit" class="{{if eq $s "new"}}btn-sm{{else}}btn-sm-outline{{end}} ml-auto"><i data-lucide="play"></i> {{if .Verifications}}Rerun verification{{else}}Run verification{{end}}</button>
+        <button type="submit" class="{{if eq $s "new"}}btn-sm{{else}}btn-sm-outline{{end}} ml-auto" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> {{if .Verifications}}Rerun verification{{else}}Run verification{{end}} {{template "model_job_marker"}}</button>
         {{end}}
       </div>
       <details class="pl-6">

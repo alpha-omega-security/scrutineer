@@ -1,0 +1,136 @@
+{{define "lifecycle_kind"}}{{if eq . "auto"}}<span class="badge-outline"><i data-lucide="zap" class="size-3" aria-hidden="true"></i> Automatic</span>{{else if eq . "model"}}<span class="badge-outline">{{template "model_job_marker"}} Model job</span>{{else}}<span class="badge-outline"><i data-lucide="user" class="size-3" aria-hidden="true"></i> Manual</span>{{end}}{{end}}
+
+{{define "lifecycle_node"}}<span class="inline-flex items-center rounded-md border bg-[var(--muted)] px-3 py-2 text-sm font-medium text-[var(--foreground)]">{{.}}</span>{{end}}
+
+{{template "head" .}}
+{{template "crumbs" (crumbs "Findings" "/findings" "How findings move" "")}}
+
+<div class="max-w-5xl">
+  <h2 class="text-2xl font-semibold mb-2 flex items-center gap-2"><i data-lucide="workflow"></i> How findings move</h2>
+  <p class="text-sm text-muted-foreground mb-4">Every finding has a status. Each step between statuses is one of three kinds, so you can tell what the app does on its own and what it waits for you to decide.</p>
+
+  <ul class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm mb-6" aria-label="Transition kinds">
+    <li class="flex items-center gap-2">{{template "lifecycle_kind" "auto"}} <span class="text-muted-foreground">the system sets the status</span></li>
+    <li class="flex items-center gap-2">{{template "lifecycle_kind" "model"}} <span class="text-muted-foreground">starts a model scan and uses tokens</span></li>
+    <li class="flex items-center gap-2">{{template "lifecycle_kind" "manual"}} <span class="text-muted-foreground">a decision you record</span></li>
+  </ul>
+
+  <section aria-labelledby="lifecycle-main" class="mb-8">
+    <h3 id="lifecycle-main" class="text-base font-semibold mb-3">Main path</h3>
+    <ol class="flex flex-wrap items-start gap-y-5 rounded-lg border p-4">
+      <li class="flex items-start">
+        {{template "lifecycle_node" "new"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "model"}}
+          <span class="text-muted-foreground">A <code>revalidate</code> pass runs on its own for High and Critical findings and every imported finding. A <code>verify</code> scan confirms it.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "enriched"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Mark triaged saves your review. It also works straight from <code>new</code>.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "triaged"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Mark ready once a disclosure draft is saved. Drafting it is a model job.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "ready"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Mark as reported after sending it. A VINCE submission sets <code>reported</code> automatically.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "reported"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Acknowledged, when the maintainer responds.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "acknowledged"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Mark fixed, when the fix ships.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "fixed"}}
+        <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
+          <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
+          {{template "lifecycle_kind" "manual"}}
+          <span class="text-muted-foreground">Mark published, to issue the advisory.</span>
+        </div>
+      </li>
+      <li class="flex items-start">
+        {{template "lifecycle_node" "published"}}
+      </li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="lifecycle-side" class="mb-8">
+    <h3 id="lifecycle-side" class="text-base font-semibold mb-3">Side exits and shortcuts</h3>
+    <ul class="grid gap-3 md:grid-cols-2">
+      <li class="rounded-lg border p-3 grid gap-2">
+        <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">new, enriched or triaged</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "rejected"}}</div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "manual"}}<span class="text-xs text-muted-foreground">Reject, with a decision and reason.</span></div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">An open finding missed by enough consecutive rescans is rejected, when the missed-count limit is configured.</span></div>
+      </li>
+      <li class="rounded-lg border p-3 grid gap-2">
+        <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">open finding</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "duplicate"}}</div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">The <code>finding-dedup</code> skill sets it.</span></div>
+      </li>
+      <li class="rounded-lg border p-3 grid gap-2">
+        <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">new, enriched or triaged</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "not_security"}}</div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "manual"}}<span class="text-xs text-muted-foreground">Not a security bug: a real bug to fix in public.</span></div>
+      </li>
+      <li class="rounded-lg border p-3 grid gap-2">
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_node" "not_security"}}<i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">back to</span>{{template "lifecycle_node" "new"}}</div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "manual"}}<span class="text-xs text-muted-foreground">Reopen puts it back at <code>new</code>.</span></div>
+      </li>
+      <li class="rounded-lg border p-3 grid gap-2 md:col-span-2">
+        <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">any status before acknowledged</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "fixed"}}</div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "manual"}}<span class="text-xs text-muted-foreground">Fixed upstream skips reporting when upstream already shipped a fix.</span></div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">Verification on the default branch or a revalidation that finds it already fixed sets <code>fixed</code>. Both are scans that use model tokens.</span></div>
+      </li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="lifecycle-table" class="mb-8">
+    <h3 id="lifecycle-table" class="text-base font-semibold mb-3">Statuses</h3>
+    <div class="overflow-x-auto">
+      <table class="table w-full">
+        <caption class="sr-only">Each finding status, what it means and how a finding enters it</caption>
+        <thead><tr><th scope="col">Status</th><th scope="col">Meaning</th><th scope="col">How it is entered</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" class="font-medium">new</th><td>Just identified.</td><td>Created by a scan or an import. Reopening a <code>not_security</code> finding puts it back here.</td></tr>
+          <tr><th scope="row" class="font-medium">enriched</th><td>Verification confirmed it, or revalidation classed it as a true positive.</td><td>A <code>verify</code> or <code>revalidate</code> scan, both model jobs.</td></tr>
+          <tr><th scope="row" class="font-medium">triaged</th><td>An analyst confirmed it is real.</td><td>Mark triaged.</td></tr>
+          <tr><th scope="row" class="font-medium">ready</th><td>A disclosure draft is prepared.</td><td>Mark ready, which needs a saved draft.</td></tr>
+          <tr><th scope="row" class="font-medium">reported</th><td>Sent to the maintainer.</td><td>Mark as reported, or a VINCE submission.</td></tr>
+          <tr><th scope="row" class="font-medium">acknowledged</th><td>The maintainer is working on a fix.</td><td>Acknowledged.</td></tr>
+          <tr><th scope="row" class="font-medium">fixed</th><td>A patch is available.</td><td>Mark fixed, Fixed upstream, or automatically by verification on the default branch or revalidation.</td></tr>
+          <tr><th scope="row" class="font-medium">published</th><td>The advisory is out. The finding is done.</td><td>Mark published.</td></tr>
+          <tr><th scope="row" class="font-medium">rejected</th><td>Judged invalid.</td><td>Reject, or automatically at the configured missed-count limit.</td></tr>
+          <tr><th scope="row" class="font-medium">duplicate</th><td>Repeats an existing finding.</td><td>Automatically by <code>finding-dedup</code>.</td></tr>
+          <tr><th scope="row" class="font-medium">not_security</th><td>A real bug that is not a security issue.</td><td>Not a security bug.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="text-sm text-muted-foreground">The full description lives in the <a href="https://github.com/alpha-omega-security/scrutineer/blob/main/docs/scanning.md#finding-workflow" class="underline underline-offset-2" target="_blank" rel="noopener noreferrer">finding workflow docs</a>.</p>
+</div>
+{{template "foot" .}}

@@ -622,7 +622,7 @@ func TestRepoShow_headerGroupsSecondaryActions(t *testing.T) {
 
 	body := getRepoPage(t, s, repo.ID)
 	actions, more := repoHeader(t, body)
-	for _, want := range []string{"New scan</button>", "Diff rescan", "Run skill"} {
+	for _, want := range []string{"New scan", "Diff rescan", "Run skill"} {
 		if !strings.Contains(actions, want) {
 			t.Errorf("header is missing %q beside the More menu", want)
 		}
@@ -650,7 +650,7 @@ func TestRepoShow_headerMoreMenuWithoutSkills(t *testing.T) {
 		t.Error("Run skill form rendered with no active skill")
 	}
 	actions, more := repoHeader(t, body)
-	if !strings.Contains(actions, "New scan</button>") || !strings.Contains(actions, "Diff rescan") {
+	if !strings.Contains(actions, "New scan") || !strings.Contains(actions, "Diff rescan") {
 		t.Error("header is missing its scan actions without skills")
 	}
 	if !strings.Contains(more, "Export report") || !strings.Contains(more, "Delete repository") {

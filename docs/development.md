@@ -87,6 +87,8 @@ Tailwind, basecoat, htmx, lucide and highlight.js are vendored under `internal/w
 
     ./scripts/vendor-assets.sh
 
+Buttons that queue a scan must include the `model_job_marker` partial and the `data-model-job` attribute. `TestModelJobButtonsAreMarked` enforces this from a route list in `internal/web/model_job_marker_test.go`, so add any new scan-queuing route there.
+
 ## SSE architecture
 
 The `Broker` in `sse.go` fans events from the worker and from the web handlers to connected browsers. Clients subscribe via `GET /events?scan={id}&repo={id}&conv={id}&events={names}` (all optional). The scope parameters filter by subject; `events` is a comma-separated list of event names, so a page that only reacts to job status is not sent the log line of every running scan on the instance. The event types are:

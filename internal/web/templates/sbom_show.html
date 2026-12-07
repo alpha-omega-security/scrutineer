@@ -15,12 +15,12 @@
     {{if .SBOM.ImportPending}}
     <form method="post" action="/sboms/{{.SBOM.ID}}/confirm"
           hx-post="/sboms/{{.SBOM.ID}}/confirm" hx-swap="none">
-      <button class="btn" type="submit"><i data-lucide="check"></i> Import {{.SBOM.PackageCount}} packages</button>
+      <button class="btn" type="submit" data-model-job data-tooltip="Triages direct dependencies of an uploaded SBOM. Starts a model scan and uses tokens."><i data-lucide="check"></i> Import {{.SBOM.PackageCount}} packages {{template "model_job_marker"}}</button>
     </form>
     {{else}}
     <form method="post" action="/sboms/{{.SBOM.ID}}/resolve"
           hx-post="/sboms/{{.SBOM.ID}}/resolve" hx-swap="none">
-      <button class="btn-outline" type="submit"><i data-lucide="refresh-cw"></i> Re-resolve</button>
+      <button class="btn-outline" type="submit" data-model-job data-tooltip="Triages direct dependencies of an uploaded SBOM. Starts a model scan and uses tokens."><i data-lucide="refresh-cw"></i> Re-resolve {{template "model_job_marker"}}</button>
     </form>
     {{end}}
     <form method="post" action="/sboms/{{.SBOM.ID}}/delete"
