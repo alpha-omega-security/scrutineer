@@ -272,12 +272,12 @@
   {{else if eq (status .Status) "paused"}}
     <form method="post" action="/scans/{{.ID}}/resume" hx-post="/scans/{{.ID}}/resume"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan" data-model-job data-tooltip="Resume. Starts a model scan and uses tokens." data-align="end"><i data-lucide="play"></i>{{template "model_job_marker"}}</button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan (uses model tokens)" data-model-job data-tooltip="Resume. Starts a model scan and uses tokens." data-align="end"><i data-lucide="play"></i>{{template "model_job_marker"}}</button>
     </form>
   {{else if and (or (eq (status .Status) "failed") (eq (status .Status) "cancelled") .MaxTurnsHit .CostCapped) .SkillID}}
     <form method="post" action="/scans/{{.ID}}/retry" hx-post="/scans/{{.ID}}/retry"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan" data-model-job data-tooltip="Retry. Starts a model scan and uses tokens." data-align="end"><i data-lucide="refresh-cw"></i>{{template "model_job_marker"}}</button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan (uses model tokens)" data-model-job data-tooltip="Retry. Starts a model scan and uses tokens." data-align="end"><i data-lucide="refresh-cw"></i>{{template "model_job_marker"}}</button>
     </form>
   {{end}}
 {{end}}

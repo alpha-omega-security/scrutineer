@@ -48,9 +48,12 @@ var modelJobRoutes = []struct {
 	{path: "/conversations/{id}/messages"},
 	{path: "/findings/{id}/conversations"},
 	{path: "/repositories/{id}/conversations"},
+	{path: "/dependencies/{id}/scan"},
+	{path: "/dependents/{id}/scan"},
 }
 
 // saveOnlyRoutes only write the database, so their buttons must stay unmarked.
+// The org import preview (no confirm field) is checked the same way.
 var saveOnlyRoutes = []string{
 	"/findings/{id}/status",
 	"/findings/{id}/notes",
@@ -88,8 +91,10 @@ func normalizeTarget(raw string) string {
 type submitter struct {
 	file       string
 	label      string
+	ariaLabel  string
 	targets    []string
 	marked     bool
+	optedOut   bool
 	hasMarker  bool
 	formFields map[string]bool
 }
@@ -176,6 +181,10 @@ func collectSubmitters(t *testing.T, file, src string) []submitter {
 func newSubmitter(file string, attrs, form map[string]string, fields map[string]bool) *submitter {
 	s := &submitter{file: file, formFields: fields}
 	_, s.marked = attrs["data-model-job"]
+	// data-no-model-job marks a branch that posts to a model job route but
+	// queues nothing, such as Re-resolve on a generated SBOM.
+	_, s.optedOut = attrs["data-no-model-job"]
+	s.ariaLabel = attrs["aria-label"]
 	if attrs["formmethod"] == "dialog" {
 		return s
 	}
@@ -226,7 +235,7 @@ func TestModelJobButtonsAreMarked(t *testing.T) {
 	for file, src := range templateSources(t) {
 		for _, b := range collectSubmitters(t, file, src) {
 			for i, r := range modelJobRoutes {
-				if !targetsRoute(b, routes[i], r.requires) {
+				if b.optedOut || !targetsRoute(b, routes[i], r.requires) {
 					continue
 				}
 				checked++
@@ -235,6 +244,11 @@ func TestModelJobButtonsAreMarked(t *testing.T) {
 				}
 				if !b.hasMarker {
 					t.Errorf("%s queues a scan but lacks the model_job_marker partial", b)
+				}
+				// An aria-label replaces the button text, hiding the marker's
+				// visually hidden warning from screen readers.
+				if b.ariaLabel != "" && !strings.Contains(b.ariaLabel, "model tokens") {
+					t.Errorf("%s has aria-label %q without the token warning", b, b.ariaLabel)
 				}
 			}
 		}
@@ -262,9 +276,16 @@ func TestSaveOnlyButtonsAreNotMarked(t *testing.T) {
 	for i, r := range saveOnlyRoutes {
 		routes[i] = routeRegexp(r)
 	}
+	orgImport := routeRegexp("/repositories/org")
 	checked := 0
 	for file, src := range templateSources(t) {
 		for _, b := range collectSubmitters(t, file, src) {
+			if targetsRoute(b, orgImport, "") && !b.formFields["confirm"] {
+				checked++
+				if b.marked || b.hasMarker {
+					t.Errorf("%s only previews an org import but is marked as a model job", b)
+				}
+			}
 			for _, re := range routes {
 				if !targetsRoute(b, re, "") {
 					continue

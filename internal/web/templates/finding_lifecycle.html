@@ -23,7 +23,7 @@
         <div class="w-44 px-3 text-xs grid gap-1 justify-items-start">
           <span class="flex items-center gap-1 text-muted-foreground"><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">then</span></span>
           {{template "lifecycle_kind" "model"}}
-          <span class="text-muted-foreground">A <code>revalidate</code> pass runs on its own for High and Critical findings and every imported finding. A <code>verify</code> scan confirms it.</span>
+          <span class="text-muted-foreground">A <code>revalidate</code> pass runs on its own for every imported finding and for High and Critical findings from the LLM audit skills (<code>security-deep-dive</code>, <code>vuln-scan</code>, <code>advisory-deep-dive</code>, <code>investigate</code>). Findings from tool skills such as semgrep or zizmor wait for you to run verification. A <code>verify</code> scan confirms it.</span>
         </div>
       </li>
       <li class="flex items-start">
