@@ -140,3 +140,136 @@ func TestExperimentsPage_rendersComparisons(t *testing.T) {
 		t.Errorf("%d Assess forms, want one per candidate-only row", n)
 	}
 }
+
+func decisionForm(exp worker.CandidateExperiment, decision string) url.Values {
+	return url.Values{"experiment": {exp.Name}, "config_sha256": {exp.ConfigSHA256}, "decision": {decision}}
+}
+
+func withConfig(exp worker.CandidateExperiment) worker.CandidateExperiment {
+	exp.ConfigSHA256 = worker.CandidateConfigSHA256(exp)
+	return exp
+}
+
+func TestCandidateDecisionCreate_appliesOnlyModelOnlyAdoptions(t *testing.T) {
+	for _, tt := range []struct {
+		name, decision, effort, prompt string
+		setsModel                      bool
+		wantApplied                    string
+		wantVersion                    int
+	}{
+		{name: "adopt model only", decision: "adopt", setsModel: true, wantApplied: "sets the candidate-audit model to ", wantVersion: 2},
+		{name: "adopt model and effort", decision: "adopt", effort: "max", wantApplied: "applies nothing: set model ", wantVersion: 1},
+		{name: "adopt prompt", decision: "adopt", prompt: "p", wantApplied: "the prompt in the candidate-audit skill", wantVersion: 1},
+		{name: "reject", decision: "reject", wantVersion: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			f := newCandidateFixture(t, s)
+			exp := f.exp
+			exp.Effort, exp.Prompt, exp.PromptSHA256 = tt.effort, tt.prompt, tt.prompt
+			f.setExperiment(s, withConfig(exp))
+
+			if w := postForm(t, s, "/experiments/decisions", decisionForm(f.exp, tt.decision)); w.Code != http.StatusSeeOther {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+
+			var skill db.Skill
+			if err := s.DB.First(&skill, f.skill.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			wantModel := ""
+			if tt.setsModel {
+				wantModel = f.exp.Model
+			}
+			if skill.Model != wantModel || skill.Version != tt.wantVersion {
+				t.Errorf("skill model %q version %d, want %q version %d", skill.Model, skill.Version, wantModel, tt.wantVersion)
+			}
+			var rows []db.CandidateDecision
+			if err := s.DB.Find(&rows).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].Experiment != f.exp.Name || rows[0].ConfigSHA256 != f.exp.ConfigSHA256 || rows[0].Decision != tt.decision {
+				t.Fatalf("decisions = %+v, want one %s on the current configuration", rows, tt.decision)
+			}
+			if tt.wantApplied == "" && rows[0].Applied != "" || !strings.Contains(rows[0].Applied, tt.wantApplied) {
+				t.Errorf("applied = %q, want it to contain %q", rows[0].Applied, tt.wantApplied)
+			}
+		})
+	}
+}
+
+func TestCandidateDecisionCreate_refusals(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	f := newCandidateFixture(t, s)
+	exp := f.exp
+	exp.Effort = ""
+	f.setExperiment(s, withConfig(exp))
+	stale, unknown := f.exp, f.exp
+	stale.ConfigSHA256, unknown.Name = "old", "absent"
+
+	for _, tt := range []struct {
+		name string
+		form url.Values
+		want int
+		msg  string
+	}{
+		{"no decision", decisionForm(f.exp, ""), http.StatusBadRequest, "decision must be adopt or reject"},
+		{"unknown decision", decisionForm(f.exp, "maybe"), http.StatusBadRequest, "decision must be adopt or reject"},
+		{"unknown experiment", decisionForm(unknown, "adopt"), http.StatusNotFound, "not configured"},
+		{"stale configuration", decisionForm(stale, "adopt"), http.StatusConflict, "configuration changed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := postForm(t, s, "/experiments/decisions", tt.form); w.Code != tt.want || !strings.Contains(w.Body.String(), tt.msg) {
+				t.Errorf("got %d %q, want %d %q", w.Code, w.Body, tt.want, tt.msg)
+			}
+		})
+	}
+	t.Run("not an operator", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/experiments/decisions", strings.NewReader(decisionForm(f.exp, "adopt").Encode()))
+		r.Host = testHost
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if w := serve(s, r); w.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", w.Code)
+		}
+	})
+	t.Run("skill deleted", func(t *testing.T) {
+		if err := s.DB.Delete(&f.skill).Error; err != nil {
+			t.Fatal(err)
+		}
+		if w := postForm(t, s, "/experiments/decisions", decisionForm(f.exp, "adopt")); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no longer exists") {
+			t.Errorf("got %d %q, want 409 naming the missing skill", w.Code, w.Body)
+		}
+	})
+	var n int64
+	if err := s.DB.Model(&db.CandidateDecision{}).Count(&n).Error; err != nil || n != 0 {
+		t.Errorf("decisions = %d (%v), want none after refusals", n, err)
+	}
+}
+
+func TestExperimentsPage_offersDecisionOnCurrentConfiguration(t *testing.T) {
+	p := newComparePair(t)
+	p.create(t, &db.CandidateDecision{Experiment: candidateTestName, ConfigSHA256: "0ld0ld0ld0ld", Decision: "reject"},
+		&db.Scan{RepositoryID: p.repo.ID, Kind: worker.JobSkill, Status: db.ScanFailed, SkillID: &p.skill.ID,
+			SkillName: p.skill.Name, CandidateExperiment: "retired", CandidateOfScanID: &p.baseline.ID, CandidateConfigSHA256: "old"},
+		&db.CandidateDecision{Experiment: "retired", ConfigSHA256: "old", Decision: "adopt", Applied: "sets retired model"},
+		&db.CandidateDecision{Experiment: "unsampled", ConfigSHA256: "never", Decision: "reject"})
+
+	adoption := "applies nothing: set model " + p.exp.Model + " on the candidate-audit skill, effort max in Settings by hand."
+	body := pageBody(t, p.s, "/experiments")
+	for want, n := range map[string]int{
+		`action="/experiments/decisions"`:                                2,
+		`name="config_sha256" value="` + p.exp.ConfigSHA256 + `"`:        2,
+		"adopting " + adoption + "</span>":                               1,
+		"This " + adoption + `"`:                                         1,
+		"reject configuration <code>0ld0ld0ld0ld</code></li>":            1,
+		"adopt configuration <code>old</code> · sets retired model</li>": 1,
+		"reject configuration <code>never</code></li>":                   1,
+		"removed</span>": 2,
+	} {
+		if got := strings.Count(body, want); got != n {
+			t.Errorf("experiments page has %q %d times, want %d", want, got, n)
+		}
+	}
+}
