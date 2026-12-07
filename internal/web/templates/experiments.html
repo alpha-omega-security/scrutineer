@@ -20,14 +20,13 @@
   </p>
   <div class="flex items-center gap-2 mt-3">
     <span class="text-sm">Configuration <code>{{short .ConfigSHA256}}</code>: adopting {{$adoption}}.</span>
-    <form method="post" action="/experiments/decisions" hx-post="/experiments/decisions" hx-swap="none"
-          hx-confirm="Adopt configuration {{short .ConfigSHA256}} of {{.Name}}? This {{$adoption}}.">
+    <form method="post" action="/experiments/decisions">
       <input type="hidden" name="experiment" value="{{.Name}}">
       <input type="hidden" name="config_sha256" value="{{.ConfigSHA256}}">
       <input type="hidden" name="decision" value="adopt">
       <button type="submit" class="btn-sm-outline">Adopt</button>
     </form>
-    <form method="post" action="/experiments/decisions" hx-post="/experiments/decisions" hx-swap="none">
+    <form method="post" action="/experiments/decisions">
       <input type="hidden" name="experiment" value="{{.Name}}">
       <input type="hidden" name="config_sha256" value="{{.ConfigSHA256}}">
       <input type="hidden" name="decision" value="reject">
