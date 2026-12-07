@@ -15,13 +15,13 @@
     {{if .SBOM.ImportPending}}
     <form method="post" action="/sboms/{{.SBOM.ID}}/confirm"
           hx-post="/sboms/{{.SBOM.ID}}/confirm" hx-swap="none">
-      <button class="btn" type="submit" data-model-job data-tooltip="Triages every package except transitive dependencies. Starts a model scan for each and uses tokens."><i data-lucide="check"></i> Import {{.SBOM.PackageCount}} packages {{template "model_job_marker"}}</button>
+      <button class="btn" type="submit" data-model-job data-tooltip="Triages unresolved packages except transitive dependencies. Can start model scans and use tokens."><i data-lucide="check"></i> Import {{.SBOM.PackageCount}} packages {{template "model_job_marker"}}</button>
     </form>
     {{else}}
     <form method="post" action="/sboms/{{.SBOM.ID}}/resolve"
           hx-post="/sboms/{{.SBOM.ID}}/resolve" hx-swap="none">
       {{if eq .SBOM.Origin "uploaded"}}
-      <button class="btn-outline" type="submit" data-model-job data-tooltip="Triages every package except transitive dependencies. Starts a model scan for each and uses tokens."><i data-lucide="refresh-cw"></i> Re-resolve {{template "model_job_marker"}}</button>
+      <button class="btn-outline" type="submit" data-model-job data-tooltip="Triages unresolved packages except transitive dependencies. Can start model scans and use tokens."><i data-lucide="refresh-cw"></i> Re-resolve {{template "model_job_marker"}}</button>
       {{else}}
       <button class="btn-outline" type="submit" data-no-model-job data-tooltip="Links packages to repositories. No model scan starts."><i data-lucide="refresh-cw"></i> Re-resolve</button>
       {{end}}
