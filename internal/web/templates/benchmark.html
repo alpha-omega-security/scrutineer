@@ -60,10 +60,16 @@
 </div>
 <p class="text-sm text-muted-foreground mb-4">Every done or failed full scan of these repositories, grouped by skill, backend, model, effort and skills SHA. Recall and unmatched findings count the done runs only, unmatched findings may still be valid, and spend adds up every run. Reads the latest {{.ScanCap}} scans.</p>
 {{if .Configs}}
+{{if .Truncated}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>More than {{.ScanCap}} scans match these filters, so older configurations are scored on part of their runs or left out.</section>
+</div>
+{{end}}
 {{if .Differ}}
 <div class="alert mb-4" role="status">
   <i data-lucide="triangle-alert"></i>
-  <section>Some configurations analysed other repository commits than most, so their recall is not measured on the same code. They are marked under Commits.</section>
+  <section>Some configurations analysed other repository commits than most, or ran them a different number of times, so their recall is not measured on the same runs. They are marked under Commits.</section>
 </div>
 {{end}}
 <table class="table w-full">
@@ -102,7 +108,7 @@
       <td class="text-right">{{.Seconds.Format "%.0fs"}}</td>
       <td class="text-right">{{.Tokens.Format "%.0f"}}</td>
       <td class="text-right">{{.Cost.Format "$%.2f"}}</td>
-      <td>{{if .Inputs}}<details><summary class="cursor-pointer">{{len .Inputs}} {{if eq (len .Inputs) 1}}commit{{else}}commits{{end}}{{if .InputsDiffer}} <span class="badge-outline">inputs differ</span>{{end}}</summary>{{range .Inputs}}<div>{{.Repo}} <code class="text-xs">{{short .Commit}}</code></div>{{end}}</details>{{end}}</td>
+      <td>{{if .Inputs}}<details><summary class="cursor-pointer">{{len .Inputs}} {{if eq (len .Inputs) 1}}commit{{else}}commits{{end}}{{if .InputsDiffer}} <span class="badge-outline">inputs differ</span>{{end}}</summary>{{range .Inputs}}<div>{{.Repo}} <code class="text-xs">{{short .Commit}}</code> {{.Runs}} {{if eq .Runs 1}}run{{else}}runs{{end}}</div>{{end}}</details>{{end}}</td>
       <td><details><summary class="cursor-pointer">{{len .Scans}} {{if eq (len .Scans) 1}}scan{{else}}scans{{end}}</summary>{{range .Scans}}<a class="hover:underline mr-2" href="/scans/{{.ID}}">#{{.ID}}</a>{{end}}</details></td>
     </tr>
   {{end}}

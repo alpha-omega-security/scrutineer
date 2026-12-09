@@ -59,7 +59,7 @@ func seedBenchmarkConfigs(t *testing.T, s *Server) benchmarkConfigFixture {
 
 func benchmarkConfigs(t *testing.T, s *Server, skill, model, harness string) []benchmarkConfigRow {
 	t.Helper()
-	rows, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
+	rows, _, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestBenchmarkComparisonCSV(t *testing.T) {
 		t.Fatalf("records = %q", records)
 	}
 	claude := strings.Join(records[1], ",")
-	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
+	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@:1,false,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
 	if claude != wantClaude {
 		t.Fatalf("claude row = %s, want %s", claude, wantClaude)
 	}
@@ -326,7 +326,7 @@ func TestLoadBenchmarkConfigsFlagsConfigurationsOnOtherCommits(t *testing.T) {
 	defer done()
 	seedCommitConfigs(t, s, map[string]string{"m1": "c1", "m2": "c1", "m3": "c2"})
 
-	rows, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	rows, _, err := loadBenchmarkConfigs(s.DB, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestLoadBenchmarkConfigsSkipsScopedRuns(t *testing.T) {
 		s.DB.Create(&scoped)
 	}
 
-	rows, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	rows, _, err := loadBenchmarkConfigs(s.DB, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,5 +505,142 @@ func TestScanFindingsIgnoresLocationsRewrittenByALaterScan(t *testing.T) {
 	}
 	if byID[rewritten.ID].Locations != "" || byID[rewritten.ID].Location != "src/d.go:1" {
 		t.Fatalf("rewritten row = %+v, want the primary location only", byID[rewritten.ID])
+	}
+}
+
+// seedRunConfigs gives each model one done run on commit c1 per repository
+// named beside it, out of two benchmark repositories a and b.
+func seedRunConfigs(t *testing.T, s *Server, runs map[string][]string) {
+	t.Helper()
+	repos := map[string]uint{}
+	for _, name := range []string{"a", "b"} {
+		repo := db.Repository{URL: "https://example.com/bench-runs/" + name, Name: name}
+		s.DB.Create(&repo)
+		s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+		repos[name] = repo.ID
+	}
+	for model, names := range runs {
+		for _, name := range names {
+			s.DB.Create(&db.Scan{RepositoryID: repos[name], Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: model, Commit: "c1"})
+		}
+	}
+}
+
+func TestLoadBenchmarkConfigsFlagsDifferentRunCounts(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunConfigs(t, s, map[string][]string{"m1": {"a", "b"}, "m2": {"a", "b"}, "m3": {"a", "a", "a", "b"}})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 3 {
+		t.Fatalf("configs = %+v", rows)
+	}
+	for _, row := range rows {
+		if want := row.Model == "m3"; row.InputsDiffer != want {
+			t.Errorf("%s InputsDiffer = %v, want %v", row.Model, row.InputsDiffer, want)
+		}
+	}
+	if got := rows[2].Inputs; len(got) != 2 || got[0].Repo != "a" || got[0].Runs != 3 || got[1].Repo != "b" || got[1].Runs != 1 {
+		t.Fatalf("m3 inputs = %+v, want a three times and b once", got)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 4 || records[3][2] != "m3" || records[3][16] != "a@c1:3 b@c1:1" || records[3][17] != "true" {
+		t.Fatalf("records = %q, want m3 with its run counts and flagged", records)
+	}
+
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark?model=m3"))
+	if body := w.Body.String(); !strings.Contains(body, "</code> 3 runs</div>") || !strings.Contains(body, "</code> 1 run</div>") {
+		t.Fatalf("commits column missing the run counts:\n%s", body)
+	}
+}
+
+func TestLoadBenchmarkConfigsSameRunCountsAreNotFlagged(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunConfigs(t, s, map[string][]string{"m1": {"a", "a", "b", "b"}, "m2": {"a", "a", "b", "b"}})
+
+	for _, row := range benchmarkConfigs(t, s, "", "", "") {
+		if row.InputsDiffer || len(row.Inputs) != 2 || row.Inputs[0].Runs != 2 {
+			t.Fatalf("%s inputs = %+v differ = %v, want a and b twice each and not flagged", row.Model, row.Inputs, row.InputsDiffer)
+		}
+	}
+}
+
+// seedBenchmarkScans creates n done runs of one configuration on a benchmark
+// repository.
+func seedBenchmarkScans(t *testing.T, s *Server, n int) []db.Scan {
+	t.Helper()
+	repo := db.Repository{URL: "https://example.com/bench-cap", Name: "bench-cap"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	scans := make([]db.Scan, n)
+	for i := range scans {
+		scans[i] = db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "m1"}
+	}
+	if err := s.DB.CreateInBatches(scans, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	return scans
+}
+
+func TestLoadBenchmarkConfigsReportsTruncation(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seeded := seedBenchmarkScans(t, s, benchmarkConfigScanCap+1)
+
+	rows, truncated, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("configs = %+v, want one", rows)
+	}
+	scans := rows[0].Scans
+	if !truncated || len(scans) != benchmarkConfigScanCap {
+		t.Fatalf("truncated = %v scans = %d, want %d scans and truncated", truncated, len(scans), benchmarkConfigScanCap)
+	}
+	if scans[0].ID != seeded[len(seeded)-1].ID || scans[len(scans)-1].ID != seeded[1].ID {
+		t.Fatalf("kept scans #%d to #%d, want the latest %d", scans[0].ID, scans[len(scans)-1].ID, benchmarkConfigScanCap)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	if body := w.Body.String(); !strings.Contains(body, "scans match these filters, so older configurations") {
+		t.Fatalf("page missing the truncation alert:\n%s", body)
+	}
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][18] != "true" {
+		t.Fatalf("records = %q, want the row marked truncated", records)
+	}
+}
+
+func TestLoadBenchmarkConfigsAtCapIsNotTruncated(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedBenchmarkScans(t, s, benchmarkConfigScanCap)
+
+	_, truncated, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if truncated {
+		t.Fatal("exactly benchmarkConfigScanCap scans reported as truncated")
+	}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, "scans match these filters, so older configurations") {
+		t.Fatalf("status %d, page shows the truncation alert:\n%s", w.Code, body)
 	}
 }
