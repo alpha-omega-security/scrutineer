@@ -179,12 +179,13 @@ func expectedMatchesForRows(gdb *gorm.DB, scanID uint, expected []db.ExpectedFin
 
 // scanFindings returns what each scan reported, keyed by scan id. A findings
 // row keeps the scan that first reported it, so a rediscovery is only visible
-// in finding_observations. A scan that predates that table is read from the
-// rows it created.
+// in finding_observations. A row its scan recorded no observation for, because
+// the scan predates that table or the observation write failed, is read from
+// the row itself.
 func scanFindings(gdb *gorm.DB, scanIDs []uint) (map[uint][]db.Finding, error) {
 	var findings []db.Finding
 	if err := gdb.Select("id, scan_id, severity, cwe, location, locations").
-		Where("scan_id IN ? AND NOT EXISTS (SELECT 1 FROM finding_observations fo WHERE fo.scan_id = findings.scan_id)", scanIDs).
+		Where("scan_id IN ? AND NOT EXISTS (SELECT 1 FROM finding_observations fo WHERE fo.finding_id = findings.id AND fo.scan_id = findings.scan_id)", scanIDs).
 		Order("id").Find(&findings).Error; err != nil {
 		return nil, err
 	}
@@ -193,7 +194,16 @@ func scanFindings(gdb *gorm.DB, scanIDs []uint) (map[uint][]db.Finding, error) {
 		Where("scan_id IN ?", scanIDs).Order("finding_id").Find(&observations).Error; err != nil {
 		return nil, err
 	}
+	// A finding streamed between the two reads can show up in both.
+	type seenKey struct{ scan, finding uint }
+	seen := make(map[seenKey]bool, len(findings))
+	for _, f := range findings {
+		seen[seenKey{f.ScanID, f.ID}] = true
+	}
 	for _, o := range observations {
+		if seen[seenKey{o.ScanID, o.FindingID}] {
+			continue
+		}
 		var evidence struct {
 			Locations string `json:"locations"`
 		}

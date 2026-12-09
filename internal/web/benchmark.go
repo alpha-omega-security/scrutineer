@@ -96,7 +96,10 @@ type benchmarkConfigRow struct {
 	InputsDiffer bool
 }
 
+// benchmarkInput keys on RepoID because repository names are not unique;
+// Repo is only displayed.
 type benchmarkInput struct {
+	RepoID uint
 	Repo   string
 	Commit string
 }
@@ -163,7 +166,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 			row.Failed++
 			continue
 		}
-		inputs[key][benchmarkInput{Repo: repoNames[sc.RepositoryID], Commit: sc.Commit}] = true
+		inputs[key][benchmarkInput{RepoID: sc.RepositoryID, Repo: repoNames[sc.RepositoryID], Commit: sc.Commit}] = true
 		m := matchExpected(expectedByRepo[sc.RepositoryID], findingsByScan[sc.ID])
 		row.Expected += len(m.Expected)
 		row.Matched += m.MatchedTotal
@@ -177,7 +180,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		row.Recall = ratio(row.Matched, row.Expected)
 		row.Cost, row.Tokens, _, row.Seconds = spendMeasures(row.Scans)
 		row.Inputs = slices.SortedFunc(maps.Keys(inputs[key]), func(a, b benchmarkInput) int {
-			return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Commit, b.Commit))
+			return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.RepoID, b.RepoID), cmp.Compare(a.Commit, b.Commit))
 		})
 		out = append(out, *row)
 	}

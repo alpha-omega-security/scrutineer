@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"scrutineer/internal/db"
 )
 
@@ -337,7 +339,7 @@ func TestLoadBenchmarkConfigsFlagsConfigurationsOnOtherCommits(t *testing.T) {
 			t.Errorf("%s InputsDiffer = %v, want %v", row.Model, row.InputsDiffer, want)
 		}
 	}
-	if got := rows[0].Inputs; len(got) != 1 || got[0] != (benchmarkInput{Repo: "bench-commits", Commit: "c1"}) {
+	if got := rows[0].Inputs; len(got) != 1 || got[0].Repo != "bench-commits" || got[0].Commit != "c1" {
 		t.Fatalf("m1 inputs = %+v, want only the done run's commit", got)
 	}
 
@@ -389,5 +391,87 @@ func TestLoadBenchmarkConfigsSkipsScopedRuns(t *testing.T) {
 	}
 	if len(rows) != 1 || len(rows[0].Scans) != 1 || rows[0].Scans[0].ID != full.ID {
 		t.Fatalf("configs = %+v, want only the full run", rows)
+	}
+}
+
+func TestLoadBenchmarkConfigsKeepsSameNamedRepositoriesApart(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	var repos []db.Repository
+	for _, url := range []string{"https://example.com/a/app", "https://example.com/b/app"} {
+		repo := db.Repository{URL: url, Name: "app"}
+		s.DB.Create(&repo)
+		s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+		repos = append(repos, repo)
+	}
+	for _, repo := range repos {
+		s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "m1", Commit: "c1"})
+	}
+	s.DB.Create(&db.Scan{RepositoryID: repos[0].ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "m2", Commit: "c1"})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 2 || len(rows[0].Inputs) != 2 || len(rows[1].Inputs) != 1 {
+		t.Fatalf("configs = %+v, want two inputs for m1 and one for m2", rows)
+	}
+	if !rows[1].InputsDiffer {
+		t.Fatal("m2 scanned one of two same-named repositories and was not flagged")
+	}
+}
+
+// A max-turns run can end done with an observation write that failed after its
+// finding INSERT, so a finding without an observation still counts for its scan.
+func TestScanFindingsKeepsFindingsWithoutObservation(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-partial", Name: "bench-partial"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone}
+	s.DB.Create(&scan)
+	observed := db.Finding{RepositoryID: repo.ID, ScanID: scan.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"}
+	unobserved := db.Finding{RepositoryID: repo.ID, ScanID: scan.ID, Severity: "High", CWE: "CWE-89", Location: "src/b.go:1"}
+	s.DB.Create(&observed)
+	s.DB.Create(&unobserved)
+	s.DB.Create(&db.FindingObservation{FindingID: observed.ID, ScanID: scan.ID, RepositoryID: repo.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"})
+
+	got, err := scanFindings(s.DB, []uint{scan.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got[scan.ID]) != 2 {
+		t.Fatalf("findings = %+v, want the observed and the unobserved one", got[scan.ID])
+	}
+}
+
+// The observation of a streamed finding lands between the findings read and
+// the observations read, so both reads return it.
+func TestScanFindingsCountsAFindingStreamedBetweenReadsOnce(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-stream", Name: "bench-stream"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanRunning}
+	s.DB.Create(&scan)
+	f := db.Finding{RepositoryID: repo.ID, ScanID: scan.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"}
+	s.DB.Create(&f)
+
+	const callback = "test:observe_between_reads"
+	inserted := false
+	if err := s.DB.Callback().Query().After("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if inserted || tx.Statement.Table != "findings" {
+			return
+		}
+		inserted = true
+		tx.Session(&gorm.Session{NewDB: true}).Create(&db.FindingObservation{FindingID: f.ID, ScanID: scan.ID, RepositoryID: repo.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.DB.Callback().Query().Remove(callback) }()
+
+	got, err := scanFindings(s.DB, []uint{scan.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inserted || len(got[scan.ID]) != 1 {
+		t.Fatalf("inserted %v, findings = %+v, want the streamed finding once", inserted, got[scan.ID])
 	}
 }
