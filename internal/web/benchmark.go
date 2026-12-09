@@ -48,16 +48,28 @@ func (s *Server) benchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, totals := loadBenchmarkRows(s.DB, skill, model, harness)
+	var skills []db.Skill
+	if err := s.DB.Select("id, name").Where("active = ?", true).Order("name").Find(&skills).Error; err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	s.render(w, r, "benchmark.html", map[string]any{
-		"Rows":      rows,
-		"Totals":    totals,
-		"Configs":   configs,
-		"Differ":    benchmarkInputsDiffer(configs),
-		"ScanCap":   benchmarkConfigScanCap,
-		"Truncated": truncated,
-		"Skill":     skill,
-		"Model":     model,
-		"Harness":   harness,
+		"Skills":         skills,
+		"Models":         Models,
+		"Efforts":        s.benchmarkEfforts(),
+		"DefaultModel":   s.DefaultModel(),
+		"DefaultEffort":  s.benchmarkDefaultEffort(),
+		"Backend":        s.Backend,
+		"CandidateSlots": make([]struct{}, benchmarkCandidateSlots),
+		"Rows":           rows,
+		"Totals":         totals,
+		"Configs":        configs,
+		"Differ":         benchmarkInputsDiffer(configs),
+		"ScanCap":        benchmarkConfigScanCap,
+		"Truncated":      truncated,
+		"Skill":          skill,
+		"Model":          model,
+		"Harness":        harness,
 	})
 }
 
