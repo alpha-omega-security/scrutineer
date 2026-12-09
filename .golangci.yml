@@ -16,6 +16,13 @@ linters:
     goconst:
       min-occurrences: 10
       ignore-tests: true
+  exclusions:
+    rules:
+      # Tests generate the X25519 keys production still accepts.
+      - path: _test\.go
+        linters:
+          - staticcheck
+        text: "SA1019: filippo.io/age"
 
 formatters:
   enable:

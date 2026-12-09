@@ -1944,7 +1944,7 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 		var perr error
 		switch {
 		case strings.HasPrefix(line, "age1"):
-			r, perr = age.ParseX25519Recipient(line)
+			r, perr = age.ParseX25519Recipient(line) //nolint:staticcheck // existing recipient files hold X25519 keys
 		case strings.HasPrefix(line, "ssh-"):
 			// An agessh recipient keeps no handle on its key, and the feed's
 			// rotation check needs one to notice a membership change, so it is
@@ -1955,7 +1955,7 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 			if err != nil {
 				return nil, err
 			}
-			if r, perr = agessh.ParseRecipient(line); perr == nil {
+			if r, perr = agessh.ParseRecipient(line); perr == nil { //nolint:staticcheck // existing recipient files hold SSH keys
 				r = interchange.Recipient{Recipient: r, Key: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk)))}
 			}
 		default:
