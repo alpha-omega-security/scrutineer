@@ -475,3 +475,35 @@ func TestScanFindingsCountsAFindingStreamedBetweenReadsOnce(t *testing.T) {
 		t.Fatalf("inserted %v, findings = %+v, want the streamed finding once", inserted, got[scan.ID])
 	}
 }
+
+// A rediscovery rewrote the row's locations, so the scan that created it and
+// recorded no observation is scored on the primary location only.
+func TestScanFindingsIgnoresLocationsRewrittenByALaterScan(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-rewritten", Name: "bench-rewritten"}
+	s.DB.Create(&repo)
+	first := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone}
+	later := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone}
+	s.DB.Create(&first)
+	s.DB.Create(&later)
+	own := db.Finding{RepositoryID: repo.ID, ScanID: first.ID, LastSeenScanID: first.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1", Locations: "src/a.go:1\nsrc/b.go:2"}
+	rewritten := db.Finding{RepositoryID: repo.ID, ScanID: first.ID, LastSeenScanID: later.ID, Severity: "High", CWE: "CWE-89", Location: "src/d.go:1", Locations: "src/d.go:1\nsrc/c.go:2"}
+	s.DB.Create(&own)
+	s.DB.Create(&rewritten)
+
+	got, err := scanFindings(s.DB, []uint{first.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uint]db.Finding{}
+	for _, f := range got[first.ID] {
+		byID[f.ID] = f
+	}
+	if byID[own.ID].Locations != own.Locations {
+		t.Fatalf("own row locations = %q, want them kept", byID[own.ID].Locations)
+	}
+	if byID[rewritten.ID].Locations != "" || byID[rewritten.ID].Location != "src/d.go:1" {
+		t.Fatalf("rewritten row = %+v, want the primary location only", byID[rewritten.ID])
+	}
+}

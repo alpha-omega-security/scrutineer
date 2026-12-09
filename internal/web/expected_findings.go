@@ -181,13 +181,20 @@ func expectedMatchesForRows(gdb *gorm.DB, scanID uint, expected []db.ExpectedFin
 // row keeps the scan that first reported it, so a rediscovery is only visible
 // in finding_observations. A row its scan recorded no observation for, because
 // the scan predates that table or the observation write failed, is read from
-// the row itself.
+// the row itself. A later rediscovery rewrites the row's locations, so a row
+// another scan saw since is scored on its primary location alone, whose file
+// the fingerprint holds fixed.
 func scanFindings(gdb *gorm.DB, scanIDs []uint) (map[uint][]db.Finding, error) {
 	var findings []db.Finding
-	if err := gdb.Select("id, scan_id, severity, cwe, location, locations").
+	if err := gdb.Select("id, scan_id, last_seen_scan_id, severity, cwe, location, locations").
 		Where("scan_id IN ? AND NOT EXISTS (SELECT 1 FROM finding_observations fo WHERE fo.finding_id = findings.id AND fo.scan_id = findings.scan_id)", scanIDs).
 		Order("id").Find(&findings).Error; err != nil {
 		return nil, err
+	}
+	for i, f := range findings {
+		if f.LastSeenScanID != 0 && f.LastSeenScanID != f.ScanID {
+			findings[i].Locations = ""
+		}
 	}
 	var observations []db.FindingObservation
 	if err := gdb.Select("finding_id, scan_id, severity, cwe, location, evidence").
