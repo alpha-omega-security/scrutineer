@@ -78,8 +78,16 @@ Cost, tokens, turns and duration on the candidate side add up every attempt, fai
 
 Totals per experiment cover the latest 50 root candidates of each of its latest 5 experiment fingerprints, so editing an experiment starts a new set. They count runs, comparable runs and failed attempts, the confirmed findings only the candidate reported beside how many of its candidate-only findings are still unassessed, the confirmed findings it missed and the false positives on each side. Only comparable pairs count towards the findings, and cost, tokens and duration add up only the comparable pairs where both sides have all three. With no comparable pair the finding counts read as unavailable, and with none priced on both sides so does the spend.
 
+## Adopting a configuration
+
+Nothing a candidate finds changes the configuration of ordinary scans. Each configured experiment on the Experiments page offers Adopt and Reject for its current configuration, and either one appends a row to `candidate_decisions` that the page lists under the experiment. A configuration that is no longer the experiment's current one cannot be decided, and the request is refused with a 409 when the config changed after the page loaded. Adopt asks for confirmation first.
+
+Adopting, from a button beside a line naming the change, applies the experiment only when it changed nothing but the model: it sets that model on the skill, as the model field of the skill's edit form would, and bumps the skill's version. Scans of that skill enqueued from then on run on it unless they name a model of their own, and a scan already queued keeps the model it was enqueued with. A baseline that ran on the adopted model at the default effort gets no candidate, so one enqueued before the adoption can still be sampled. An adopt that also changes the effort or the prompt applies nothing, because the effort is a runtime-wide setting in Settings and the prompt is the skill's body, and applying the model alone would run a configuration nobody trialled. Its decision records what is left to set by hand. Rejecting records the decision and changes nothing.
+
+A skill loaded from a file (bundled, from a skills directory or from a skills repository) keeps an adopted model only until its SKILL.md, its schema.json or a schema file that schema.json references changes, which for a bundled skill can be any upgrade, because the sync rewrites the row from the file. A model set by hand on the skill's edit form is lost the same way.
+
 ## Limits
 
 The model proxy (`-model-proxy`) forwards the Messages request body as the agent CLI sends it and does not pin the model on the wire. The model a candidate ran on is the one its CLI was launched with, as recorded on the scan row.
 
-Diff rescans are never sampled, and the scheduler's runs are diff rescans, so experiments mostly see full scans that an operator or triage launched. A prompt variant can only be trialled. Adopting one means editing the skill.
+Diff rescans are never sampled, and the scheduler's runs are diff rescans, so experiments mostly see full scans that an operator or triage launched.

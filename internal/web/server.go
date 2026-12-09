@@ -677,6 +677,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /reporting/report.json", s.reportingJSON)
 	mux.HandleFunc("GET /experiments", s.experiments)
 	mux.HandleFunc("POST /experiments/assessments", s.candidateAssessmentCreate)
+	mux.HandleFunc("POST /experiments/decisions", s.candidateDecisionCreate)
 	s.registerSBOMRoutes(mux)
 	mux.HandleFunc("GET /skills", s.skillsList)
 	mux.HandleFunc("GET /skills/new", s.skillNew)

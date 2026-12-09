@@ -936,6 +936,19 @@ Operator verdicts, recorded from the comparison on a candidate scan's page (`POS
 | created_at | datetime | |
 | updated_at | datetime | When the verdict was last replaced. |
 
+## candidate_decisions
+
+Append-only operator decisions on an experiment's configuration, recorded from the Experiments page (`POST /experiments/decisions`), so the latest row per configuration is the standing decision. Only the experiment's current configuration can be decided. Adopting an experiment that changed only the model sets that model on its skill (`skills.model`, bumping `skills.version`) in the same transaction as the row, and any other adopt changes nothing and records what is left to the operator. Rejecting changes nothing. They are not tied to a repository, so deleting one leaves them. See [candidate-experiments.md](candidate-experiments.md#adopting-a-configuration).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | integer PK | |
+| experiment | text | Name of the `candidate_experiments` entry. |
+| config_sha256 | text | The experiment fingerprint decided on, as on the candidates' `candidate_config_sha256`. |
+| decision | text | `adopt` or `reject`. |
+| applied | text | What an adopt changed or left to the operator, e.g. `sets the security-deep-dive model to claude-opus-5`. Empty on a reject. |
+| created_at | datetime | |
+
 ## goqite
 
 Job queue managed by the goqite library. Not accessed directly by application code except through the queue package.

@@ -1787,7 +1787,7 @@ func Models() []any {
 		&Dependency{}, &ExpectedFinding{}, &Package{}, &PackageAlternative{}, &Dependent{}, &FindingDependent{}, &Advisory{}, &AdvisoryAudit{},
 		&Maintainer{}, &MaintainerActivity{}, &Skill{}, &Subproject{}, &ComplianceControl{},
 		&SBOMUpload{}, &SBOMPackage{}, &CNA{}, &Setting{},
-		&Conversation{}, &ChatMessage{}, &InterchangeRecord{}, &CandidateAssessment{},
+		&Conversation{}, &ChatMessage{}, &InterchangeRecord{}, &CandidateAssessment{}, &CandidateDecision{},
 	}
 }
 

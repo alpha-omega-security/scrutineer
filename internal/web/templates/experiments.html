@@ -13,11 +13,36 @@
     <code>{{.Name}}</code>
     {{if .Removed}}<span class="badge-outline">removed</span>{{end}}
   </h3>
+  {{$adoption := .Adoption}}
   {{if not .Removed}}{{with .Config}}
   <p class="text-sm text-muted-foreground">
     {{.Skill}} · model {{or .Model "of the baseline"}} · effort {{or .Effort "default"}} · 1/{{.SampleOneIn}} baselines{{if .PromptSHA256}} · prompt <code>{{short .PromptSHA256}}</code>{{end}}
   </p>
+  <div class="flex items-center gap-2 mt-3">
+    <span class="text-sm">Configuration <code>{{short .ConfigSHA256}}</code>: adopting {{$adoption}}.</span>
+    <form method="post" action="/experiments/decisions" hx-post="/experiments/decisions" hx-swap="none"
+          hx-confirm="Adopt configuration {{short .ConfigSHA256}} of {{.Name}}? This {{$adoption}}.">
+      <input type="hidden" name="experiment" value="{{.Name}}">
+      <input type="hidden" name="config_sha256" value="{{.ConfigSHA256}}">
+      <input type="hidden" name="decision" value="adopt">
+      <button type="submit" class="btn-sm-outline">Adopt</button>
+    </form>
+    <form method="post" action="/experiments/decisions">
+      <input type="hidden" name="experiment" value="{{.Name}}">
+      <input type="hidden" name="config_sha256" value="{{.ConfigSHA256}}">
+      <input type="hidden" name="decision" value="reject">
+      <button type="submit" class="btn-sm-outline">Reject</button>
+    </form>
+  </div>
   {{end}}{{end}}
+  {{with .Decisions}}
+  <h4 class="text-sm font-medium mt-4 mb-2">Decisions</h4>
+  <ul class="text-sm mb-3">
+    {{range .}}
+    <li>{{.CreatedAt.Format "2006-01-02 15:04"}} · {{.Decision}} configuration <code>{{short .ConfigSHA256}}</code>{{with .Applied}} · {{.}}{{end}}</li>
+    {{end}}
+  </ul>
+  {{end}}
   {{range .Totals}}
   <h4 class="text-sm font-medium mt-4 mb-2">Configuration <code>{{short .ConfigSHA256}}</code></h4>
   <div class="overflow-x-auto">

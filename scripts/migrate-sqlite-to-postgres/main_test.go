@@ -300,6 +300,7 @@ func seedHistory(t *testing.T, src *gorm.DB) {
 			CreatedAt: time.Date(2020, 2, 3, 4, 5, 6, 123456000, time.UTC)},
 		&db.InterchangeRecord{Feed: "peer", PredicateType: "claim", SubjectDigest: "digest", Record: "{}"},
 		&db.CandidateAssessment{RepositoryID: 1, Fingerprint: "fp", Verdict: "true_positive", ScanID: 2},
+		&db.CandidateDecision{Experiment: "trial", ConfigSHA256: "config", Decision: "adopt", Applied: "sets audit model"},
 	} {
 		must(t, src.Create(row).Error)
 	}
