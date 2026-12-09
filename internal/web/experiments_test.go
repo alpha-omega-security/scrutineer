@@ -262,7 +262,7 @@ func TestExperimentsPage_offersDecisionOnCurrentConfiguration(t *testing.T) {
 		`action="/experiments/decisions"`:                                2,
 		`name="config_sha256" value="` + p.exp.ConfigSHA256 + `"`:        2,
 		"adopting " + adoption + "</span>":                               1,
-		`hx-post="/experiments/decisions"`:                               0,
+		`hx-post="/experiments/decisions"`:                               1,
 		"reject configuration <code>0ld0ld0ld0ld</code></li>":            1,
 		"adopt configuration <code>old</code> · sets retired model</li>": 1,
 		"reject configuration <code>never</code></li>":                   1,
