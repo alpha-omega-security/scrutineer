@@ -33,6 +33,7 @@ func TestAuditSchemasReferenceSharedContracts(t *testing.T) {
 			"../../skills/audit-build-tooling/schema.json",
 			"../../skills/audit-file-parser/schema.json",
 			"../../skills/audit-mobile/schema.json",
+			"../../skills/audit-crypto/schema.json",
 		}},
 	} {
 		for _, path := range tc.paths {

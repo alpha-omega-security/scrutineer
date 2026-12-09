@@ -43,6 +43,8 @@ These live in `skills/` and are embedded in the Scrutineer executable. At startu
 | `audit-build-tooling` | Audits build systems, task runners and developer tools for workspace trust and auto-execution, configuration precedence, build cache integrity, plugin resolution and secret exposure against a bundled SLSA-informed threat model. Triage selects it from source evidence. |
 | `audit-file-parser` | Audits first-party parsers and file processors for hostile-input resource exhaustion, length and offset handling, archive extraction, format confusion, external references and malformed-input failures against a bundled CWE-referenced threat model. Triage selects it from source evidence. |
 | `audit-mobile` | Audits first-party mobile applications for local data storage, keys, authentication and sessions, network trust, exported components and deep links, WebView bridges and dependency exposure against a bundled threat model informed by the OWASP Mobile Application Security Verification Standard (MASVS). Triage selects it from source evidence. |
+| `audit-crypto` | Audits first-party code that implements or composes cryptography for nonce and key reuse, unauthenticated ciphertext, weak key derivation and randomness, secret-dependent comparison, algorithm downgrade, signature and certificate verification, and post-quantum and hybrid construction errors against a bundled CWE-referenced threat model. Triage selects it from source evidence. |
+| `crypto-inventory` | Inventories each use of cryptography with its purpose, algorithm, providing library and version, and whether that library offers a post-quantum or hybrid alternative, plus formats and configuration that fix an algorithm or key size. Its output is an inventory with a post-quantum status; findings come from `audit-crypto`. Runs on demand. |
 | `cna-match` | Matches the repository to its CVE Numbering Authority so disclosures route to the right contact. |
 | `semgrep` | Runs semgrep with the `p/security-audit` and `p/secrets` rulesets and maps hits into the findings shape. |
 | `bandit` | Runs bandit over the repository's Python and maps its hits into the findings shape, grouped per test id and carrying bandit's confidence level, Common Weakness Enumeration (CWE) id, and rule documentation link. Gated on Python being one of the detected languages. |
@@ -163,6 +165,30 @@ vulnerabilities from intended behavior and evidenced negative results.
 Store, operating system and MDM configuration, device integrity, backend
 enforcement outside the checkout and production signing are recorded as
 unresolved assumptions. Its MASVS references do not imply compliance.
+The `cryptography` mode selects `audit-crypto` for first-party code that
+implements a cryptographic primitive, a handshake or secure channel protocol,
+an encryption, token or signature format whose algorithms, nonces and key
+derivation the project chooses itself, its own signature or certificate chain
+verification, or a hybrid of a classical and a post-quantum algorithm. It also
+selects `audit-memory` when that code includes first-party C, C++ or unsafe
+Rust that reads attacker-supplied keys, ciphertexts or signatures. A project
+that opens TLS connections through a library, computes and checks a MAC,
+digest or password with library calls, issues random session identifiers,
+calls a framework's session helper or a platform keystore wrapper, or depends
+on a cryptographic library does not activate it. Package artifact verification
+in a package manager is audited by `audit-package-manager`, the firmware
+update and boot chain by `audit-embedded` and mobile keystore use by
+`audit-mobile`, and a package manager or firmware that implements the
+signature verification itself activates this mode as well. A web application
+that defines its own token encryption can
+activate both this mode and `web-api`. The audit reports mistakes an attacker
+can exploit with a classical computer. The on-demand `crypto-inventory` skill
+records each use of RSA or an elliptic curve and stores its JSON report on the
+scan row with a `status` of `no-cryptography`, `dependency-only`,
+`symmetric-only`, `classical-only`, `partial` or `post-quantum`. Key storage, platform
+randomness, compiled-code timing and deployed algorithm configuration are
+recorded as unresolved assumptions. Its CWE and FIPS references do not imply
+validation.
 The `unsafe-rust` mode selects `audit-unsafe-rust` whenever first-party Rust
 in scope contains unsafe code, whatever kind of software the repository is,
 and adds `audit-memory` only when that code shows FFI evidence (`extern`

@@ -138,7 +138,7 @@ func runMobileModeCase(t *testing.T, tc mobileModeCase) {
 	counts, report := runTriageModeCase(t, triageScan{fixture: tc.fixture, subPath: tc.subPath, activeSkill: "audit-mobile", activeHere: tc.skip})
 	// None of the fixtures has native C, C++ or unsafe Rust. A WebView alone never adds
 	// audit-web, which the hybrid server earns through its own API.
-	wants := map[string]bool{"audit-mobile": tc.mobile && !tc.skip, "audit-memory": false, "audit-web": tc.web, "audit-authz": tc.authz, "audit-embedded": false, "audit-build-tooling": false, "audit-file-parser": false, "threat-model": true}
+	wants := map[string]bool{"audit-mobile": tc.mobile && !tc.skip, "audit-memory": false, "audit-web": tc.web, "audit-authz": tc.authz, "audit-embedded": false, "audit-build-tooling": false, "audit-file-parser": false, "audit-crypto": false, "threat-model": true}
 	for skill, want := range wants {
 		if got := counts["/api/repositories/1/skills/"+skill+"/run"] > 0; got != want {
 			t.Errorf("%s enqueued=%t want=%t; report=%s", skill, got, want, report)
