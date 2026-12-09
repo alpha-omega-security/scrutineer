@@ -53,6 +53,64 @@
   {{end}}
   </tbody>
 </table>
+
+<div class="flex items-start justify-between gap-4 mt-8 mb-2">
+  <h3 class="text-base font-semibold">Configurations</h3>
+  <a class="btn-sm-outline" href="/benchmark/comparison.csv?skill={{.Skill}}&amp;model={{.Model}}&amp;harness={{.Harness}}"><i data-lucide="download"></i> Export CSV</a>
+</div>
+<p class="text-sm text-muted-foreground mb-4">Every done or failed full scan of these repositories, grouped by skill, backend, model, effort and skills SHA. Recall and unmatched findings count the done runs only, unmatched findings may still be valid, and spend adds up every run. Reads the latest {{.ScanCap}} scans.</p>
+{{if .Configs}}
+{{if .Differ}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>Some configurations analysed other repository commits than most, so their recall is not measured on the same code. They are marked under Commits.</section>
+</div>
+{{end}}
+<table class="table w-full">
+  <thead><tr>
+    <th>Skill</th>
+    <th>Backend</th>
+    <th>Model</th>
+    <th>Effort</th>
+    <th>Skills SHA</th>
+    <th class="text-right">Runs</th>
+    <th class="text-right">Failed</th>
+    <th class="text-right">Recall</th>
+    <th class="text-right">Recovered</th>
+    <th class="text-right">Missed</th>
+    <th class="text-right">Unmatched</th>
+    <th class="text-right">Duration</th>
+    <th class="text-right">Tokens</th>
+    <th class="text-right">Cost</th>
+    <th>Commits</th>
+    <th>Scans</th>
+  </tr></thead>
+  <tbody>
+  {{range .Configs}}
+    <tr>
+      <td>{{.Skill}}</td>
+      <td>{{or .Backend "unknown"}}</td>
+      <td>{{.Model}}</td>
+      <td>{{or .Effort "default"}}</td>
+      <td>{{if .SkillsSHA}}<code class="text-xs">{{short .SkillsSHA}}</code>{{end}}</td>
+      <td class="text-right">{{len .Scans}}</td>
+      <td class="text-right">{{.Failed}}</td>
+      <td class="text-right">{{if .Expected}}{{pct .Recall}}{{else}}unavailable: no done run{{end}}</td>
+      <td class="text-right">{{.Matched}} / {{.Expected}}</td>
+      <td class="text-right">{{.Missed}}</td>
+      <td class="text-right">{{.Unmatched}}</td>
+      <td class="text-right">{{.Seconds.Format "%.0fs"}}</td>
+      <td class="text-right">{{.Tokens.Format "%.0f"}}</td>
+      <td class="text-right">{{.Cost.Format "$%.2f"}}</td>
+      <td>{{if .Inputs}}<details><summary class="cursor-pointer">{{len .Inputs}} {{if eq (len .Inputs) 1}}commit{{else}}commits{{end}}{{if .InputsDiffer}} <span class="badge-outline">inputs differ</span>{{end}}</summary>{{range .Inputs}}<div>{{.Repo}} <code class="text-xs">{{short .Commit}}</code></div>{{end}}</details>{{end}}</td>
+      <td><details><summary class="cursor-pointer">{{len .Scans}} {{if eq (len .Scans) 1}}scan{{else}}scans{{end}}</summary>{{range .Scans}}<a class="hover:underline mr-2" href="/scans/{{.ID}}">#{{.ID}}</a>{{end}}</details></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+  <p class="text-sm text-muted-foreground">No done or failed benchmark scan matches these filters.</p>
+{{end}}
 {{else}}
   {{template "empty" (dict "Icon" "gauge" "Title" "No benchmark repositories" "Body" "Add expected findings on a repository to include it here.")}}
 {{end}}

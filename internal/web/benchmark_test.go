@@ -1,0 +1,393 @@
+package web
+
+import (
+	"encoding/csv"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"scrutineer/internal/db"
+)
+
+type benchmarkConfigFixture struct {
+	claudeDone, claudeFailed, codexDone, candidate, running, metadata db.Scan
+}
+
+// seedBenchmarkConfigs builds two configurations on one benchmark repository:
+// claude/m1 recovers one of two expected findings plus one unmatched finding
+// and also failed once, codex/m2 recovers both and ran unpriced.
+func seedBenchmarkConfigs(t *testing.T, s *Server) benchmarkConfigFixture {
+	t.Helper()
+	repo := db.Repository{URL: "https://example.com/bench-configs", Name: "bench-configs"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/b.go", CWE: "CWE-89"})
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	end := start.Add(90 * time.Second)
+	scan := func(backend, model string, status db.ScanStatus, cost float64) db.Scan {
+		sc := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: status, Backend: backend, Model: model, Effort: "high", SkillsRepoSHA: "abc123456789", CostUSD: cost, InputTokens: 100, OutputTokens: 20, StartedAt: &start, FinishedAt: &end}
+		s.DB.Create(&sc)
+		return sc
+	}
+	var fx benchmarkConfigFixture
+	fx.claudeDone = scan("claude", "m1", db.ScanDone, 1.5)
+	fx.claudeFailed = scan("claude", "m1", db.ScanFailed, 0.5)
+	fx.codexDone = scan("codex", "m2", db.ScanDone, 0)
+	fx.running = scan("codex", "m2", db.ScanRunning, 0)
+	baselineID := fx.claudeDone.ID
+	fx.candidate = db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "m1", Effort: "high", SkillsRepoSHA: "abc123456789", CandidateOfScanID: &baselineID, CandidateExperiment: "exp"}
+	s.DB.Create(&fx.candidate)
+	fx.metadata = db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: "metadata", Status: db.ScanDone, Backend: "claude", Model: "m3"}
+	s.DB.Create(&fx.metadata)
+
+	finding := func(scanID uint, cwe, loc, severity string) {
+		s.DB.Create(&db.Finding{RepositoryID: repo.ID, ScanID: scanID, Title: cwe, Severity: severity, CWE: cwe, Location: loc})
+	}
+	finding(fx.claudeDone.ID, "CWE-79", "src/a.go:1", "High")
+	finding(fx.claudeDone.ID, "CWE-22", "src/c.go:1", "Medium")
+	finding(fx.claudeDone.ID, "CWE-200", "src/d.go:1", "Low")
+	finding(fx.codexDone.ID, "CWE-79", "src/a.go:3", "High")
+	finding(fx.codexDone.ID, "CWE-89", "src/b.go:4", "Critical")
+	finding(fx.candidate.ID, "CWE-89", "src/b.go:4", "Critical")
+	return fx
+}
+
+func benchmarkConfigs(t *testing.T, s *Server, skill, model, harness string) []benchmarkConfigRow {
+	t.Helper()
+	rows, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func TestLoadBenchmarkConfigsGroupsRunsPerConfiguration(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	fx := seedBenchmarkConfigs(t, s)
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 2 {
+		t.Fatalf("configs = %+v, want claude/m1 and codex/m2", rows)
+	}
+	claude, codex := rows[0], rows[1]
+	if claude.Skill != vulnScanSkillName || claude.Backend != "claude" || claude.Model != "m1" || claude.Effort != "high" || claude.SkillsSHA != "abc123456789" {
+		t.Fatalf("first config = %+v", claude.benchmarkConfig)
+	}
+	if len(claude.Scans) != 2 || claude.Failed != 1 || claude.Repos != 1 {
+		t.Fatalf("claude runs = %d failed = %d repos = %d", len(claude.Scans), claude.Failed, claude.Repos)
+	}
+	if claude.Expected != 2 || claude.Matched != 1 || claude.Missed != 1 || claude.Unmatched != 1 || claude.Recall != 0.5 {
+		t.Fatalf("claude findings = expected %d matched %d missed %d unmatched %d recall %.2f", claude.Expected, claude.Matched, claude.Missed, claude.Unmatched, claude.Recall)
+	}
+	if !claude.Cost.OK || claude.Cost.Value != 2 || !claude.Seconds.OK || claude.Seconds.Value != 180 || claude.Tokens.Value != 240 {
+		t.Fatalf("claude spend = cost %+v seconds %+v tokens %+v", claude.Cost, claude.Seconds, claude.Tokens)
+	}
+	if codex.Backend != "codex" || len(codex.Scans) != 1 || codex.Scans[0].ID != fx.codexDone.ID {
+		t.Fatalf("codex config = %+v, want only the done run", codex)
+	}
+	if codex.Matched != 2 || codex.Missed != 0 || codex.Unmatched != 0 || codex.Recall != 1 {
+		t.Fatalf("codex findings = %+v", codex)
+	}
+	if codex.Cost.OK || codex.Cost.Why != "unpriced run" {
+		t.Fatalf("codex cost = %+v, want unavailable", codex.Cost)
+	}
+}
+
+func TestLoadBenchmarkConfigsAppliesFilters(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	fx := seedBenchmarkConfigs(t, s)
+
+	rows := benchmarkConfigs(t, s, "", "m2", "")
+	if len(rows) != 1 || rows[0].Model != "m2" {
+		t.Fatalf("model filter = %+v", rows)
+	}
+	rows = benchmarkConfigs(t, s, "metadata", "", "")
+	if len(rows) != 1 || rows[0].Scans[0].ID != fx.metadata.ID {
+		t.Fatalf("skill filter = %+v", rows)
+	}
+	if rows := benchmarkConfigs(t, s, "", "", "other-sha"); rows != nil {
+		t.Fatalf("skills sha filter = %+v, want none", rows)
+	}
+}
+
+func TestLoadBenchmarkConfigsSplitsSkills(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-skills", Name: "bench-skills"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	for _, skill := range []string{deepDiveSkillName, vulnScanSkillName} {
+		s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: skill, Status: db.ScanDone, Backend: "claude", Model: "m1"})
+	}
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 2 || rows[0].Skill != deepDiveSkillName || rows[1].Skill != vulnScanSkillName {
+		t.Fatalf("configs = %+v, want one per skill", rows)
+	}
+}
+
+func TestLoadBenchmarkConfigsWithoutExpectedFindings(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/no-bench", Name: "no-bench"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "m1"})
+
+	if rows := benchmarkConfigs(t, s, "", "", ""); rows != nil {
+		t.Fatalf("configs = %+v, want none without expected findings", rows)
+	}
+}
+
+func TestBenchmarkPageRendersConfigurations(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	fx := seedBenchmarkConfigs(t, s)
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark?model=m2"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"codex", "unavailable: unpriced run", "1 scan</summary>", "/benchmark/comparison.csv?skill=&amp;model=m2&amp;harness="} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+	if n := strings.Count(body, fmt.Sprintf(`href="/scans/%d"`, fx.codexDone.ID)); n != 2 {
+		t.Fatalf("codex scan linked %d times, want once per table:\n%s", n, body)
+	}
+	if strings.Contains(body, fmt.Sprintf(`href="/scans/%d">`, fx.claudeFailed.ID)) {
+		t.Fatalf("model filter left the claude runs on the page:\n%s", body)
+	}
+}
+
+func TestBenchmarkComparisonCSV(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	fx := seedBenchmarkConfigs(t, s)
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/csv") {
+		t.Fatalf("content type = %q", ct)
+	}
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 3 || strings.Join(records[0], ",") != strings.Join(benchmarkConfigCSVHeader, ",") {
+		t.Fatalf("records = %q", records)
+	}
+	claude := strings.Join(records[1], ",")
+	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
+	if claude != wantClaude {
+		t.Fatalf("claude row = %s, want %s", claude, wantClaude)
+	}
+	codex := records[2]
+	if codex[1] != "codex" || codex[13] != "" || codex[14] != "120" {
+		t.Fatalf("codex row = %q, want an empty unpriced cost", codex)
+	}
+}
+
+// A rediscovery only adds an observation under the later scan, so each run is
+// scored on its own observations, severity and locations included.
+func TestLoadBenchmarkConfigsScoresRediscoveriesFromObservations(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-rediscovery", Name: "bench-rediscovery"}
+	s.DB.Create(&repo)
+	expected := []db.ExpectedFinding{
+		{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"},
+		{RepositoryID: repo.ID, File: "src/b.go", CWE: "CWE-79"},
+	}
+	s.DB.Create(&expected)
+	scan := func(backend, model string) db.Scan {
+		sc := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: backend, Model: model}
+		s.DB.Create(&sc)
+		return sc
+	}
+	first, rediscovery, downgraded := scan("claude", "m1"), scan("codex", "m2"), scan("codex", "m3")
+	xss := db.Finding{RepositoryID: repo.ID, ScanID: first.ID, Title: "xss", Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"}
+	traversal := db.Finding{RepositoryID: repo.ID, ScanID: first.ID, Title: "traversal", Severity: "Medium", CWE: "CWE-22", Location: "src/c.go:1"}
+	s.DB.Create(&xss)
+	s.DB.Create(&traversal)
+	s.DB.Create(&[]db.FindingObservation{
+		{FindingID: xss.ID, ScanID: first.ID, RepositoryID: repo.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:1"},
+		{FindingID: traversal.ID, ScanID: first.ID, RepositoryID: repo.ID, Severity: "Medium", CWE: "CWE-22", Location: "src/c.go:1"},
+		{FindingID: xss.ID, ScanID: rediscovery.ID, RepositoryID: repo.ID, Severity: "High", CWE: "CWE-79", Location: "src/a.go:2", Evidence: `{"locations":"src/a.go:2\nsrc/b.go:5"}`},
+		{FindingID: xss.ID, ScanID: downgraded.ID, RepositoryID: repo.ID, Severity: "Low", CWE: "CWE-79", Location: "src/a.go:2"},
+	})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 3 {
+		t.Fatalf("configs = %+v, want three", rows)
+	}
+	claude, m2, m3 := rows[0], rows[1], rows[2]
+	if claude.Matched != 1 || claude.Unmatched != 1 {
+		t.Fatalf("first run matched %d unmatched %d, want 1 and 1", claude.Matched, claude.Unmatched)
+	}
+	if m2.Model != "m2" || m2.Matched != 2 || m2.Unmatched != 0 {
+		t.Fatalf("rediscovery = model %s matched %d unmatched %d, want m2 with both expected recovered", m2.Model, m2.Matched, m2.Unmatched)
+	}
+	if m3.Model != "m3" || m3.Matched != 0 || m3.Unmatched != 0 {
+		t.Fatalf("low severity rediscovery = model %s matched %d unmatched %d, want nothing counted", m3.Model, m3.Matched, m3.Unmatched)
+	}
+	if got := expectedMatchesForRows(s.DB, rediscovery.ID, expected); got.MatchedTotal != 2 {
+		t.Fatalf("latest scan matches = %+v, want the rediscovery credited", got)
+	}
+}
+
+func TestBenchmarkConfigWithoutDoneRunHasNoRecall(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-failed", Name: "bench-failed"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanFailed, Backend: "claude", Model: "m1"})
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "unavailable: no done run") {
+		t.Fatalf("status %d, want the recall shown as unavailable:\n%s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][12] != "" {
+		t.Fatalf("records = %q, want an empty recall cell", records)
+	}
+}
+
+func TestBenchmarkComparisonCSVGuardsFreeTextCells(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-formula", Name: "bench-formula"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: "=HYPERLINK(\"https://example.com\")"})
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][2] != "'=HYPERLINK(\"https://example.com\")" {
+		t.Fatalf("records = %q, want the model cell neutralised", records)
+	}
+}
+
+func TestBenchmarkConfigsReportQueryErrors(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedBenchmarkConfigs(t, s)
+	if err := s.DB.Migrator().DropTable(&db.FindingObservation{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/benchmark", "/benchmark/comparison.csv"} {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, localReq(http.MethodGet, path))
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("%s status %d, want 500: %s", path, w.Code, w.Body)
+		}
+	}
+}
+
+// seedCommitConfigs gives each model one done run of the same repository on
+// the commit named beside it, plus a failed m1 run that never reached a commit.
+func seedCommitConfigs(t *testing.T, s *Server, commits map[string]string) {
+	t.Helper()
+	repo := db.Repository{URL: "https://example.com/bench-commits", Name: "bench-commits"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	for model, commit := range commits {
+		s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", Model: model, Commit: commit})
+	}
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanFailed, Backend: "claude", Model: "m1"})
+}
+
+func TestLoadBenchmarkConfigsFlagsConfigurationsOnOtherCommits(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedCommitConfigs(t, s, map[string]string{"m1": "c1", "m2": "c1", "m3": "c2"})
+
+	rows, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("configs = %+v", rows)
+	}
+	for _, row := range rows {
+		want := row.Model == "m3"
+		if row.InputsDiffer != want {
+			t.Errorf("%s InputsDiffer = %v, want %v", row.Model, row.InputsDiffer, want)
+		}
+	}
+	if got := rows[0].Inputs; len(got) != 1 || got[0] != (benchmarkInput{Repo: "bench-commits", Commit: "c1"}) {
+		t.Fatalf("m1 inputs = %+v, want only the done run's commit", got)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	if w.Code != http.StatusOK || strings.Count(body, "inputs differ") != 1 || !strings.Contains(body, "Some configurations analysed other repository commits") {
+		t.Fatalf("status %d, want one flagged row and the alert:\n%s", w.Code, body)
+	}
+}
+
+func TestLoadBenchmarkConfigsSameCommitsAreNotFlagged(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedCommitConfigs(t, s, map[string]string{"m1": "c1", "m2": "c1"})
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, "1 commit") {
+		t.Fatalf("status %d, want the commits column:\n%s", w.Code, body)
+	}
+	if strings.Contains(body, "inputs differ") || strings.Contains(body, "Some configurations analysed other repository commits") {
+		t.Fatalf("configurations on the same commit were flagged:\n%s", body)
+	}
+}
+
+func TestLoadBenchmarkConfigsSkipsScopedRuns(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-scoped", Name: "bench-scoped"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	full := db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: deepDiveSkillName, Status: db.ScanDone, Backend: "claude", Model: "m1", RescanMode: db.ScanRescanModeFull}
+	s.DB.Create(&full)
+	for _, scoped := range []db.Scan{
+		{SubPath: "pkg/api"},
+		{FocusArea: `{"name":"auth"}`},
+		{ExplorationMode: "random"},
+		{RescanMode: db.ScanRescanModeDiff},
+	} {
+		scoped.RepositoryID, scoped.Kind, scoped.SkillName, scoped.Status, scoped.Backend, scoped.Model = repo.ID, "skill", deepDiveSkillName, db.ScanDone, "claude", "m1"
+		s.DB.Create(&scoped)
+	}
+
+	rows, err := loadBenchmarkConfigs(s.DB, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(rows[0].Scans) != 1 || rows[0].Scans[0].ID != full.ID {
+		t.Fatalf("configs = %+v, want only the full run", rows)
+	}
+}
