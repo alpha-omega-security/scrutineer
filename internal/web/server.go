@@ -165,7 +165,7 @@ type Server struct {
 	Backend string
 
 	// EncRecipients is the parsed recipients file; nil disables encrypted
-	// export. Supports age X25519 and SSH public keys.
+	// export. Supports age X25519, age post-quantum and SSH public keys.
 	EncRecipients []age.Recipient
 	// EncIdentities decrypts encrypted imports and federation members feeds.
 	// Multiple entries support migration and fallback. nil disables decryption.

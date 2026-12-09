@@ -66,7 +66,8 @@ type FeedKeys struct {
 }
 
 // Recipient is an age recipient paired with the public key it was parsed
-// from. Only age's own X25519 recipient can render itself back as text; the
+// from. Only age's own X25519 and post-quantum recipients can render
+// themselves back as text; the
 // SSH types keep no handle on their key, and SSH is what scrutineer
 // documents as the default, so the fingerprint the rotation check needs has
 // to be carried from the parse site or a membership change on an SSH-keyed
