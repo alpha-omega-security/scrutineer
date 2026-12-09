@@ -246,7 +246,7 @@ Append-only runtime extensions of the immutable claim-time scan recipe. Created 
 
 ## expected_findings
 
-Operator-supplied benchmark targets for a repository. Each row is a known file/CWE pair that model-backed scans should rediscover. Matching ignores line numbers, treats CWE case-insensitively, and currently compares Medium+ findings for benchmark metrics.
+Operator-supplied benchmark targets for a repository. Each row is a known file/CWE pair that model-backed scans should rediscover. Matching ignores line numbers, treats CWE case-insensitively, and currently compares Medium+ findings for benchmark metrics. Each scan is scored on its own `finding_observations` rows, so a rediscovery deduplicated into an earlier finding still counts for the later scan. A finding row its scan recorded no observation for, because the scan predates that table or the observation write failed, is scored from the row itself, on its primary location alone once a later scan has rewritten its locations.
 
 | Column | Type | Notes |
 |--------|------|-------|
