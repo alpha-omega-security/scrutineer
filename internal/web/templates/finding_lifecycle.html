@@ -86,7 +86,8 @@
       <li class="rounded-lg border p-3 grid gap-2">
         <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">new, enriched or triaged</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "rejected"}}</div>
         <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "manual"}}<span class="text-xs text-muted-foreground">Reject, with a decision and reason.</span></div>
-        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">An open finding missed by enough consecutive rescans is rejected, when the missed-count limit is configured.</span></div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">A finding missed by enough consecutive rescans is rejected, when the missed-count limit is configured. This also applies to a <code>ready</code> finding that was never reported.</span></div>
+        <div class="flex flex-wrap items-center gap-2">{{template "lifecycle_kind" "auto"}}<span class="text-xs text-muted-foreground">Verification rejects a finding whose evidence is a stub it cannot attempt.</span></div>
       </li>
       <li class="rounded-lg border p-3 grid gap-2">
         <div class="flex flex-wrap items-center gap-2"><span class="text-xs text-muted-foreground">open finding</span><i data-lucide="arrow-right" class="size-3.5" aria-hidden="true"></i><span class="sr-only">to</span>{{template "lifecycle_node" "duplicate"}}</div>
@@ -123,7 +124,7 @@
           <tr><th scope="row" class="font-medium">acknowledged</th><td>The maintainer is working on a fix.</td><td>Acknowledged.</td></tr>
           <tr><th scope="row" class="font-medium">fixed</th><td>A patch is available.</td><td>Mark fixed, Fixed upstream, or automatically by verification on the default branch or revalidation.</td></tr>
           <tr><th scope="row" class="font-medium">published</th><td>The advisory is out. The finding is done.</td><td>Mark published.</td></tr>
-          <tr><th scope="row" class="font-medium">rejected</th><td>Judged invalid.</td><td>Reject, or automatically at the configured missed-count limit.</td></tr>
+          <tr><th scope="row" class="font-medium">rejected</th><td>Judged invalid.</td><td>Reject, or automatically at the configured missed-count limit or when verification cannot attempt a stub.</td></tr>
           <tr><th scope="row" class="font-medium">duplicate</th><td>Repeats an existing finding.</td><td>Automatically by <code>finding-dedup</code>.</td></tr>
           <tr><th scope="row" class="font-medium">not_security</th><td>A real bug that is not a security issue.</td><td>Not a security bug.</td></tr>
         </tbody>

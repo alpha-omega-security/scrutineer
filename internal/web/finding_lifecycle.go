@@ -40,8 +40,6 @@ func findingLifecycleSteps(status db.FindingLifecycle) []lifecycleStep {
 
 const lifecycleGuideTitle = "How findings move"
 
-// findingLifecycleGuide renders the static diagram of finding statuses and
-// the transitions between them.
 func (s *Server) findingLifecycleGuide(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "finding_lifecycle.html", map[string]any{pageTitleKey: lifecycleGuideTitle})
 }

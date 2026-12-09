@@ -15,7 +15,7 @@
           hx-post="/scans/resume-paused?repository={{.Repo.ID}}" hx-swap="none"
           hx-confirm="Resume all {{.PausedScans}} paused scan(s) on {{.Repo.Name}}?">
       <button type="submit" class="btn-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
-        <i data-lucide="play"></i> {{template "model_job_marker"}} Resume all ({{.PausedScans}})
+        <i data-lucide="play"></i> Resume all ({{.PausedScans}}) {{template "model_job_marker"}}
       </button>
     </form>
     {{end}}
@@ -24,7 +24,7 @@
           hx-post="/scans/retry-failed?repository={{.Repo.ID}}" hx-swap="none"
           hx-confirm="Re-enqueue every failed scan on this repository? Candidate scans are excluded and are retried one at a time.">
       <button type="submit" class="btn-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
-        <i data-lucide="refresh-cw"></i> {{template "model_job_marker"}} Retry failed ({{.FailedScans}})
+        <i data-lucide="refresh-cw"></i> Retry failed ({{.FailedScans}}) {{template "model_job_marker"}}
       </button>
     </form>
     {{end}}

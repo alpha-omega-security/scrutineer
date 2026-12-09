@@ -84,6 +84,7 @@ stateDiagram-v2
     enriched --> rejected: Reject (manual)
     triaged --> rejected: Reject (manual)
     new --> rejected: missed-count limit (automatic)
+    new --> rejected: verification cannot attempt a stub (automatic)
     new --> duplicate: finding-dedup (automatic)
     new --> not_security: Not a security bug (manual)
     enriched --> not_security: Not a security bug (manual)
@@ -97,6 +98,8 @@ stateDiagram-v2
     reported --> fixed: Fixed upstream (manual)
     new --> fixed: default-branch verification or revalidation (automatic)
 ```
+
+The automatic moves are drawn from **new** only. The missed-count limit also rejects **enriched**, **triaged** and never-reported **ready** findings, stub rejection also applies to **enriched** and **triaged**, and `finding-dedup` and the automatic move to **fixed** apply to any finding that is not already fixed, published, rejected, duplicate or not_security.
 
 The app shows the same diagram at `/findings/lifecycle`. Buttons marked with the sparkles icon start a model scan and use tokens.
 
