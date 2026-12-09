@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"slices"
 
 	"scrutineer/internal/db"
@@ -35,4 +36,10 @@ func findingLifecycleSteps(status db.FindingLifecycle) []lifecycleStep {
 		steps = append(steps, lifecycleStep{Name: string(s), State: state})
 	}
 	return steps
+}
+
+const lifecycleGuideTitle = "How findings move"
+
+func (s *Server) findingLifecycleGuide(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "finding_lifecycle.html", map[string]any{pageTitleKey: lifecycleGuideTitle})
 }

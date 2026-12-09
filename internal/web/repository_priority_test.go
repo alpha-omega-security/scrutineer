@@ -383,7 +383,7 @@ func TestRepoPrioritiesInventoryActions(t *testing.T) {
 			}
 			row := requireRepoListRow(t, priorityTestPage(t, s, ""), repo.ID)
 			lastCell := row[strings.LastIndex(row, "<td>"):]
-			for _, want := range []string{" " + label + "</button>", fmt.Sprintf(`action="/repositories/%d/skill-scan"`, repo.ID), fmt.Sprintf(`name="skill_id" value="%d"`, skill.ID)} {
+			for _, want := range []string{" " + label + " ", fmt.Sprintf(`action="/repositories/%d/skill-scan"`, repo.ID), fmt.Sprintf(`name="skill_id" value="%d"`, skill.ID)} {
 				if !strings.Contains(lastCell, want) {
 					t.Fatalf("missing %q in rightmost column: %s", want, lastCell)
 				}

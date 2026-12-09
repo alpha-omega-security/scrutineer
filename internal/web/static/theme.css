@@ -514,3 +514,17 @@ pre.skill-src code { background: none; padding: 0; }
 /* A status past intake is filled but quiet, so severity and the primary
    action stay the loudest things on the row. */
 .status-active { background: color-mix(in oklch, var(--foreground) 10%, transparent); color: var(--foreground); border-color: transparent; }
+
+/* Marks a button that starts a model scan and uses tokens. Kept subtle so it
+   reads as a cue next to the label rather than a second icon competing with it. */
+.model-job { opacity: 0.75; flex-shrink: 0; display: inline-block; vertical-align: -0.125em; }
+
+/* Model job tooltips carry the token warning. Let long ones wrap instead of
+   being cut off at one line. Show them on keyboard focus too. */
+[data-model-job][data-tooltip]::before { white-space: normal; text-overflow: clip; width: max-content; }
+[data-model-job][data-tooltip]:focus-visible:not(:hover)::before {
+  display: block; visibility: visible; opacity: 1;
+  --tw-scale-x: 100%; --tw-scale-y: 100%; --tw-translate-y: 0;
+  scale: var(--tw-scale-x) var(--tw-scale-y);
+  translate: var(--tw-translate-x) var(--tw-translate-y);
+}

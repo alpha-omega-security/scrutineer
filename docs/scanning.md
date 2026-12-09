@@ -66,6 +66,43 @@ Each finding from the `security-deep-dive` skill starts at **new** and moves thr
 7. **fixed** -- patch available. Click "Mark published" to issue the advisory
 8. **published** -- done
 
+```mermaid
+stateDiagram-v2
+    [*] --> new
+    new --> enriched: verify or revalidate confirms (model job)
+    new --> triaged: Mark triaged (manual)
+    enriched --> triaged: Mark triaged (manual)
+    triaged --> ready: Mark ready with a saved draft (manual)
+    ready --> reported: Mark as reported (manual)
+    ready --> reported: VINCE submission (automatic)
+    reported --> acknowledged: Acknowledged (manual)
+    acknowledged --> fixed: Mark fixed (manual)
+    fixed --> published: Mark published (manual)
+    published --> [*]
+
+    new --> rejected: Reject (manual)
+    enriched --> rejected: Reject (manual)
+    triaged --> rejected: Reject (manual)
+    new --> rejected: missed-count limit (automatic)
+    new --> rejected: verification cannot attempt a stub (automatic)
+    new --> duplicate: finding-dedup (automatic)
+    new --> not_security: Not a security bug (manual)
+    enriched --> not_security: Not a security bug (manual)
+    triaged --> not_security: Not a security bug (manual)
+    not_security --> new: Reopen (manual)
+
+    new --> fixed: Fixed upstream (manual)
+    enriched --> fixed: Fixed upstream (manual)
+    triaged --> fixed: Fixed upstream (manual)
+    ready --> fixed: Fixed upstream (manual)
+    reported --> fixed: Fixed upstream (manual)
+    new --> fixed: default-branch verification or revalidation (automatic)
+```
+
+The automatic moves are drawn from **new** only. The missed-count limit also rejects **enriched**, **triaged** and never-reported **ready** findings, stub rejection also applies to **enriched** and **triaged**, and `finding-dedup` and the automatic move to **fixed** apply to any finding that is not already fixed, published, rejected, duplicate or not_security.
+
+The app shows the same diagram at `/findings/lifecycle`. Buttons marked with the sparkles icon start a model scan and use tokens.
+
 When upstream has already fixed the issue, click "Fixed upstream" from any status before **acknowledged** to jump straight to **fixed** without generating or sending a report.
 
 When a finding is a real bug but not a security issue, click "Not a security bug" from **new**, **enriched** or **triaged**. The finding moves to **not_security**, which keeps it out of the disclosure path and the default Open view, so it can be fixed with an ordinary public issue or pull request. Pick "not_security" from the status menu on the Findings page, or open `/findings?status=not_security`, to list them, and click "Reopen" to put one back at **new**. Exports treat it like a rejected finding: SARIF suppresses it, CSAF marks it `known_not_affected`, OSV marks it withdrawn, VINCE and Akrites refuse it, and the federation claim-check does not match it.

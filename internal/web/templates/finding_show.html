@@ -64,6 +64,7 @@
   </li>
   {{end}}
 </ol>
+<p class="-mt-3 mb-5 text-xs text-muted-foreground"><a href="/findings/lifecycle" class="inline-flex items-center gap-1 hover:text-foreground"><i data-lucide="info" class="size-3.5"></i> How findings move</a></p>
 {{end}}
 
 {{if $f.Labels}}
@@ -625,8 +626,8 @@
         </button>
         {{else}}
         <form method="post" action="/findings/{{$f.ID}}/reattack" hx-post="/findings/{{$f.ID}}/reattack" hx-swap="none">
-          <button type="submit" class="btn-sm-outline">
-            <i data-lucide="shield-check"></i> Re-attack patch
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+            <i data-lucide="shield-check"></i> Re-attack patch {{template "model_job_marker"}}
           </button>
         </form>
         {{end}}
@@ -731,8 +732,8 @@ git commit -m "fix: {{$f.Title}}"</pre>
         <input type="hidden" name="finding_ids" value="{{$f.ID}}">
         <input class="input max-w-xs" type="text" name="ref" required
                placeholder="fix branch, tag, or commit">
-        <button type="submit" class="btn-sm-outline">
-          <i data-lucide="git-compare"></i> Validate fix
+        <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+          <i data-lucide="git-compare"></i> Validate fix {{template "model_job_marker"}}
         </button>
       </form>
     </section>
@@ -750,7 +751,7 @@ git commit -m "fix: {{$f.Title}}"</pre>
     <section class="pb-4 grid gap-3">
       <div class="flex items-center gap-2">
         <form method="post" action="/findings/{{$f.ID}}/exposure" hx-post="/findings/{{$f.ID}}/exposure" hx-swap="none" hx-confirm="Run exposure on up to 10 dependents? This can enqueue up to 10 full scans.">
-          <button type="submit" class="btn-sm-outline">Run exposure on top-10 dependents</button>
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">Run exposure on top-10 dependents {{template "model_job_marker"}}</button>
         </form>
         <span class="text-xs text-muted-foreground">
           Clones each dependent and audits whether this finding is reachable in its code.

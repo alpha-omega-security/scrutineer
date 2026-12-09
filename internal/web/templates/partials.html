@@ -1,3 +1,7 @@
+{{/* model_job_marker flags a button that starts a model scan and uses tokens.
+     Every such button also carries data-model-job (enforced by TestModelJobButtonsAreMarked). */}}
+{{define "model_job_marker"}}<i data-lucide="sparkles" class="model-job size-3.5" aria-hidden="true"></i><span class="sr-only">uses model tokens</span>{{end}}
+
 {{define "crumbs"}}
 <ol class="text-muted-foreground flex flex-wrap items-center gap-1.5 text-sm sm:gap-2.5 mb-2">
   {{range $i, $c := .}}

@@ -38,8 +38,8 @@
           <div role="menu" id="skill-menu">
             {{range .Skills}}
               <button type="submit" role="menuitem" name="skill_id" value="{{.ID}}"
-                      data-tooltip="{{.Description}}">
-                {{.Name}}
+                      data-model-job data-tooltip="{{.Description}} Starts a model scan and uses tokens.">
+                {{.Name}} {{template "model_job_marker"}}
                 {{if .OutputKind}}<span class="text-muted-foreground ml-auto text-xs">{{.OutputKind}}</span>{{end}}
               </button>
             {{end}}
@@ -51,15 +51,15 @@
     <form method="post" action="/repositories/{{.Repo.ID}}/scan"
           hx-post="/repositories/{{.Repo.ID}}/scan" hx-swap="none" class="flex items-center gap-2">
       <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-      <button class="btn" type="submit"><i data-lucide="play"></i> New scan</button>
+      <button class="btn" type="submit" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> New scan {{template "model_job_marker"}}</button>
     </form>
     <form method="post" action="/repositories/{{.Repo.ID}}/scan"
           hx-post="/repositories/{{.Repo.ID}}/scan" hx-swap="none" class="flex items-center gap-2">
       <input type="hidden" name="rescan_mode" value="diff">
       <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-      <button class="btn-outline" type="submit"
-              data-tooltip="Scan changes since each scan's latest compatible baseline. Asks for confirmation first when a scan would run as a full scan instead: no usable baseline, no new commits, or a diff over the size limits.">
-        <i data-lucide="git-compare-arrows"></i> Diff rescan
+      <button class="btn-outline" type="submit" data-model-job
+              data-tooltip="Scan changes since each scan's latest compatible baseline. Asks for confirmation first when a scan would run as a full scan instead: no usable baseline, no new commits, or a diff over the size limits. Starts a model scan and uses tokens.">
+        <i data-lucide="git-compare-arrows"></i> Diff rescan {{template "model_job_marker"}}
       </button>
     </form>
     <div class="dropdown-menu">
@@ -290,7 +290,7 @@
               hx-post="/repositories/{{.Repo.ID}}/scan-all" hx-swap="none"
               hx-confirm="Enqueue a deep-dive scan for all {{len .Subprojects}} subproject(s)?" class="flex items-center gap-2">
           <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-          <button type="submit" class="btn-sm-outline"><i data-lucide="play"></i> Scan all</button>
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan all {{template "model_job_marker"}}</button>
         </form>
       </div>
       <p class="text-sm text-muted-foreground mb-2">Detected packages in this repository, including any root package with code outside its subprojects. Root scans retain the whole repository and its build configuration.</p>
@@ -314,7 +314,7 @@
             <td>
               <form method="post" action="/repositories/{{$repoID}}/scan" hx-post="/repositories/{{$repoID}}/scan" hx-swap="none">
                 <input type="hidden" name="sub_path" value="{{.ScanSubPath}}">
-                <button type="submit" class="btn-sm-outline"><i data-lucide="play"></i> Scan</button>
+                <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan {{template "model_job_marker"}}</button>
               </form>
             </td>
           </tr>
@@ -384,8 +384,8 @@
               hx-post="/repositories/{{.Repo.ID}}/verify-all{{if .Category}}?category={{.Category}}{{end}}"
               hx-swap="none"
               hx-confirm="Enqueue a verification scan for {{.NewFindingCount}} finding(s) awaiting verification?">
-          <button type="submit" class="btn-outline">
-            <i data-lucide="shield-check"></i> Verify all new ({{.NewFindingCount}})
+          <button type="submit" class="btn-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+            <i data-lucide="shield-check"></i> Verify all new ({{.NewFindingCount}}) {{template "model_job_marker"}}
           </button>
         </form>
       {{end}}
@@ -592,7 +592,7 @@
             <td class="text-muted-foregroundbreak-all">{{if .Requirement}}{{.Requirement}}{{else}}-{{end}}{{if .RequirementUnresolved}} <span class="badge-outline" data-tooltip="{{if .RequirementResolution}}{{.RequirementResolution}}{{else}}Requirement contains an unresolved manifest expression{{end}}">unresolved</span>{{end}}</td>
             <td class="text-muted-foreground">{{.DependencyType}}</td>
             <td class="text-muted-foreground text-xs">{{range $i, $m := .Manifests}}{{if $i}}, {{end}}{{$u := locurl $.Repo.ID $.DepsCommit $m}}{{if $u}}<a href="{{$u}}" class="hover:underline break-all">{{$m}}</a>{{else}}{{$m}}{{end}}{{end}}</td>
-            <td>{{if .PURL}}{{$rid := lookup $.KnownPURLs .PURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependencies/{{.ID}}/scan" hx-post="/dependencies/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository" data-tooltip="Import repository"><i data-lucide="import"></i></button></form>{{end}}{{end}}</td>
+            <td>{{if .PURL}}{{$rid := lookup $.KnownPURLs .PURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependencies/{{.ID}}/scan" hx-post="/dependencies/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository (uses model tokens)" data-model-job data-tooltip="Import repository. Starts a model scan and uses tokens."><i data-lucide="import"></i>{{template "model_job_marker"}}</button></form>{{end}}{{end}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -744,7 +744,7 @@
           <td class="text-muted-foreground">{{.LatestVersion}}</td>
           <td class="text-muted-foreground">{{bignum .Downloads}}</td>
           <td class="text-muted-foreground">{{bignum .DependentRepos}} repos</td>
-          <td>{{if .RepositoryURL}}{{$rid := lookup $.KnownURLs .RepositoryURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependents/{{.ID}}/scan" hx-post="/dependents/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository" data-tooltip="Import repository"><i data-lucide="import"></i></button></form>{{end}}{{end}}</td>
+          <td>{{if .RepositoryURL}}{{$rid := lookup $.KnownURLs .RepositoryURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependents/{{.ID}}/scan" hx-post="/dependents/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository (uses model tokens)" data-model-job data-tooltip="Import repository. Starts a model scan and uses tokens."><i data-lucide="import"></i>{{template "model_job_marker"}}</button></form>{{end}}{{end}}</td>
         </tr>
       {{end}}
       </tbody>
