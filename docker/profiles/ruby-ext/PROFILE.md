@@ -40,8 +40,12 @@ pass misses, on top of the C/Ruby audit above.
   other. Use it through its shims (`/usr/local/ruby-asan-40/shims`, `GEM_HOME=/work/.gem-40`; rule
   below); `ruby4` runs a one-off 4.0 command.
 - **`/usr/bin/ruby` — stock Ruby (apt).** Uninstrumented and fast; use it for reading-speed
-  Ruby-level work and as the **valgrind** target, through its shims (`/usr/local/ruby-stock/shims`,
-  `GEM_HOME=/work/.gem-stock`). Never run valgrind against the ASan ruby.
+  Ruby-level work, through its shims (`/usr/local/ruby-stock/shims`, `GEM_HOME=/work/.gem-stock`).
+- **`/usr/local/ruby-plain` (3.4.9) and `/usr/local/ruby-plain-40` (4.0.6), the valgrind targets.**
+  Uninstrumented builds of the same two versions as the ASan rubies, compiled with Ruby's own
+  memcheck annotations so its conservative GC stays quiet under valgrind with `ruby.supp`. Use them through their
+  shims (`/usr/local/ruby-plain/shims`, `GEM_HOME=/work/.gem-plain`; `/usr/local/ruby-plain-40/shims`,
+  `GEM_HOME=/work/.gem-plain-40`). Never run valgrind against the ASan rubies or the stock one.
 - `/opt/ruby-src` — the Ruby source tree the ASan build came from. Cross-reference C-API
   semantics here when triaging (`include/ruby/**`, `string.c`, `gc.c`).
 - `/opt/ruby-src-40`, the Ruby 4.0 source tree. Compare against `/opt/ruby-src` (3.4) when a layout
@@ -51,7 +55,7 @@ pass misses, on top of the C/Ruby audit above.
 **Every interpreter other than the default `ruby` is used through its shims, in its own copy of the
 tree, inside a subshell.** The shims (`ruby`/`gem`/`bundle`/`bundler`/`rake` wrappers) pin that
 interpreter's `GEM_HOME` and put it first on PATH for every command run through them, so nothing loads
-another interpreter's gems; the plain ones (stock, ruby-build) also drop the session's sanitizer
+another interpreter's gems; the uninstrumented ones (stock, plain, ruby-build) also drop the session's sanitizer
 `CFLAGS`/`LDFLAGS` (which cc-rs reads). A tool an interpreter lacks fails its
 shim loudly rather than falling through to another interpreter's; `gem install` it through that `gem`
 shim. The copy matters because the extension in `src` is the 3.4 ASan build: `bundle install` never
@@ -61,7 +65,7 @@ MiB noexec tmpfs). The subshell ends the PATH change with the work, so later ASa
 run under the wrong interpreter:
 
 ```bash
-( export PATH=/usr/local/ruby-asan-40/shims:$PATH     # or /usr/local/ruby-stock/shims, or /work/ruby-<x.y.z>/shims
+( export PATH=/usr/local/ruby-asan-40/shims:$PATH     # or the stock, plain or /work/ruby-<x.y.z> shims
   rm -rf /work/src-40 && cp -a src /work/src-40 && cd /work/src-40
   bundle install && rake clean compile                # or: cd ext/<n> && make clean; ruby extconf.rb && make
   bundle exec ruby /tmp/poc.rb )
@@ -159,25 +163,31 @@ UBSAN_OPTIONS=
 ```
 
 If a confusing crash looks like a GC/ASan artifact rather than a gem bug (a free deep inside
-`gc.c` with no extension frame), say so and cross-check with valgrind on the stock ruby.
+`gc.c` with no extension frame), say so and cross-check with valgrind on the plain ruby of the same ABI.
 
-## valgrind fallback (stock ruby only)
+## valgrind fallback (plain rubies only)
 
 When the ASan build won't compile the extension, or the gem ships a precompiled/fat binary,
-fall back to memcheck on the **stock** interpreter. Build (or unpack) the extension for it in its own
-copy through the stock shims (the shims rule above, with `/usr/local/ruby-stock/shims` and
-`/work/src-stock`), then run valgrind on the interpreter binary with the stock `GEM_HOME` set by hand,
-because valgrind does not follow a shim's `exec` (`RUBY_FREE_AT_EXIT=1` stays: it makes Ruby free its
-heap at exit so the leak check reports the gem's leaks, not the interpreter's):
+fall back to memcheck on the **plain** interpreter of the ABI under test: `/usr/local/ruby-plain`
+for 3.4, `/usr/local/ruby-plain-40` for 4.0. A precompiled gem ships one binary per Ruby minor, so
+run each binary it ships on its own ABI. Build (or unpack) the extension for it in its own copy
+through that interpreter's shims (the shims rule above, with `/usr/local/ruby-plain/shims` and
+`/work/src-plain`, or the `-40` pair), then run valgrind on the interpreter binary with its `GEM_HOME`
+set by hand, because valgrind does not follow a shim's `exec` (`RUBY_FREE_AT_EXIT=1` stays: it makes
+Ruby free its heap at exit so the leak check reports the gem's leaks, not the interpreter's):
 
 ```bash
-GEM_HOME=/work/.gem-stock \
+GEM_HOME=/work/.gem-plain \
   valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp \
-           --leak-check=full --error-exitcode=99 \
-           /usr/bin/ruby /tmp/poc.rb
+           --leak-check=full --redzone-size=128 \
+           /usr/local/ruby-plain/bin/ruby /tmp/poc.rb
 ```
 
-The suppression file silences conservative-GC false positives; extend it with
+The evidence is a report with a frame in the extension's `.so`, not the exit status: these builds
+report 0 errors on `puts 1`, so a report with no extension frame is the interpreter's and says nothing
+about the gem. `--redzone-size=128` keeps an overflow wider than memcheck's 16-byte default redzone
+from corrupting valgrind's own allocator, which otherwise aborts the run after the first reports. The
+suppression file silences the conservative-GC reads Ruby's annotations leave; extend it with
 `--gen-suppressions=all` if GC noise drowns a run. valgrind is slower and noisier than ASan —
 prefer ASan; reach for valgrind as the no-rebuild safety net.
 
