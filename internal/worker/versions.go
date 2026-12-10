@@ -191,7 +191,12 @@ func parseToolVersions(out string) RunnerToolVersions {
 
 // backendVersions caches the agent CLI version per runner image digest: a
 // digest names immutable content, and each probe starts a container.
-var backendVersions sync.Map
+// backendProbeMu is held across the probe, so scans starting together on a new
+// image run one probe container and then read its result.
+var (
+	backendVersions sync.Map
+	backendProbeMu  sync.Mutex
+)
 
 const backendVersionTimeout = 15 * time.Second
 
@@ -206,9 +211,14 @@ func backendVersion(ctx context.Context, rt ContainerRuntime, image, digest, bin
 	if v, ok := backendVersions.Load(key); ok {
 		return v.(string)
 	}
+	backendProbeMu.Lock()
+	defer backendProbeMu.Unlock()
+	if v, ok := backendVersions.Load(key); ok {
+		return v.(string)
+	}
 	ctx, cancel := context.WithTimeout(ctx, backendVersionTimeout)
 	defer cancel()
-	args := runtimeRunArgs(rt, "--rm", "--entrypoint", bin, "--", image, "--version")
+	args := runtimeRunArgs(rt, "--rm", "--network", "none", "--entrypoint", bin, "--", image, "--version")
 	out, err := exec.CommandContext(ctx, runtimeBin(rt), args...).Output()
 	v := versionRe.FindString(string(out))
 	if err != nil || v == "" {

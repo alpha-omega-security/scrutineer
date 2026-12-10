@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"testing"
+	"time"
 
 	"scrutineer/internal/db"
 )
@@ -197,6 +199,65 @@ func TestBackendVersionProbesImageOncePerDigest(t *testing.T) {
 	log := readFakeContainerLog(t, logPath)
 	if strings.Count(log, "\n") != 1 || !strings.Contains(log, "--entrypoint claude -- runner:1 --version") {
 		t.Errorf("runtime log = %q, want one --version run of runner:1", log)
+	}
+}
+
+// A second scan on the same image waits for the probe in flight and reads its
+// result instead of starting another container.
+func TestBackendVersionProbesOneImageAtATime(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "runtime.log")
+	release := filepath.Join(dir, "release")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	runtime := writeFakeBin(t, dir, "fake-runtime", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+logPath+"\nwhile [ ! -f "+release+" ]; do sleep 0.01; done\necho '2.1.335 (Claude Code)'\n")
+	rt := ContainerRuntime{Bin: runtime}
+	probe := func() <-chan string {
+		out := make(chan string, 1)
+		go func() { out <- backendVersion(context.Background(), rt, "runner:1", "sha256:one-at-a-time", "claude") }()
+		return out
+	}
+	probes := func() int {
+		b, _ := os.ReadFile(logPath)
+		return strings.Count(string(b), "\n")
+	}
+
+	first := probe()
+	waitUntil(t, func() bool { return probes() == 1 })
+	second := probe()
+	waitUntil(t, func() bool { return probes() == 2 || blockedOnBackendProbeLock() })
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []string{<-first, <-second} {
+		if got != "2.1.335" {
+			t.Errorf("backendVersion = %q, want 2.1.335", got)
+		}
+	}
+	log := readFakeContainerLog(t, logPath)
+	if strings.Count(log, "\n") != 1 || !strings.Contains(log, "--network none") {
+		t.Errorf("runtime log = %q, want one probe with networking disabled", log)
+	}
+}
+
+// blockedOnBackendProbeLock reports whether a goroutine waits for the probe
+// mutex inside backendVersion.
+func blockedOnBackendProbeLock() bool {
+	var b strings.Builder
+	_ = pprof.Lookup("goroutine").WriteTo(&b, 2)
+	for g := range strings.SplitSeq(b.String(), "\n\n") {
+		if strings.Contains(g, "Mutex).Lock") && strings.Contains(g, "worker.backendVersion(") {
+			return true
+		}
+	}
+	return false
+}
+
+func waitUntil(t *testing.T, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not reached")
+		}
 	}
 }
 
