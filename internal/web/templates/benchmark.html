@@ -97,7 +97,7 @@
   <h3 class="text-base font-semibold">Configurations</h3>
   <a class="btn-sm-outline" href="/benchmark/comparison.csv?skill={{.Skill}}&amp;model={{.Model}}&amp;harness={{.Harness}}"><i data-lucide="download"></i> Export CSV</a>
 </div>
-<p class="text-sm text-muted-foreground mb-4">Every done or failed full scan of these repositories, grouped by skill, backend and its version, model, effort, skills SHA and runner image. Recall and unmatched findings count the done runs only, unmatched findings may still be valid, and spend adds up every run. Reads the latest {{.ScanCap}} scans.</p>
+<p class="text-sm text-muted-foreground mb-4">Every done or failed full scan of these repositories, grouped by skill, backend, model, effort and skills SHA. Recall and unmatched findings count the done runs only, unmatched findings may still be valid, and spend adds up every run. Reads the latest {{.ScanCap}} scans.</p>
 {{if .Configs}}
 {{if .Truncated}}
 <div class="alert mb-4" role="status">
@@ -111,6 +111,12 @@
   <section>Some configurations analysed other repository commits than most, or ran them a different number of times, so their recall is not measured on the same runs. They are marked under Commits.</section>
 </div>
 {{end}}
+{{if .RunnersDiffer}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>Some configurations ran on more than one runner image, so their runs may not all have used the same agent CLI version. They are marked under Runner.</section>
+</div>
+{{end}}
 <table class="table w-full">
   <thead><tr>
     <th>Skill</th>
@@ -118,7 +124,7 @@
     <th>Model</th>
     <th>Effort</th>
     <th>Skills SHA</th>
-    <th>Runner image</th>
+    <th>Runner</th>
     <th class="text-right">Runs</th>
     <th class="text-right">Failed</th>
     <th class="text-right">Recall</th>
@@ -135,11 +141,11 @@
   {{range .Configs}}
     <tr>
       <td>{{.Skill}}</td>
-      <td>{{or .Backend "unknown"}}{{with .BackendVersion}} {{.}}{{end}}</td>
+      <td>{{or .Backend "unknown"}}</td>
       <td>{{.Model}}</td>
       <td>{{or .Effort "default"}}</td>
       <td>{{if .SkillsSHA}}<code class="text-xs">{{short .SkillsSHA}}</code>{{end}}</td>
-      <td>{{if .RunnerImageDigest}}<code class="text-xs" title="{{.RunnerImageDigest}}">{{short .RunnerImageHex}}</code>{{end}}</td>
+      <td>{{if .Runners}}<details><summary class="cursor-pointer">{{len .Runners}} {{if eq (len .Runners) 1}}runner{{else}}runners{{end}}{{if .RunnersDiffer}} <span class="badge-outline">runners differ</span>{{end}}</summary>{{range .Runners}}<div>{{or .Version "unknown version"}}{{if .Digest}} <code class="text-xs" title="{{.Digest}}">{{short .DigestHex}}</code>{{end}} {{.Runs}} {{if eq .Runs 1}}run{{else}}runs{{end}}</div>{{end}}</details>{{end}}</td>
       <td class="text-right">{{len .Scans}}</td>
       <td class="text-right">{{.Failed}}</td>
       <td class="text-right">{{if .Expected}}{{pct .Recall}}{{else}}unavailable: no done run{{end}}</td>
