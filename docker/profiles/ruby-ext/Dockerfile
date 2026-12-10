@@ -83,7 +83,8 @@ USER root
 # The sanitized interpreter is the default `ruby` (fail toward instrumentation:
 # a plain `bundle install && rake compile` is instrumented without the agent
 # opting in). The stock apt ruby stays at /usr/bin/ruby for fast Ruby-level
-# reading and as the valgrind target (ASan and valgrind cannot be combined).
+# reading. Plain 3.4 and 4.0 builds are the valgrind targets (ASan and valgrind
+# cannot be combined).
 # GEM_HOME mirrors the ruby profile: gems install into the writable, exec-capable
 # /work mount, not the root-owned image gem dir or the noexec /tmp fallback.
 #
@@ -106,9 +107,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # Build toolchain + the headers Ruby links against (openssl, yaml/psych, zlib,
 # ffi, gmp, readline, ncurses, gdbm). gdb/strace/valgrind for triage. The apt
-# `ruby` is the BASERUBY both from-source builds pin (--with-baseruby) and the
-# stock interpreter for fast reads / valgrind; ruby-dev lets it build a gem
-# in-place for a valgrind run. wget fetches rustup-init.
+# `ruby` is the BASERUBY every from-source build pins (--with-baseruby) and the
+# stock interpreter for fast reads; ruby-dev lets it build a gem in-place.
+# valgrind also ships the memcheck.h the plain builds compile against. wget
+# fetches rustup-init.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential autoconf bison patch git pkg-config wget ca-certificates \
         gdb strace valgrind \
@@ -193,6 +195,29 @@ RUN chmod +x /usr/local/bin/build-asan-ruby \
  && build-asan-ruby "${RUBY_GIT_REF}"    /usr/local/ruby-asan    /opt/ruby-src
 RUN build-asan-ruby "${RUBY_GIT_REF_40}" /usr/local/ruby-asan-40 /opt/ruby-src-40
 
+# Plain (uninstrumented) 3.4 and 4.0, the valgrind targets. configure finds valgrind/memcheck.h and compiles in
+# Ruby's own memcheck annotations, which the apt Ruby is built without, so the only GC noise left is the few
+# conservative stack-scan contexts ruby.supp silences. A precompiled gem ships one binary per Ruby minor, so each ABI needs its own.
+COPY <<'SH' /usr/local/bin/build-plain-ruby
+#!/bin/sh
+# build-plain-ruby <git-ref> <install-prefix>
+set -eux
+src="$(mktemp -d)"
+git clone --depth 1 --branch "$1" "$RUBY_GIT_URL" "$src"
+cd "$src"
+./autogen.sh
+./configure --prefix="$2" --with-baseruby=/usr/bin/ruby --disable-install-doc optflags="-O1 -g" debugflags="-g3"
+grep -q '^#define HAVE_VALGRIND_MEMCHECK_H 1' .ext/include/*/ruby/config.h \
+    || { echo "ruby-ext: $1 configured without valgrind/memcheck.h"; exit 1; }
+make -j"$(nproc)"
+make install
+cd /
+rm -rf "$src"
+SH
+RUN chmod +x /usr/local/bin/build-plain-ruby \
+ && build-plain-ruby "${RUBY_GIT_REF}"    /usr/local/ruby-plain \
+ && build-plain-ruby "${RUBY_GIT_REF_40}" /usr/local/ruby-plain-40
+
 # Per-interpreter shims (ruby-shims): GEM_HOME pinned, its bin first on PATH, tools resolved from the prefix or
 # that GEM_HOME, so a session on one interpreter never loads another's gems. Select one by prepending its shims dir.
 COPY <<'SHIMS' /usr/local/bin/ruby-shims
@@ -223,6 +248,8 @@ SHIMS
 RUN chmod +x /usr/local/bin/ruby-shims \
  && ruby-shims asan  /usr/local/ruby-asan-40 /work/.gem-40 \
  && ruby-shims plain /usr /work/.gem-stock /usr/local/ruby-stock/shims \
+ && ruby-shims plain /usr/local/ruby-plain    /work/.gem-plain \
+ && ruby-shims plain /usr/local/ruby-plain-40 /work/.gem-plain-40 \
  && ln -s /usr/local/ruby-asan-40/shims/ruby /usr/local/bin/ruby4
 
 # Rust for rb-sys / Cargo-native gems. Minimal stable (default) + the pinned
@@ -261,16 +288,15 @@ RUN env -u GEM_HOME /usr/bin/gem install --no-document -n /usr/local/bin \
         brakeman -v "${BRAKEMAN_VERSION}" \
  && brakeman --version
 
-# Conservative-GC valgrind suppressions (memcheck on the STOCK ruby, never the
-# ASan one). A starting set — extend it as real runs surface GC false positives.
+# Conservative-GC valgrind suppressions (memcheck on the plain rubies, never the
+# ASan ones). A starting set: extend it as real runs surface GC false positives.
 COPY <<'SUPP' /usr/local/share/ruby-ext/ruby.supp
-# Valgrind/memcheck suppressions for the STOCK ruby (/usr/bin/ruby) in the
-# ruby-ext profile. Use these only on the stock interpreter — never the ASan
-# build, which cannot run under valgrind.
+# Valgrind/memcheck suppressions for the plain rubies (/usr/local/ruby-plain,
+# /usr/local/ruby-plain-40) in the ruby-ext profile. Never the ASan builds,
+# which cannot run under valgrind.
 #
 #   valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp \
-#            --leak-check=full --error-exitcode=99 \
-#            /usr/bin/ruby /tmp/poc.rb
+#            /usr/local/ruby-plain/bin/ruby /tmp/poc.rb
 #
 # Ruby's GC is conservative: it scans the C stack and registers for anything
 # that looks like a VALUE, so memcheck flags those reads as use-of-uninitialised
@@ -356,7 +382,7 @@ ENV CFLAGS="-fsanitize=address -fsanitize=undefined -fno-sanitize-recover=undefi
 # The install dir and Rust caches must stay writable for the non-root host uid
 # the scan runs as, so mkmf/cargo can build extensions in place. The container
 # is ephemeral and --rm'd after the scan, so the blast radius is zero.
-RUN chmod -R a+rwX /usr/local/ruby-asan /usr/local/ruby-asan-40 "$RUSTUP_HOME" "$CARGO_HOME" \
+RUN chmod -R a+rwX /usr/local/ruby-asan /usr/local/ruby-asan-40 /usr/local/ruby-plain /usr/local/ruby-plain-40 "$RUSTUP_HOME" "$CARGO_HOME" \
  && ruby -v 2>&1 | grep -q "ruby 3.4" \
  && ruby4 -v 2>&1 | grep -q "ruby 4.0" \
  && test "$(/usr/local/ruby-asan-40/shims/gem env gemdir)" = /work/.gem-40 \
@@ -364,6 +390,12 @@ RUN chmod -R a+rwX /usr/local/ruby-asan /usr/local/ruby-asan-40 "$RUSTUP_HOME" "
  && /usr/local/ruby-asan-40/shims/rake --version \
  && test "$(/usr/local/ruby-stock/shims/gem env gemdir)" = /work/.gem-stock \
  && /usr/local/ruby-stock/shims/ruby -v \
+ && /usr/local/ruby-plain/shims/ruby -v 2>&1 | grep -q "ruby 3.4" \
+ && /usr/local/ruby-plain-40/shims/ruby -v 2>&1 | grep -q "ruby 4.0" \
+ && test "$(/usr/local/ruby-plain/shims/gem env gemdir)" = /work/.gem-plain \
+ && test "$(/usr/local/ruby-plain-40/shims/gem env gemdir)" = /work/.gem-plain-40 \
+ && valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp /usr/local/ruby-plain/bin/ruby -e "puts 1" 2>&1 | grep -q "ERROR SUMMARY: 0 errors from 0 contexts" \
+ && valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp /usr/local/ruby-plain-40/bin/ruby -e "puts 1" 2>&1 | grep -q "ERROR SUMMARY: 0 errors from 0 contexts" \
  && ldd /usr/local/ruby-asan/bin/ruby | grep -q libasan \
  && ldd /usr/local/ruby-asan-40/bin/ruby | grep -q libasan \
  && /usr/bin/ruby -v && valgrind --version && cargo --version
