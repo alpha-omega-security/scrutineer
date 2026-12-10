@@ -394,6 +394,8 @@ RUN chmod -R a+rwX /usr/local/ruby-asan /usr/local/ruby-asan-40 /usr/local/ruby-
  && /usr/local/ruby-plain-40/shims/ruby -v 2>&1 | grep -q "ruby 4.0" \
  && test "$(/usr/local/ruby-plain/shims/gem env gemdir)" = /work/.gem-plain \
  && test "$(/usr/local/ruby-plain-40/shims/gem env gemdir)" = /work/.gem-plain-40 \
+ && valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp /usr/local/ruby-plain/bin/ruby -e "puts 1" 2>&1 | grep -q "ERROR SUMMARY: 0 errors from 0 contexts" \
+ && valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp /usr/local/ruby-plain-40/bin/ruby -e "puts 1" 2>&1 | grep -q "ERROR SUMMARY: 0 errors from 0 contexts" \
  && ldd /usr/local/ruby-asan/bin/ruby | grep -q libasan \
  && ldd /usr/local/ruby-asan-40/bin/ruby | grep -q libasan \
  && /usr/bin/ruby -v && valgrind --version && cargo --version
