@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"scrutineer/internal/db"
 )
 
 func TestParseToolVersions(t *testing.T) {
@@ -180,4 +182,54 @@ func readFakeContainerLog(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestBackendVersionProbesImageOncePerDigest(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "runtime.log")
+	runtime := writeFakeBin(t, dir, "fake-runtime", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+logPath+"\necho '2.1.335 (Claude Code)'\n")
+	rt := ContainerRuntime{Bin: runtime}
+	for range 2 {
+		if got := backendVersion(t.Context(), rt, "runner:1", "sha256:probe-once", "claude"); got != "2.1.335" {
+			t.Fatalf("backendVersion = %q, want 2.1.335", got)
+		}
+	}
+	log := readFakeContainerLog(t, logPath)
+	if strings.Count(log, "\n") != 1 || !strings.Contains(log, "--entrypoint claude -- runner:1 --version") {
+		t.Errorf("runtime log = %q, want one --version run of runner:1", log)
+	}
+}
+
+func TestBackendVersionUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "runtime.log")
+	failing := writeFakeBin(t, dir, "fake-runtime", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+logPath+"\nexit 1\n")
+	rt := ContainerRuntime{Bin: failing}
+	if got := backendVersion(t.Context(), rt, "runner:1", "", "claude"); got != "" {
+		t.Errorf("backendVersion without digest = %q, want empty", got)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Errorf("an image without digest was probed, stat err = %v", err)
+	}
+	for range 2 {
+		if got := backendVersion(t.Context(), rt, "runner:1", "sha256:probe-fails", "claude"); got != "" {
+			t.Errorf("backendVersion of a failing probe = %q, want empty", got)
+		}
+	}
+	if log := readFakeContainerLog(t, logPath); strings.Count(log, "\n") != 2 {
+		t.Errorf("runtime log = %q, want a failed probe retried rather than cached", log)
+	}
+}
+
+func TestContainerRunSkillRecordsRunnerProvenanceWhenCloneFails(t *testing.T) {
+	runtime := writeFakeRuntime(t, "#!/bin/sh\ncase \"$*\" in\n  'image inspect'*) echo 'runner@sha256:clone-fails' ;;\n  *--version) echo 'codex-cli 0.173.0' ;;\n  *) exit 1 ;;\nesac\n")
+	d := ContainerRunner{Runtime: ContainerRuntime{Bin: runtime}, Image: "runner:1"}
+	sj := SkillJob{Repo: db.Repository{URL: filepath.Join(t.TempDir(), "missing")}, WorkRoot: t.TempDir()}
+	res, err := d.RunSkill(t.Context(), sj, func(Event) {})
+	if err == nil {
+		t.Fatal("clone of a missing repository succeeded")
+	}
+	if res.RunnerImage != "runner:1" || res.RunnerImageDigest != "sha256:clone-fails" || res.BackendVersion != "0.173.0" {
+		t.Errorf("result = %+v, want the runner provenance recorded before the clone", res)
+	}
 }

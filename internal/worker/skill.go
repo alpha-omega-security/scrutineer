@@ -403,6 +403,10 @@ func (w *Worker) applySkillResult(scan *db.Scan, res SkillResult) {
 		scan.Backend = res.Backend
 		w.DB.Model(scan).Update("backend", res.Backend)
 	}
+	if res.BackendVersion != "" && res.BackendVersion != scan.BackendVersion {
+		scan.BackendVersion = res.BackendVersion
+		w.DB.Model(scan).Update("backend_version", res.BackendVersion)
+	}
 	if res.Provider != "" && res.Provider != scan.Provider {
 		scan.Provider = res.Provider
 		w.DB.Model(scan).Update("provider", res.Provider)

@@ -78,11 +78,19 @@ func (s *Server) benchmark(w http.ResponseWriter, r *http.Request) {
 const benchmarkConfigScanCap = 500
 
 type benchmarkConfig struct {
-	Skill     string
-	Backend   string
-	Model     string
-	Effort    string
-	SkillsSHA string
+	Skill             string
+	Backend           string
+	BackendVersion    string
+	Model             string
+	Effort            string
+	SkillsSHA         string
+	RunnerImageDigest string
+}
+
+// RunnerImageHex drops the digest's algorithm prefix so a shortened digest
+// still shows content.
+func (c benchmarkConfig) RunnerImageHex() string {
+	return strings.TrimPrefix(c.RunnerImageDigest, "sha256:")
 }
 
 // benchmarkConfigRow adds up every completed or failed benchmark scan run
@@ -135,7 +143,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	}
 
 	q := db.ProductionScans(gdb).
-		Select([]string{"id", scanAuditRepositoryID, "status", "commit", "skill_name", "backend", modelColumn, "effort", "skills_repo_sha", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "started_at", "finished_at"}).
+		Select([]string{"id", scanAuditRepositoryID, "status", "commit", "skill_name", "backend", "backend_version", modelColumn, "effort", "skills_repo_sha", "runner_image_digest", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "started_at", "finished_at"}).
 		Where("repository_id IN (?) AND status IN ?", gdb.Model(&db.ExpectedFinding{}).Select("repository_id"), []db.ScanStatus{db.ScanDone, db.ScanFailed}).
 		Where("COALESCE(sub_path, '') = '' AND COALESCE(focus_area, '') = '' AND COALESCE(exploration_mode, '') = '' AND COALESCE(rescan_mode, '') IN ?", []string{"", db.ScanRescanModeFull})
 	q = benchmarkScanFilters(q, skill, model, harness)
@@ -173,7 +181,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	repos := map[benchmarkConfig]map[uint]bool{}
 	inputs := map[benchmarkConfig]map[benchmarkInput]int{}
 	for _, sc := range scans {
-		key := benchmarkConfig{Skill: sc.SkillName, Backend: sc.Backend, Model: sc.Model, Effort: sc.Effort, SkillsSHA: sc.SkillsRepoSHA}
+		key := benchmarkConfig{Skill: sc.SkillName, Backend: sc.Backend, BackendVersion: sc.BackendVersion, Model: sc.Model, Effort: sc.Effort, SkillsSHA: sc.SkillsRepoSHA, RunnerImageDigest: sc.RunnerImageDigest}
 		row := byConfig[key]
 		if row == nil {
 			row = &benchmarkConfigRow{benchmarkConfig: key}
@@ -210,7 +218,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		out = append(out, *row)
 	}
 	slices.SortFunc(out, func(a, b benchmarkConfigRow) int {
-		return cmp.Or(cmp.Compare(a.Skill, b.Skill), cmp.Compare(a.Backend, b.Backend), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Effort, b.Effort), cmp.Compare(a.SkillsSHA, b.SkillsSHA))
+		return cmp.Or(cmp.Compare(a.Skill, b.Skill), cmp.Compare(a.Backend, b.Backend), cmp.Compare(a.BackendVersion, b.BackendVersion), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Effort, b.Effort), cmp.Compare(a.SkillsSHA, b.SkillsSHA), cmp.Compare(a.RunnerImageDigest, b.RunnerImageDigest))
 	})
 	flagDifferingInputs(out)
 	return out, truncated, nil
@@ -246,7 +254,7 @@ func benchmarkInputsDiffer(rows []benchmarkConfigRow) bool {
 const modelColumn = "model"
 
 var benchmarkConfigCSVHeader = []string{
-	"skill", "backend", modelColumn, "effort", "skills_sha", "runs", "failed", "repositories",
+	"skill", "backend", "backend_version", modelColumn, "effort", "skills_sha", "runner_image_digest", "runs", "failed", "repositories",
 	"expected", "matched", "missed", "unmatched", "recall", "cost_usd", "total_tokens", "duration_seconds", "commits", "inputs_differ", "truncated", "scan_ids",
 }
 
@@ -285,7 +293,7 @@ func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) 
 			recall = strconv.FormatFloat(row.Recall, 'f', 4, 64)
 		}
 		_ = cw.Write([]string{
-			csvGuardCell(row.Skill), csvGuardCell(row.Backend), csvGuardCell(row.Model), csvGuardCell(row.Effort), csvGuardCell(row.SkillsSHA),
+			csvGuardCell(row.Skill), csvGuardCell(row.Backend), csvGuardCell(row.BackendVersion), csvGuardCell(row.Model), csvGuardCell(row.Effort), csvGuardCell(row.SkillsSHA), csvGuardCell(row.RunnerImageDigest),
 			strconv.Itoa(len(row.Scans)), strconv.Itoa(row.Failed), strconv.Itoa(row.Repos),
 			strconv.Itoa(row.Expected), strconv.Itoa(row.Matched), strconv.Itoa(row.Missed), strconv.Itoa(row.Unmatched),
 			recall,

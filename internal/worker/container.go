@@ -352,6 +352,10 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 		return result, err
 	}
 	defer cleanupExecution()
+	h := d.harness()
+	result.RunnerImage = d.image()
+	result.RunnerImageDigest = runnerImageContentDigest(ctx, d.Runtime, d.image())
+	result.BackendVersion = backendVersion(ctx, d.Runtime, d.image(), result.RunnerImageDigest, h.Binary())
 
 	var src string
 	if sj.SrcReady {
@@ -398,13 +402,11 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 		sj.clearStaleOutput(outPath)
 	}
 
-	absConfig, digest, err := d.prepareHarnessState(ctx, sj.StateDir, provider, absWork, image, hnet)
-	result.RunnerImageDigest = digest
+	absConfig, err := d.prepareHarnessState(ctx, sj.StateDir, provider, absWork, image, hnet)
 	if err != nil {
 		return result, err
 	}
 	runBase := d.buildRunArgsForProvider(absWork, image, hnet, absConfig, provider, "/work")
-	h := d.harness()
 	unlockCodexAuth := func() {}
 	if HarnessName(h) == "codex" {
 		unlockCodexAuth, err = d.CodexAccountAuth.acquire(ctx)

@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
 
 // RunnerImageName returns the container image the given runner uses for scans,
@@ -184,5 +186,34 @@ func parseToolVersions(out string) RunnerToolVersions {
 			v.Harness = val
 		}
 	}
+	return v
+}
+
+// backendVersions caches the agent CLI version per runner image digest: a
+// digest names immutable content, and each probe starts a container.
+var backendVersions sync.Map
+
+const backendVersionTimeout = 15 * time.Second
+
+// backendVersion returns the version the image's agent CLI reports, or "" when
+// the image has no resolved digest or the probe fails. A failure is not cached,
+// so the next scan probes again.
+func backendVersion(ctx context.Context, rt ContainerRuntime, image, digest, bin string) string {
+	if digest == "" {
+		return ""
+	}
+	key := runtimeBin(rt) + " " + digest + " " + bin
+	if v, ok := backendVersions.Load(key); ok {
+		return v.(string)
+	}
+	ctx, cancel := context.WithTimeout(ctx, backendVersionTimeout)
+	defer cancel()
+	args := runtimeRunArgs(rt, "--rm", "--entrypoint", bin, "--", image, "--version")
+	out, err := exec.CommandContext(ctx, runtimeBin(rt), args...).Output()
+	v := versionRe.FindString(string(out))
+	if err != nil || v == "" {
+		return ""
+	}
+	backendVersions.Store(key, v)
 	return v
 }

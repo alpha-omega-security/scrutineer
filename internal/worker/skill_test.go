@@ -63,6 +63,7 @@ func TestApplySkillResultPersistsProviderImageProvenance(t *testing.T) {
 	w := Worker{DB: gdb}
 	w.applySkillResult(&scan, SkillResult{
 		Backend:           "opencode",
+		BackendVersion:    "1.2.3",
 		Provider:          "kiro",
 		RunnerImage:       "registry.example/kiro:1",
 		RunnerImageDigest: "sha256:abc",
@@ -71,7 +72,7 @@ func TestApplySkillResultPersistsProviderImageProvenance(t *testing.T) {
 	if err := gdb.First(&got, scan.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got.Provider != "kiro" || got.RunnerImage != "registry.example/kiro:1" || got.RunnerImageDigest != "sha256:abc" {
+	if got.Provider != "kiro" || got.RunnerImage != "registry.example/kiro:1" || got.RunnerImageDigest != "sha256:abc" || got.BackendVersion != "1.2.3" {
 		t.Errorf("persisted provider provenance = %+v", got)
 	}
 }

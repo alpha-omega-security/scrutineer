@@ -190,13 +190,48 @@ func TestBenchmarkComparisonCSV(t *testing.T) {
 		t.Fatalf("records = %q", records)
 	}
 	claude := strings.Join(records[1], ",")
-	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@:1,false,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
+	wantClaude := fmt.Sprintf("vuln-scan,claude,,m1,high,abc123456789,,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@:1,false,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
 	if claude != wantClaude {
 		t.Fatalf("claude row = %s, want %s", claude, wantClaude)
 	}
 	codex := records[2]
-	if codex[1] != "codex" || codex[13] != "" || codex[14] != "120" {
+	if codex[1] != "codex" || codex[15] != "" || codex[16] != "120" {
 		t.Fatalf("codex row = %q, want an empty unpriced cost", codex)
+	}
+}
+
+func TestLoadBenchmarkConfigsSplitsRunnerProvenance(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	repo := db.Repository{URL: "https://example.com/bench-runner", Name: "bench-runner"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	for _, p := range [][2]string{{"2.1.335", "sha256:0123456789abcdef"}, {"2.1.335", "sha256:0123456789abcdef"}, {"2.1.340", "sha256:0123456789abcdef"}, {"2.1.335", "sha256:fedcba9876543210"}} {
+		s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", BackendVersion: p[0], Model: "m1", RunnerImage: "runner:latest", RunnerImageDigest: p[1]})
+	}
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	if len(rows) != 3 || len(rows[0].Scans) != 2 || rows[0].BackendVersion != "2.1.335" || rows[0].RunnerImageDigest != "sha256:0123456789abcdef" {
+		t.Fatalf("configs = %+v, want one per backend version and runner image", rows)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	for _, want := range []string{"claude 2.1.340", `title="sha256:fedcba9876543210">fedcba987654</code>`} {
+		if w.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("status %d, body missing %q:\n%s", w.Code, want, body)
+		}
+	}
+
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 4 || records[1][2] != "2.1.335" || records[1][6] != "sha256:0123456789abcdef" {
+		t.Fatalf("records = %q, want the backend version and runner image digest cells", records)
 	}
 }
 
@@ -267,7 +302,7 @@ func TestBenchmarkConfigWithoutDoneRunHasNoRecall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2 || records[1][12] != "" {
+	if len(records) != 2 || records[1][14] != "" {
 		t.Fatalf("records = %q, want an empty recall cell", records)
 	}
 }
@@ -286,7 +321,7 @@ func TestBenchmarkComparisonCSVGuardsFreeTextCells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2 || records[1][2] != "'=HYPERLINK(\"https://example.com\")" {
+	if len(records) != 2 || records[1][3] != "'=HYPERLINK(\"https://example.com\")" {
 		t.Fatalf("records = %q, want the model cell neutralised", records)
 	}
 }
@@ -550,7 +585,7 @@ func TestLoadBenchmarkConfigsFlagsDifferentRunCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 4 || records[3][2] != "m3" || records[3][16] != "a@c1:3 b@c1:1" || records[3][17] != "true" {
+	if len(records) != 4 || records[3][3] != "m3" || records[3][18] != "a@c1:3 b@c1:1" || records[3][19] != "true" {
 		t.Fatalf("records = %q, want m3 with its run counts and flagged", records)
 	}
 
@@ -621,7 +656,7 @@ func TestLoadBenchmarkConfigsReportsTruncation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2 || records[1][18] != "true" {
+	if len(records) != 2 || records[1][20] != "true" {
 		t.Fatalf("records = %q, want the row marked truncated", records)
 	}
 }

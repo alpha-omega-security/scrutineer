@@ -300,22 +300,20 @@ func (d ContainerRunner) prepareOpencodeExecution(ctx context.Context, model str
 	return d, provider, result, func() { closeProxy(); unlock() }, nil
 }
 
-func (d ContainerRunner) prepareHarnessState(ctx context.Context, stateDir string, provider opencodeProvider, absWork, image string, hnet hardenedNet) (string, string, error) {
+func (d ContainerRunner) prepareHarnessState(ctx context.Context, stateDir string, provider opencodeProvider, absWork, image string, hnet hardenedNet) (string, error) {
 	// A non-absolute bind source is a runtime-managed volume, so resolve the
 	// scan state path the same way as the workspace before building arguments.
 	var absState string
 	if stateDir != "" {
 		absState, _ = filepath.Abs(stateDir)
 		if err := os.MkdirAll(absState, dirPerm); err != nil {
-			return "", "", fmt.Errorf("create harness state dir: %w", err)
+			return "", fmt.Errorf("create harness state dir: %w", err)
 		}
 	}
 	if err := prepareOpencodeScanState(provider, absState); err != nil {
-		return "", "", err
+		return "", err
 	}
-	readinessErr := d.checkOpencodeReadiness(ctx, provider, absWork, image, hnet, absState)
-	digest := d.opencodeRunnerImageDigest(ctx, d.image())
-	return absState, digest, readinessErr
+	return absState, d.checkOpencodeReadiness(ctx, provider, absWork, image, hnet, absState)
 }
 
 func (d ContainerRunner) appendOpencodeStateArgs(args []string, harnessStateDir string, provider opencodeProvider) []string {
