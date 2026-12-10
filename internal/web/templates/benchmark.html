@@ -54,6 +54,45 @@
   </tbody>
 </table>
 
+<h3 class="text-base font-semibold mt-8 mb-2">Run a comparison</h3>
+<p class="text-sm text-muted-foreground mb-4">Queues every candidate on every selected repository and skill, once per run. Candidates run on the {{.Backend}} backend, which offers only the models and effort levels listed here. A blank commit scans the default branch, so pin one to compare candidates on the same source.</p>
+<form method="post" action="/benchmark/runs" class="form grid gap-4 mb-4">
+  <fieldset class="grid gap-2">
+    <legend class="text-sm font-medium mb-1">Repositories</legend>
+    {{range .Rows}}
+    <div class="grid grid-cols-[1fr_20rem] gap-2 items-center">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="repo" value="{{.Repo.ID}}"> {{.Repo.Name}}</label>
+      <input class="input text-xs" name="ref_{{.Repo.ID}}" placeholder="Commit (default branch)" aria-label="Commit for {{.Repo.Name}}">
+    </div>
+    {{end}}
+  </fieldset>
+  <label class="grid gap-1 text-sm font-medium">Skills
+    <select class="select" name="skill" multiple size="6">
+      {{range .Skills}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <fieldset class="grid gap-2">
+    <legend class="text-sm font-medium mb-1">Candidates</legend>
+    {{range $i, $_ := .CandidateSlots}}
+    <div class="grid grid-cols-[1fr_12rem] gap-2">
+      <select class="select" name="model" aria-label="Candidate model">
+        {{if $i}}<option value="">No candidate</option>{{end}}
+        {{range $.Models}}<option value="{{.ID}}"{{if and (not $i) (eq .ID $.DefaultModel)}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      <select class="select" name="effort" aria-label="Candidate effort">
+        {{range $.Efforts}}<option value="{{.Value}}"{{if eq .Value $.DefaultEffort}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    {{end}}
+  </fieldset>
+  <div class="flex items-end gap-2">
+    <label class="grid gap-1 text-sm font-medium">Runs
+      <input class="input w-24" type="number" name="runs" min="1" max="{{.ScanCap}}" value="1">
+    </label>
+    <button class="btn" type="submit"><i data-lucide="play"></i> Run comparison</button>
+  </div>
+</form>
+
 <div class="flex items-start justify-between gap-4 mt-8 mb-2">
   <h3 class="text-base font-semibold">Configurations</h3>
   <a class="btn-sm-outline" href="/benchmark/comparison.csv?skill={{.Skill}}&amp;model={{.Model}}&amp;harness={{.Harness}}"><i data-lucide="download"></i> Export CSV</a>

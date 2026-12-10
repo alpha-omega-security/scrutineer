@@ -618,6 +618,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /findings/lifecycle", s.findingLifecycleGuide)
 	mux.HandleFunc("GET /benchmark", s.benchmark)
 	mux.HandleFunc("GET /benchmark/comparison.csv", s.benchmarkComparisonCSV)
+	mux.HandleFunc("POST /benchmark/runs", s.benchmarkRun)
 	mux.HandleFunc("GET /audit", s.auditPage)
 	mux.HandleFunc("POST /findings/{id}/reviews", s.findingReviewCreate)
 	mux.HandleFunc("GET /findings/{id}", s.findingShow)
