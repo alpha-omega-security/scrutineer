@@ -1677,8 +1677,11 @@ func minimizeNote(result minimizeOutput, stored bool) string {
 	if result.Status == "minimized" && !stored {
 		b.WriteString(", not stored (different failure)")
 	}
-	if stored && result.Original.Lines > 0 {
+	switch {
+	case result.Original.Lines > 0 && result.Minimized.Lines > 0:
 		fmt.Fprintf(&b, " (%d → %d lines)", result.Original.Lines, result.Minimized.Lines)
+	case result.Original.Lines > 0:
+		fmt.Fprintf(&b, " (%d lines)", result.Original.Lines)
 	}
 	b.WriteString("\n")
 	if removed := strings.TrimSpace(result.Removed); removed != "" {

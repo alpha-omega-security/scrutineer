@@ -1966,6 +1966,26 @@ func TestParseMinimize_otherStatusesKeepEarlierReproducer(t *testing.T) {
 	}
 }
 
+func TestMinimizeNote_lineCountsWhenNotStored(t *testing.T) {
+	cases := []struct {
+		name   string
+		result minimizeOutput
+		stored bool
+		want   string
+	}{
+		{"not_reduced", minimizeOutput{Status: "not_reduced", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 46}}, false, "minimize: not_reduced (46 → 46 lines)\n"},
+		{"not_reproduced", minimizeOutput{Status: "not_reproduced", Original: minimizeRun{Lines: 46}}, false, "minimize: not_reproduced (46 lines)\n"},
+		{"different failure", minimizeOutput{Status: "minimized", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 7}}, false, "minimize: minimized, not stored (different failure) (46 → 7 lines)\n"},
+		{"stored", minimizeOutput{Status: "minimized", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 7}}, true, "minimize: minimized (46 → 7 lines)\n"},
+		{"no counts", minimizeOutput{Status: "deferred"}, false, "minimize: deferred\n"},
+	}
+	for _, tc := range cases {
+		if got, _, _ := strings.Cut(minimizeNote(tc.result, tc.stored), "\n"); got+"\n" != tc.want {
+			t.Errorf("%s: first line = %q, want %q", tc.name, got+"\n", tc.want)
+		}
+	}
+}
+
 func TestParseMinimize_differentBugGoesToNoteOnly(t *testing.T) {
 	report := `{
 		"status": "not_reduced",
