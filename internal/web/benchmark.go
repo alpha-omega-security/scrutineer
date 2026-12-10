@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/csv"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -43,21 +42,22 @@ type benchmarkTotals struct {
 
 func (s *Server) benchmark(w http.ResponseWriter, r *http.Request) {
 	skill, model, harness := benchmarkFilterParams(r)
-	configs, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
+	configs, truncated, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	rows, totals := loadBenchmarkRows(s.DB, skill, model, harness)
 	s.render(w, r, "benchmark.html", map[string]any{
-		"Rows":    rows,
-		"Totals":  totals,
-		"Configs": configs,
-		"Differ":  benchmarkInputsDiffer(configs),
-		"ScanCap": benchmarkConfigScanCap,
-		"Skill":   skill,
-		"Model":   model,
-		"Harness": harness,
+		"Rows":      rows,
+		"Totals":    totals,
+		"Configs":   configs,
+		"Differ":    benchmarkInputsDiffer(configs),
+		"ScanCap":   benchmarkConfigScanCap,
+		"Truncated": truncated,
+		"Skill":     skill,
+		"Model":     model,
+		"Harness":   harness,
 	})
 }
 
@@ -90,8 +90,9 @@ type benchmarkConfigRow struct {
 	Tokens    Measure
 	Seconds   Measure
 	// Inputs are the distinct repository commits the done runs analysed,
-	// sorted. InputsDiffer marks a row whose inputs are not the ones most
-	// rows share, so its recall is not measured on the same code.
+	// sorted, each with its count of done runs. InputsDiffer marks a row
+	// whose inputs are not the ones most rows share, so its recall is not
+	// measured on the same runs.
 	Inputs       []benchmarkInput
 	InputsDiffer bool
 }
@@ -102,19 +103,23 @@ type benchmarkInput struct {
 	RepoID uint
 	Repo   string
 	Commit string
+	Runs   int
 }
 
-func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchmarkConfigRow, error) {
+// loadBenchmarkConfigs reports truncated when more scans match than
+// benchmarkConfigScanCap, so the older configurations are scored on part of
+// their runs or left out.
+func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchmarkConfigRow, bool, error) {
 	var expected []db.ExpectedFinding
 	if err := gdb.Order("file, cwe").Find(&expected).Error; err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	expectedByRepo := map[uint][]db.ExpectedFinding{}
 	for _, e := range expected {
 		expectedByRepo[e.RepositoryID] = append(expectedByRepo[e.RepositoryID], e)
 	}
 	if len(expectedByRepo) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	q := db.ProductionScans(gdb).
@@ -123,11 +128,15 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		Where("COALESCE(sub_path, '') = '' AND COALESCE(focus_area, '') = '' AND COALESCE(exploration_mode, '') = '' AND COALESCE(rescan_mode, '') IN ?", []string{"", db.ScanRescanModeFull})
 	q = benchmarkScanFilters(q, skill, model, harness)
 	var scans []db.Scan
-	if err := q.Order("id desc").Limit(benchmarkConfigScanCap).Find(&scans).Error; err != nil {
-		return nil, err
+	if err := q.Order("id desc").Limit(benchmarkConfigScanCap + 1).Find(&scans).Error; err != nil {
+		return nil, false, err
 	}
 	if len(scans) == 0 {
-		return nil, nil
+		return nil, false, nil
+	}
+	truncated := len(scans) > benchmarkConfigScanCap
+	if truncated {
+		scans = scans[:benchmarkConfigScanCap]
 	}
 
 	ids := make([]uint, len(scans))
@@ -136,12 +145,12 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	}
 	findingsByScan, err := scanFindings(gdb, ids)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var repoRows []db.Repository
 	if err := gdb.Select("id, name").Where("id IN (?)", gdb.Model(&db.ExpectedFinding{}).Select("repository_id")).Find(&repoRows).Error; err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	repoNames := make(map[uint]string, len(repoRows))
 	for _, r := range repoRows {
@@ -150,7 +159,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 
 	byConfig := map[benchmarkConfig]*benchmarkConfigRow{}
 	repos := map[benchmarkConfig]map[uint]bool{}
-	inputs := map[benchmarkConfig]map[benchmarkInput]bool{}
+	inputs := map[benchmarkConfig]map[benchmarkInput]int{}
 	for _, sc := range scans {
 		key := benchmarkConfig{Skill: sc.SkillName, Backend: sc.Backend, Model: sc.Model, Effort: sc.Effort, SkillsSHA: sc.SkillsRepoSHA}
 		row := byConfig[key]
@@ -158,7 +167,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 			row = &benchmarkConfigRow{benchmarkConfig: key}
 			byConfig[key] = row
 			repos[key] = map[uint]bool{}
-			inputs[key] = map[benchmarkInput]bool{}
+			inputs[key] = map[benchmarkInput]int{}
 		}
 		row.Scans = append(row.Scans, sc)
 		repos[key][sc.RepositoryID] = true
@@ -166,7 +175,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 			row.Failed++
 			continue
 		}
-		inputs[key][benchmarkInput{RepoID: sc.RepositoryID, Repo: repoNames[sc.RepositoryID], Commit: sc.Commit}] = true
+		inputs[key][benchmarkInput{RepoID: sc.RepositoryID, Repo: repoNames[sc.RepositoryID], Commit: sc.Commit}]++
 		m := matchExpected(expectedByRepo[sc.RepositoryID], findingsByScan[sc.ID])
 		row.Expected += len(m.Expected)
 		row.Matched += m.MatchedTotal
@@ -179,7 +188,11 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		row.Missed = row.Expected - row.Matched
 		row.Recall = ratio(row.Matched, row.Expected)
 		row.Cost, row.Tokens, _, row.Seconds = spendMeasures(row.Scans)
-		row.Inputs = slices.SortedFunc(maps.Keys(inputs[key]), func(a, b benchmarkInput) int {
+		for in, runs := range inputs[key] {
+			in.Runs = runs
+			row.Inputs = append(row.Inputs, in)
+		}
+		slices.SortFunc(row.Inputs, func(a, b benchmarkInput) int {
 			return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.RepoID, b.RepoID), cmp.Compare(a.Commit, b.Commit))
 		})
 		out = append(out, *row)
@@ -188,7 +201,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		return cmp.Or(cmp.Compare(a.Skill, b.Skill), cmp.Compare(a.Backend, b.Backend), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Effort, b.Effort), cmp.Compare(a.SkillsSHA, b.SkillsSHA))
 	})
 	flagDifferingInputs(out)
-	return out, nil
+	return out, truncated, nil
 }
 
 // flagDifferingInputs marks every row whose inputs differ from the set most
@@ -212,8 +225,8 @@ func flagDifferingInputs(rows []benchmarkConfigRow) {
 	}
 }
 
-// benchmarkInputsDiffer reports whether any row was measured on other commits
-// than most rows.
+// benchmarkInputsDiffer reports whether any row was measured on other commits,
+// or other run counts per commit, than most rows.
 func benchmarkInputsDiffer(rows []benchmarkConfigRow) bool {
 	return slices.ContainsFunc(rows, func(r benchmarkConfigRow) bool { return r.InputsDiffer })
 }
@@ -222,7 +235,7 @@ const modelColumn = "model"
 
 var benchmarkConfigCSVHeader = []string{
 	"skill", "backend", modelColumn, "effort", "skills_sha", "runs", "failed", "repositories",
-	"expected", "matched", "missed", "unmatched", "recall", "cost_usd", "total_tokens", "duration_seconds", "commits", "inputs_differ", "scan_ids",
+	"expected", "matched", "missed", "unmatched", "recall", "cost_usd", "total_tokens", "duration_seconds", "commits", "inputs_differ", "truncated", "scan_ids",
 }
 
 // benchmarkComparisonCSV writes an unavailable measure, and the recall of a
@@ -230,7 +243,7 @@ var benchmarkConfigCSVHeader = []string{
 // it as missing rather than zero.
 func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) {
 	skill, model, harness := benchmarkFilterParams(r)
-	rows, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
+	rows, truncated, err := loadBenchmarkConfigs(s.DB, skill, model, harness)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -253,7 +266,7 @@ func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) 
 		}
 		commits := make([]string, len(row.Inputs))
 		for i, in := range row.Inputs {
-			commits[i] = in.Repo + "@" + in.Commit
+			commits[i] = in.Repo + "@" + in.Commit + ":" + strconv.Itoa(in.Runs)
 		}
 		recall := ""
 		if row.Expected > 0 {
@@ -265,7 +278,7 @@ func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) 
 			strconv.Itoa(row.Expected), strconv.Itoa(row.Matched), strconv.Itoa(row.Missed), strconv.Itoa(row.Unmatched),
 			recall,
 			measure(row.Cost, "%.4f"), measure(row.Tokens, "%.0f"), measure(row.Seconds, "%.0f"),
-			csvGuardCell(strings.Join(commits, " ")), strconv.FormatBool(row.InputsDiffer),
+			csvGuardCell(strings.Join(commits, " ")), strconv.FormatBool(row.InputsDiffer), strconv.FormatBool(truncated),
 			strings.Join(ids, " "),
 		})
 	}
