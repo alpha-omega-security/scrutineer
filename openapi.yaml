@@ -558,7 +558,7 @@ paths:
                     resolution, disclosure_draft, disclosure_title, suggested_recipients, assignee,
                     breaking_change, breaking_change_rationale,
                     exploited_in_wild, exploited_in_wild_evidence, mitigation, mitigation_semgrep,
-                    release_tag, release_url, last_revalidate_verdict.
+                    minimized_reproducer, release_tag, release_url, last_revalidate_verdict.
       responses:
         '204': { description: Updated }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -2037,6 +2037,7 @@ components:
             exploited_in_wild_evidence: { type: string, description: "Evidence supporting the analyst's exploitation status." }
             mitigation:    { type: string, description: "Markdown body of operational mitigation guidance from the mitigate skill: workarounds, detection, optionally a semgrep rule (see mitigation_semgrep)." }
             mitigation_semgrep: { type: string, description: "Optional YAML semgrep rule from the mitigate skill. Empty when no rule was warranted." }
+            minimized_reproducer: { type: string, description: "Smaller reproduction from the minimize skill, as Markdown with each file in a fence named `language filename=path`. Kept beside validation, which it never replaces. Empty until a minimize run confirms one." }
             subsumed_by: { type: integer, format: int64, description: "Finding that currently subsumes this one, resolved from finding-dedup notes through later duplicate merges. Absent when none does." }
             verification:
               allOf:

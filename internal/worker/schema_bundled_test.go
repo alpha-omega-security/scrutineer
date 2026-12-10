@@ -1051,3 +1051,55 @@ func TestVerifySchema_rejectsAttackTreeVerdictContradictions(t *testing.T) {
 		})
 	}
 }
+
+// TestMinimizeSchema checks the minimize skill's schema: a minimized report
+// needs both runs, three reproducing attempts and a non-empty reproducer,
+// while the other statuses may leave the reproducer empty.
+func TestMinimizeSchema(t *testing.T) {
+	schema := loadBundledSchema(t, "../../skills/minimize/schema.json")
+	for _, report := range []string{
+		`{"status":"minimized",
+			  "preflight":{"classification":"local-safe","justification":"./build/parse < input.bin"},
+			  "original":{"failure_class":"heap-buffer-overflow","crash_site":"src/index.c:212","lines":46},
+			  "minimized":{"failure_class":"heap-buffer-overflow","crash_site":"src/index.c:212","lines":7,"attempts_reproduced":3},
+			  "removed":"- the worker threads: one thread reaches the same overflow",
+			  "reproducer":"` + "```sh filename=run.sh\\n./build/parse < input.bin\\n```" + `",
+			  "notes":""}`,
+		`{"status":"not_reduced",
+			  "preflight":{"classification":"local-safe","justification":"python3 poc.py"},
+			  "original":{"failure_class":"command injection","crash_site":"app/run.py:30","lines":12},
+			  "reproducer":"","notes":"every removal lost the injection",
+			  "different_bug":{"failure_class":"unhandled exception","crash_site":"app/parse.py:8",
+			    "evidence":"KeyError on an empty header","reproducer":"` + "```python filename=poc.py\\nparse({})\\n```" + `"}}`,
+		`{"status":"deferred",
+			  "preflight":{"classification":"external-reach","justification":"curl https://example.com"},
+			  "reproducer":"","notes":"the reproduction contacts example.com"}`,
+	} {
+		if got := ValidateReportSchema(schema, report); got != "" {
+			t.Errorf("rejected valid report: %s\n%s", got, report)
+		}
+	}
+	rejects := []struct{ report, want string }{
+		{`{"status":"shrunk","preflight":{"classification":"local-safe","justification":"x"},"reproducer":"","notes":""}`,
+			"/status"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "original":{"failure_class":"overflow","crash_site":"a.c:1"},
+			  "minimized":{"failure_class":"overflow","crash_site":"a.c:1","attempts_reproduced":2},
+			  "removed":"threads","reproducer":"x","notes":""}`,
+			"/minimized/attempts_reproduced"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "original":{"failure_class":"overflow","crash_site":"a.c:1"},
+			  "minimized":{"failure_class":"overflow","crash_site":"a.c:1","attempts_reproduced":3},
+			  "removed":"threads","reproducer":"","notes":""}`,
+			"/reproducer"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "reproducer":"x","notes":""}`,
+			"original"},
+	}
+	for _, tc := range rejects {
+		got := ValidateReportSchema(schema, tc.report)
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("error = %q, want containing %q for %s", got, tc.want, tc.report)
+		}
+	}
+}

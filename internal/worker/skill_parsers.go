@@ -37,6 +37,7 @@ func (w *Worker) ingestTransaction(ctx context.Context, scan *db.Scan, operation
 const (
 	findingDedupSkill    = "finding-dedup"
 	verifySkillName      = "verify"
+	minimizeSkillName    = "minimize"
 	criticSkillName      = "critic"
 	investigateSkillName = "investigate"
 )
@@ -1565,6 +1566,147 @@ func (w *Worker) parseMitigationOutput(scan *db.Scan, report string, emit func(E
 	}
 	emit(Event{Kind: KindText, Text: fmt.Sprintf("finding %d mitigation drafted (%d bytes, semgrep=%v)", *scan.FindingID, len(guidance), rule != "")})
 	return nil
+}
+
+// minimizeRun is one side of a minimize comparison: the original
+// reproduction's baseline or the reduced reproduction's confirmation runs.
+type minimizeRun struct {
+	FailureClass       string `json:"failure_class"`
+	CrashSite          string `json:"crash_site"`
+	Lines              int    `json:"lines"`
+	AttemptsReproduced int    `json:"attempts_reproduced"`
+}
+
+// minimizeBug is a failure other than the original that a reduction
+// triggered. It is only ever reported in the run's note.
+type minimizeBug struct {
+	FailureClass string `json:"failure_class"`
+	CrashSite    string `json:"crash_site"`
+	Evidence     string `json:"evidence"`
+	Reproducer   string `json:"reproducer"`
+}
+
+type minimizeOutput struct {
+	Status       string       `json:"status"`
+	Original     minimizeRun  `json:"original"`
+	Minimized    minimizeRun  `json:"minimized"`
+	Removed      string       `json:"removed"`
+	Reproducer   string       `json:"reproducer"`
+	DifferentBug *minimizeBug `json:"different_bug"`
+	Notes        string       `json:"notes"`
+}
+
+// minimizeStatuses are the statuses the minimize skill's schema allows.
+var minimizeStatuses = map[string]bool{
+	"minimized":      true,
+	"not_reduced":    true,
+	"not_reproduced": true,
+	"deferred":       true,
+	"not_attempted":  true,
+}
+
+// minimizeAttempts is how many fresh confirmation runs a reduction must pass.
+const minimizeAttempts = 3
+
+// parseMinimizeOutput re-checks the schema's rules: a report that fails repair is still parsed.
+func (w *Worker) parseMinimizeOutput(scan *db.Scan, report string, emit func(Event)) error {
+	if scan.FindingID == nil {
+		return fmt.Errorf("minimize scan has no finding_id")
+	}
+	var result minimizeOutput
+	if err := json.Unmarshal([]byte(report), &result); err != nil {
+		return fmt.Errorf("parse minimize report: %w", err)
+	}
+	if !minimizeStatuses[result.Status] {
+		return fmt.Errorf("minimize report has unknown status %q", result.Status)
+	}
+	store, err := minimizedStorable(result)
+	if err != nil {
+		return err
+	}
+	err = db.FindingWriteTransaction(w.DB, *scan.FindingID, func(tx *gorm.DB) error {
+		if store {
+			reproducer := strings.TrimSpace(result.Reproducer)
+			if err := db.WriteFindingField(tx, *scan.FindingID, "minimized_reproducer", reproducer, db.SourceModel, minimizeSkillName); err != nil {
+				return fmt.Errorf("update minimized_reproducer: %w", err)
+			}
+		}
+		if _, err := db.AddFindingNote(tx, *scan.FindingID, minimizeNote(result, store), minimizeSkillName); err != nil {
+			return fmt.Errorf("add minimize note: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	emit(Event{Kind: KindText, Text: fmt.Sprintf("finding %d minimize: %s (stored=%v)", *scan.FindingID, result.Status, store)})
+	return nil
+}
+
+// minimizedStorable is false when the reduced run hit a different failure.
+func minimizedStorable(result minimizeOutput) (bool, error) {
+	if result.Status != "minimized" {
+		return false, nil
+	}
+	if strings.TrimSpace(result.Reproducer) == "" {
+		return false, fmt.Errorf("minimize report has status minimized but an empty reproducer")
+	}
+	if got := result.Minimized.AttemptsReproduced; got != minimizeAttempts {
+		return false, fmt.Errorf("minimize report has status minimized with attempts_reproduced %d, want %d", got, minimizeAttempts)
+	}
+	for _, v := range []string{result.Original.FailureClass, result.Original.CrashSite, result.Minimized.FailureClass, result.Minimized.CrashSite} {
+		if strings.TrimSpace(v) == "" {
+			return false, fmt.Errorf("minimize report has status minimized without failure_class and crash_site for both runs")
+		}
+	}
+	return sameMinimizeFailure(result.Original, result.Minimized), nil
+}
+
+// sameMinimizeFailure compares two runs as the skill contract defines it:
+// the same failure class (case-insensitive) at the same crash site.
+func sameMinimizeFailure(a, b minimizeRun) bool {
+	return strings.EqualFold(strings.TrimSpace(a.FailureClass), strings.TrimSpace(b.FailureClass)) &&
+		strings.TrimSpace(a.CrashSite) == strings.TrimSpace(b.CrashSite)
+}
+
+// minimizeNote renders the finding note for one minimize run. stored is
+// whether the reduction was written to the finding.
+func minimizeNote(result minimizeOutput, stored bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "minimize: %s", result.Status)
+	if result.Status == "minimized" && !stored {
+		b.WriteString(", not stored (different failure)")
+	}
+	if stored && result.Original.Lines > 0 {
+		fmt.Fprintf(&b, " (%d → %d lines)", result.Original.Lines, result.Minimized.Lines)
+	}
+	b.WriteString("\n")
+	if removed := strings.TrimSpace(result.Removed); removed != "" {
+		fmt.Fprintf(&b, "\n**Removed:**\n\n%s\n", removed)
+	}
+	if notes := strings.TrimSpace(result.Notes); notes != "" {
+		fmt.Fprintf(&b, "\n%s\n", notes)
+	}
+	if result.Status == "minimized" && !stored {
+		writeSeparateBug(&b, minimizeBug{
+			FailureClass: result.Minimized.FailureClass,
+			CrashSite:    result.Minimized.CrashSite,
+			Evidence: fmt.Sprintf("The original failed with `%s` at `%s`.",
+				strings.TrimSpace(result.Original.FailureClass), strings.TrimSpace(result.Original.CrashSite)),
+			Reproducer: result.Reproducer,
+		})
+	}
+	if bug := result.DifferentBug; bug != nil {
+		writeSeparateBug(&b, *bug)
+	}
+	return b.String()
+}
+
+func writeSeparateBug(b *strings.Builder, bug minimizeBug) {
+	fmt.Fprintf(b, "\n### Possible separate bug\n\nA reduced input triggered `%s` at `%s` instead of the original failure. "+
+		"It is not stored as the minimized reproducer. Review it and file a new finding if it is a separate issue.\n\n%s\n\n%s\n",
+		strings.TrimSpace(bug.FailureClass), strings.TrimSpace(bug.CrashSite),
+		strings.TrimSpace(bug.Evidence), strings.TrimSpace(bug.Reproducer))
 }
 
 // parseDiscloseOutput records the drafted GHSA summary on

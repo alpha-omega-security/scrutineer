@@ -73,6 +73,7 @@ When a finding is a real bug but not a security issue, click "Not a security bug
 - **Exploited-in-the-wild flag** -- analyst-only `yes`/`no` field on findings with free-text evidence, surfaced on the finding page, in the OSV `database_specific` block, in CSAF audit notes, and in markdown report exports
 - **Breaking-change classifier** -- the `breaking-change` skill runs over a suggested-fix diff plus the top dependents, recording `breaking` / `non_breaking` / `unknown` with a rationale and the list of affected dependents
 - **Mitigation guidance** -- the `mitigate` skill drafts short-term workarounds and an optional semgrep rule per finding, separate from the code fix
+- **Minimized reproducer** -- the `minimize` skill (Minimize reproducer on a triaged finding) shrinks a finding's reproduction to the smallest one that still triggers the same failure at the same place, shown beside the original, which is never changed
 - **CVSS v3.1 and v4.0** -- both vectors stored side by side with derived scores; analyst form, OSV/CSAF exports, and the `disclose` skill all carry both forward, with the v4 metric set kept distinct from v3
 - **Release watch** -- the `release-watch` skill closes the gap between fix-landed and fix-shipped: once a finding reaches `fixed`, the skill polls upstream releases and records the release tag, URL, and timestamp when it appears
 - **CNA matching** -- identify the CVE Numbering Authority whose scope covers a repo so disclosures go to the right contact

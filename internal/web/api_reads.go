@@ -391,6 +391,7 @@ func (s *Server) apiGetFinding(w http.ResponseWriter, r *http.Request) {
 	summary["exploited_in_wild_evidence"] = f.ExploitedInWildEvidence
 	summary["mitigation"] = f.Mitigation
 	summary["mitigation_semgrep"] = f.MitigationSemgrep
+	summary["minimized_reproducer"] = f.MinimizedReproducer
 	var notes []db.FindingNote
 	if err := s.DB.Where("finding_id = ?", f.ID).Order("created_at desc").Find(&notes).Error; err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "load finding notes")

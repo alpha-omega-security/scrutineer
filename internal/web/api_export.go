@@ -994,6 +994,7 @@ func findingExport(f db.Finding) map[string]any {
 		"exploited_in_wild_evidence":      f.ExploitedInWildEvidence,
 		"mitigation":                      f.Mitigation,
 		"mitigation_semgrep":              f.MitigationSemgrep,
+		"minimized_reproducer":            f.MinimizedReproducer,
 		"trace":                           f.Trace,
 		"boundary":                        f.Boundary,
 		"validation":                      f.Validation,

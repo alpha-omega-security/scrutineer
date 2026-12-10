@@ -5,21 +5,59 @@ import (
 	"html/template"
 	"strings"
 
+	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
 	"github.com/yuin/goldmark/v2/renderer/html"
+	"github.com/yuin/goldmark/v2/text"
+
+	"scrutineer/internal/poc"
 )
 
 var mdParser = parser.New(parser.WithExtensions(extension.NewGFMParser()))
 var mdRenderer = html.New(html.WithExtensions(extension.NewGFMHTMLRenderer()))
 
 func renderMarkdown(src string) template.HTML {
-	var buf bytes.Buffer
 	source := []byte(src)
-	if err := mdRenderer.Render(&buf, source, mdParser.Parse(source)); err != nil {
+	return renderDoc(src, source, mdParser.Parse(source))
+}
+
+// renderPoCMarkdown is renderMarkdown with each fence's filename= shown above it.
+func renderPoCMarkdown(src string) template.HTML {
+	source := []byte(src)
+	doc := mdParser.Parse(source)
+	var fences []*ast.CodeBlock
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if cb, ok := n.(*ast.CodeBlock); ok && entering && cb.CodeBlockKind == ast.CodeBlockKindFenced {
+			fences = append(fences, cb)
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, cb := range fences {
+		if name := fenceFilename(cb.Info.Value(source)); name != "" {
+			caption := ast.NewParagraph()
+			caption.AppendChild(ast.NewCodeSpan(text.NewSingleLineValueFromString(name, nil)))
+			cb.Parent().InsertBefore(cb, caption)
+		}
+	}
+	return renderDoc(src, source, doc)
+}
+
+func renderDoc(src string, source []byte, doc ast.Node) template.HTML {
+	var buf bytes.Buffer
+	if err := mdRenderer.Render(&buf, source, doc); err != nil {
 		return template.HTML("<pre>" + template.HTMLEscapeString(src) + "</pre>")
 	}
 	return template.HTML(buf.String()) //nolint:gosec
+}
+
+func fenceFilename(info string) string {
+	for _, field := range strings.Fields(info) {
+		if name, ok := strings.CutPrefix(field, "filename="); ok && poc.ValidPath(name) {
+			return name
+		}
+	}
+	return ""
 }
 
 // unmark drops the delimiters of markdown code spans from a one-line excerpt,

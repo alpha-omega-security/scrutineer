@@ -433,6 +433,7 @@ func New(gdb *gorm.DB, q *queue.Queue, log *slog.Logger, broker *Broker, w *work
 			return ""
 		},
 		"md":         renderMarkdown,
+		"mdPoC":      renderPoCMarkdown,
 		"jsontree":   jsonTree,
 		"prettyjson": prettyJSON,
 		"bignum":     bignum,
@@ -636,6 +637,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /findings/{id}/disclose", s.findingDisclose)
 	mux.HandleFunc("POST /findings/{id}/public-issue", s.findingPublicIssue)
 	mux.HandleFunc("POST /findings/{id}/mitigate", s.findingMitigate)
+	mux.HandleFunc("POST /findings/{id}/minimize", s.findingMinimize)
 	mux.HandleFunc("POST /findings/{id}/patch", s.findingPatchRun)
 	mux.HandleFunc("POST /findings/{id}/reattack", s.findingReattackRun)
 	mux.HandleFunc("POST /findings/{id}/exposure", s.findingExposureRun)
@@ -1806,6 +1808,9 @@ const reattackSkillName = "reattack"
 // mitigateSkillName is the skill the Draft mitigation button runs.
 const mitigateSkillName = "mitigate"
 
+// minimizeSkillName is the skill the Minimize reproducer button runs.
+const minimizeSkillName = "minimize"
+
 func (s *Server) findingVerify(w http.ResponseWriter, r *http.Request) {
 	if !parseVerificationFeedback(w, r) {
 		return
@@ -1835,6 +1840,10 @@ func (s *Server) findingReattackRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) findingMitigate(w http.ResponseWriter, r *http.Request) {
 	s.runFindingSkill(w, r, mitigateSkillName, false)
+}
+
+func (s *Server) findingMinimize(w http.ResponseWriter, r *http.Request) {
+	s.runFindingSkill(w, r, minimizeSkillName, true)
 }
 
 func (s *Server) runFindingSkill(w http.ResponseWriter, r *http.Request, name string, skipOpen bool) {
