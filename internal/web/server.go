@@ -1808,7 +1808,6 @@ const reattackSkillName = "reattack"
 // mitigateSkillName is the skill the Draft mitigation button runs.
 const mitigateSkillName = "mitigate"
 
-// minimizeSkillName is the skill the Minimize reproducer button runs.
 const minimizeSkillName = "minimize"
 
 func (s *Server) findingVerify(w http.ResponseWriter, r *http.Request) {

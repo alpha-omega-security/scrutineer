@@ -370,6 +370,7 @@ type sharingFinding struct {
 	CVSSv4Vector            string `json:"cvss_v4_vector,omitempty"`
 	Mitigation              string `json:"mitigation,omitempty"`
 	MitigationSemgrep       string `json:"mitigation_semgrep,omitempty"`
+	MinimizedReproducer     string `json:"minimized_reproducer,omitempty"`
 	BreakingChange          string `json:"breaking_change,omitempty"`
 	BreakingChangeRationale string `json:"breaking_change_rationale,omitempty"`
 	DupCheck                string `json:"dup_check,omitempty"`
@@ -488,6 +489,7 @@ func (s *Server) apiExportRepoBundle(w http.ResponseWriter, r *http.Request, rep
 			sf.CVSSv4Vector = f.CVSSv4Vector
 			sf.Mitigation = f.Mitigation
 			sf.MitigationSemgrep = f.MitigationSemgrep
+			sf.MinimizedReproducer = f.MinimizedReproducer
 			sf.BreakingChange = f.BreakingChange
 			sf.BreakingChangeRationale = f.BreakingChangeRationale
 			sf.DupCheck = f.DupCheck

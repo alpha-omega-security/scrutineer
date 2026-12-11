@@ -1568,8 +1568,7 @@ func (w *Worker) parseMitigationOutput(scan *db.Scan, report string, emit func(E
 	return nil
 }
 
-// minimizeRun is one side of a minimize comparison: the original
-// reproduction's baseline or the reduced reproduction's confirmation runs.
+// minimizeRun is either the original's baseline or the reduction's confirmation runs.
 type minimizeRun struct {
 	FailureClass       string `json:"failure_class"`
 	CrashSite          string `json:"crash_site"`
@@ -1577,8 +1576,7 @@ type minimizeRun struct {
 	AttemptsReproduced int    `json:"attempts_reproduced"`
 }
 
-// minimizeBug is a failure other than the original that a reduction
-// triggered. It is only ever reported in the run's note.
+// minimizeBug is a different failure a reduction hit; it only goes in the note.
 type minimizeBug struct {
 	FailureClass string `json:"failure_class"`
 	CrashSite    string `json:"crash_site"`
@@ -1596,7 +1594,6 @@ type minimizeOutput struct {
 	Notes        string       `json:"notes"`
 }
 
-// minimizeStatuses are the statuses the minimize skill's schema allows.
 var minimizeStatuses = map[string]bool{
 	"minimized":      true,
 	"not_reduced":    true,
@@ -1605,7 +1602,6 @@ var minimizeStatuses = map[string]bool{
 	"not_attempted":  true,
 }
 
-// minimizeAttempts is how many fresh confirmation runs a reduction must pass.
 const minimizeAttempts = 3
 
 // parseMinimizeOutput re-checks the schema's rules: a report that fails repair is still parsed.
@@ -1662,15 +1658,13 @@ func minimizedStorable(result minimizeOutput) (bool, error) {
 	return sameMinimizeFailure(result.Original, result.Minimized), nil
 }
 
-// sameMinimizeFailure compares two runs as the skill contract defines it:
-// the same failure class (case-insensitive) at the same crash site.
+// sameMinimizeFailure matches failure class ignoring case and crash site exactly.
 func sameMinimizeFailure(a, b minimizeRun) bool {
 	return strings.EqualFold(strings.TrimSpace(a.FailureClass), strings.TrimSpace(b.FailureClass)) &&
 		strings.TrimSpace(a.CrashSite) == strings.TrimSpace(b.CrashSite)
 }
 
-// minimizeNote renders the finding note for one minimize run. stored is
-// whether the reduction was written to the finding.
+// minimizeNote renders the run's note; stored says whether the reduction was saved.
 func minimizeNote(result minimizeOutput, stored bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "minimize: %s", result.Status)

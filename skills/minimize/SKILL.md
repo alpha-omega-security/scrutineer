@@ -8,7 +8,7 @@ metadata:
   scrutineer.output_file: report.json
   scrutineer.output_kind: minimize
   scrutineer.poc_field: reproducer
-  scrutineer.max_turns: 50
+  scrutineer.max_turns: 100
 ---
 
 # minimize

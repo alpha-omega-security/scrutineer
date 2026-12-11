@@ -535,7 +535,8 @@ paths:
         Finding-scoped skills write with source=model_suggested; browser
         form edits use separate routes and write with source=analyst.
         suggested_fix and suggested_fix_commit are written by the host-side
-        patch applicability gate. Scan-token writes to either field return 403.
+        patch applicability gate, and minimized_reproducer only by the minimize
+        skill's parser. Scan-token writes to any of these fields return 403.
         Unknown field names are rejected.
       requestBody:
         required: true
@@ -558,7 +559,7 @@ paths:
                     resolution, disclosure_draft, disclosure_title, suggested_recipients, assignee,
                     breaking_change, breaking_change_rationale,
                     exploited_in_wild, exploited_in_wild_evidence, mitigation, mitigation_semgrep,
-                    minimized_reproducer, release_tag, release_url, last_revalidate_verdict.
+                    release_tag, release_url, last_revalidate_verdict.
       responses:
         '204': { description: Updated }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -2310,6 +2311,7 @@ components:
               cvss_v4_vector:             { type: string, description: "v4.0 base vector; score recomputed on import." }
               mitigation:                 { type: string }
               mitigation_semgrep:         { type: string }
+              minimized_reproducer:       { type: string, description: "The minimize skill's confirmed smaller reproduction. Dropped on import unless it passes the PoC fence rules." }
               breaking_change:            { type: string, enum: [breaking, non_breaking, unknown] }
               breaking_change_rationale:  { type: string }
               dup_check:                  { type: string }

@@ -1733,6 +1733,8 @@ var (
 // include=all enrichment/disclosure fields, and Notes/Communications/References.
 // Tests use it to assert the default bundle stays lean while include=all is a
 // faithful archival superset.
+const richMinimizedReproducer = "```sh filename=run.sh\ncurl 'http://localhost/download?p=../../etc/passwd'\n```"
+
 func seedRichFinding(t *testing.T, s *Server, url string) db.Repository {
 	t.Helper()
 	repo := db.Repository{URL: url, Name: "rich"}
@@ -1761,6 +1763,7 @@ func seedRichFinding(t *testing.T, s *Server, url string) db.Repository {
 		CVSSv4Vector:            richCVSSv4Vector,
 		Mitigation:              "Set safe_mode=true",
 		MitigationSemgrep:       "rules: []",
+		MinimizedReproducer:     richMinimizedReproducer,
 		BreakingChange:          "non_breaking",
 		BreakingChangeRationale: "no public API change",
 		DupCheck:                "distinct from F2: different sink",
@@ -2159,6 +2162,7 @@ func TestExportBundle_includeAllCarriesArchival(t *testing.T) {
 		{"cvss_v4_vector", all.CVSSv4Vector, richCVSSv4Vector},
 		{"mitigation", all.Mitigation, "Set safe_mode=true"},
 		{"mitigation_semgrep", all.MitigationSemgrep, "rules: []"},
+		{"minimized_reproducer", all.MinimizedReproducer, richMinimizedReproducer},
 		{"breaking_change", all.BreakingChange, "non_breaking"},
 		{"breaking_change_rationale", all.BreakingChangeRationale, "no public API change"},
 		{"dup_check", all.DupCheck, "distinct from F2: different sink"},
@@ -2245,6 +2249,7 @@ func TestExportBundleRoundTrip_includeAll(t *testing.T) {
 		{"cvss_v4_vector", got.CVSSv4Vector, richCVSSv4Vector},
 		{"mitigation", got.Mitigation, "Set safe_mode=true"},
 		{"mitigation_semgrep", got.MitigationSemgrep, "rules: []"},
+		{"minimized_reproducer", got.MinimizedReproducer, richMinimizedReproducer},
 		{"breaking_change", got.BreakingChange, "non_breaking"},
 		{"breaking_change_rationale", got.BreakingChangeRationale, "no public API change"},
 		{"dup_check", got.DupCheck, "distinct from F2: different sink"},
@@ -2570,5 +2575,64 @@ func TestExportSingleRowRejectsScanBearer(t *testing.T) {
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("%s with a scan bearer: status %d, want %d", path, w.Code, http.StatusUnauthorized)
 		}
+	}
+}
+
+func TestExportBundle_defaultOmitsMinimizedReproducer(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	src := seedRichFinding(t, s, "https://github.com/test/src4")
+	r := httptest.NewRequest("GET", "/api/v1/repositories/"+strconv.FormatUint(uint64(src.ID), 10)+"/findings?format=bundle", nil)
+	asOperator(r)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("export status %d: %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "minimized_reproducer") {
+		t.Error("default bundle carried minimized_reproducer, an include=all field")
+	}
+}
+
+func TestImportBundle_dropsInvalidMinimizedReproducer(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	src := seedRichFinding(t, s, "https://github.com/test/src3")
+
+	er := httptest.NewRequest("GET", "/api/v1/repositories/"+strconv.FormatUint(uint64(src.ID), 10)+"/findings?format=bundle&include=all", nil)
+	asOperator(er)
+	ew := httptest.NewRecorder()
+	s.Handler().ServeHTTP(ew, er)
+	if ew.Code != 200 {
+		t.Fatalf("export status %d: %s", ew.Code, ew.Body)
+	}
+	// An unclosed named fence fails poc.Validate.
+	valid, _ := json.Marshal(richMinimizedReproducer)
+	invalid, _ := json.Marshal("```sh filename=run.sh\n./crash")
+	bundle := strings.Replace(ew.Body.String(), string(valid), string(invalid), 1)
+	if bundle == ew.Body.String() {
+		t.Fatal("bundle did not carry the minimized reproducer")
+	}
+
+	ir := httptest.NewRequest("POST", "/api/v1/import?repo=https://github.com/test/dest3&revalidate=false", strings.NewReader(bundle))
+	asOperator(ir)
+	iw := httptest.NewRecorder()
+	s.Handler().ServeHTTP(iw, ir)
+	if iw.Code != 201 {
+		t.Fatalf("import status %d: %s", iw.Code, iw.Body)
+	}
+	var dest db.Repository
+	if err := s.DB.Where("url = ?", "https://github.com/test/dest3").First(&dest).Error; err != nil {
+		t.Fatalf("dest repo not created: %v", err)
+	}
+	var got db.Finding
+	if err := s.DB.Where("repository_id = ?", dest.ID).First(&got).Error; err != nil {
+		t.Fatalf("imported finding not found: %v", err)
+	}
+	if got.MinimizedReproducer != "" {
+		t.Errorf("invalid minimized_reproducer imported: %q", got.MinimizedReproducer)
+	}
+	if got.Mitigation != "Set safe_mode=true" {
+		t.Errorf("mitigation = %q, want the rest of the finding imported", got.Mitigation)
 	}
 }

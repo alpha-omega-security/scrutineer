@@ -189,6 +189,7 @@ type Finding struct {
 	CVSSv4Vector            string
 	Mitigation              string
 	MitigationSemgrep       string
+	MinimizedReproducer     string
 	BreakingChange          string
 	BreakingChangeRationale string
 	DupCheck                string

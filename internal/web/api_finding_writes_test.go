@@ -254,6 +254,35 @@ func TestApiPatchFinding_refusesGateOwnedFields(t *testing.T) {
 	}
 }
 
+func TestApiPatchFinding_refusesMinimizedReproducer(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	f, tok, _ := seedFindingForAPI(t, s)
+	scopeAPITokenToFinding(t, s, tok, f.ID)
+
+	body := `{"fields":{"minimized_reproducer":"` + "```sh filename=run.sh\\n./crash\\n```" + `"}}`
+	w := apiReq(t, s, http.MethodPatch, fmt.Sprintf("/api/findings/%d", f.ID), tok, body)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body=%s", w.Code, w.Body)
+	}
+	var got db.Finding
+	if err := s.DB.First(&got, f.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.MinimizedReproducer != "" {
+		t.Fatalf("minimized_reproducer written despite 403: %q", got.MinimizedReproducer)
+	}
+
+	var doc openAPIDoc
+	if err := yaml.Unmarshal(apiReq(t, s, "GET", "/api/openapi.yaml", tok, "").Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	fields := openAPIMap(t, openAPIMap(t, openAPIRequestSchema(t, doc, "/findings/{id}", "patch")["properties"], "properties")["fields"], "fields")
+	if allowed, _ := fields["description"].(string); strings.Contains(allowed, "minimized_reproducer") {
+		t.Error("API contract advertises minimized_reproducer as writable")
+	}
+}
+
 func TestApiPatchFinding_refusesSuppressiveStatus(t *testing.T) {
 	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity} {
 		for _, scope := range []string{"matching", "missing", "wrong"} {

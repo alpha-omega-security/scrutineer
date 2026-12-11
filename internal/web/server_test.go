@@ -2998,7 +2998,7 @@ func TestFindingShowRendersMinimizedReproducer(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"Minimized reproducer", "<code>run.sh</code>", "./parse &lt; tiny.bin", "original steps", "check History for who last wrote it"} {
+	for _, want := range []string{"Minimized reproducer", "<code>run.sh</code>", "./parse &lt; tiny.bin", "original steps", "three times out of three"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("finding page missing %q", want)
 		}

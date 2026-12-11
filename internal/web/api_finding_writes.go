@@ -23,7 +23,12 @@ import (
 // patch_gate after the applicability check and recorded as an immutable
 // RemediationAttempt; a scan that could set them directly would plant its
 // own patch for findingPatchDownload and the bundle's patch.diff to export.
-var scanWriteDeniedFields = []string{"suggested_fix", "suggested_fix_commit"}
+// minimized_reproducer is written only by the minimize parser after its checks.
+var scanWriteDeniedFields = []struct{ field, owner string }{
+	{"suggested_fix", "the host applicability gate owns it"},
+	{"suggested_fix_commit", "the host applicability gate owns it"},
+	{"minimized_reproducer", "only the minimize skill's parser writes it"},
+}
 
 func (s *Server) apiPatchFinding(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
@@ -51,10 +56,10 @@ func (s *Server) apiPatchFinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, field := range scanWriteDeniedFields {
-		if _, has := body.Fields[field]; has {
+	for _, denied := range scanWriteDeniedFields {
+		if _, has := body.Fields[denied.field]; has {
 			writeAPIError(w, http.StatusForbidden,
-				"scan tokens may not set "+field+"; the host applicability gate owns it")
+				"scan tokens may not set "+denied.field+"; "+denied.owner)
 			return
 		}
 	}
