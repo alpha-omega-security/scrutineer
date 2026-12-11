@@ -77,6 +77,30 @@ func TestApplySkillResultPersistsProviderImageProvenance(t *testing.T) {
 	}
 }
 
+// An unreadable version keeps the stored one on the same image and clears it
+// on another.
+func TestApplySkillResultBackendVersionFollowsRunnerDigest(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/resumed", Name: "resumed"}
+	if err := gdb.Create(&repo).Error; err != nil {
+		t.Fatal(err)
+	}
+	for digest, want := range map[string]string{"sha256:a": "1.0.0", "sha256:b": ""} {
+		scan := db.Scan{RepositoryID: repo.ID, Kind: JobSkill, Status: db.ScanRunning, RunnerImageDigest: "sha256:a", BackendVersion: "1.0.0"}
+		if err := gdb.Create(&scan).Error; err != nil {
+			t.Fatal(err)
+		}
+		(&Worker{DB: gdb}).applySkillResult(&scan, SkillResult{RunnerImageDigest: digest})
+		var got db.Scan
+		if err := gdb.First(&got, scan.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got.BackendVersion != want || got.RunnerImageDigest != digest {
+			t.Errorf("after a run on %s: backend_version = %q, digest = %q, want %q", digest, got.BackendVersion, got.RunnerImageDigest, want)
+		}
+	}
+}
+
 const maintainersReport = `{"maintainers":[
   {"login":"alice","name":"Alice","email":"alice@example.com","role":"lead","status":"active","evidence":"80% of past-year commits"},
   {"login":"bob","role":"contributor","status":"inactive","evidence":"last commit 2022"}

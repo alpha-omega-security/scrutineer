@@ -355,7 +355,6 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	h := d.harness()
 	result.RunnerImage = d.image()
 	result.RunnerImageDigest = runnerImageContentDigest(ctx, d.Runtime, d.image())
-	result.BackendVersion = backendVersion(ctx, d.Runtime, d.image(), result.RunnerImageDigest, h.Binary())
 
 	var src string
 	if sj.SrcReady {
@@ -380,6 +379,13 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	if err != nil {
 		return result, err
 	}
+	// A profile build pulls the registry runner, so its CLI can be newer than
+	// the local base image's.
+	digest := result.RunnerImageDigest
+	if image != d.image() {
+		digest = runnerImageContentDigest(ctx, d.Runtime, image)
+	}
+	result.BackendVersion = backendVersion(ctx, d.Runtime, image, digest, h.Binary())
 	d.injectProfileGuide(profile, absWork, emit)
 
 	hnet, cleanupNetwork, err := d.setupHardenedNetwork(sj, image)

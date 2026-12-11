@@ -403,7 +403,10 @@ func (w *Worker) applySkillResult(scan *db.Scan, res SkillResult) {
 		scan.Backend = res.Backend
 		w.DB.Model(scan).Update("backend", res.Backend)
 	}
-	if res.BackendVersion != "" && res.BackendVersion != scan.BackendVersion {
+	// A resumed scan on another image keeps its row, so an unreadable version
+	// there must not leave the previous image's one beside the new digest.
+	runnerChanged := res.RunnerImageDigest != "" && res.RunnerImageDigest != scan.RunnerImageDigest
+	if res.BackendVersion != scan.BackendVersion && (res.BackendVersion != "" || runnerChanged) {
 		scan.BackendVersion = res.BackendVersion
 		w.DB.Model(scan).Update("backend_version", res.BackendVersion)
 	}
