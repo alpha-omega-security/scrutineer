@@ -1728,13 +1728,13 @@ var (
 	richCommAt  = time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)
 )
 
+const richMinimizedReproducer = "```sh filename=run.sh\ncurl 'http://localhost/download?p=../../etc/passwd'\n```"
+
 // seedRichFinding creates one finding populated across every column and child
 // record the bundle can carry: the default share-safe substance, the
 // include=all enrichment/disclosure fields, and Notes/Communications/References.
 // Tests use it to assert the default bundle stays lean while include=all is a
 // faithful archival superset.
-const richMinimizedReproducer = "```sh filename=run.sh\ncurl 'http://localhost/download?p=../../etc/passwd'\n```"
-
 func seedRichFinding(t *testing.T, s *Server, url string) db.Repository {
 	t.Helper()
 	repo := db.Repository{URL: url, Name: "rich"}
