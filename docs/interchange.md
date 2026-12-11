@@ -69,7 +69,7 @@ happen to change since they joined, and takes those same records away from a
 member removed. It is written only after every record carries the new set, so
 an interrupted rotation is retried rather than recorded as complete. A
 recipient whose key cannot be rendered as text is refused outright, since its
-removal could not be detected. Only age's own X25519 recipient can render one;
+removal could not be detected. Only age's own X25519 and post-quantum recipients can render one;
 an SSH recipient, which is the documented default, keeps no handle on its key,
 so the key is captured where the recipients file is parsed and carried with the
 recipient. Its canonical `authorized_keys` form, at that: a trailing comment is

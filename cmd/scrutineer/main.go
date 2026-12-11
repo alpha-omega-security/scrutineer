@@ -1922,7 +1922,8 @@ func cfgPath(flagValue string) string {
 }
 
 // loadRecipients parses a flat text file of public keys (one per line,
-// '#' comments). Both age X25519 and SSH public keys are accepted. A
+// '#' comments). Age X25519, age post-quantum and SSH public keys are
+// accepted, though post-quantum keys cannot share a file with the others. A
 // configured file that yields zero recipients is treated as an error: the
 // operator asked for encrypted export, so silently loading nothing would
 // only surface later as a confusing 400 at request time. The path is assumed
@@ -1934,6 +1935,7 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var out []age.Recipient
+	postQuantum := 0
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -1943,6 +1945,9 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 		var r age.Recipient
 		var perr error
 		switch {
+		case strings.HasPrefix(line, "age1pq1"):
+			r, perr = age.ParseHybridRecipient(line)
+			postQuantum++
 		case strings.HasPrefix(line, "age1"):
 			r, perr = age.ParseX25519Recipient(line) //nolint:staticcheck // existing recipient files hold X25519 keys
 		case strings.HasPrefix(line, "ssh-"):
@@ -1971,6 +1976,10 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no recipients found in %s (expected one age or SSH public key per line)", path)
+	}
+	// age refuses this mix at encryption time, which would fail every export.
+	if postQuantum != 0 && postQuantum != len(out) {
+		return nil, fmt.Errorf("%s mixes post-quantum (age1pq1) recipients with X25519 or SSH ones; age cannot encrypt to both", path)
 	}
 	return out, nil
 }

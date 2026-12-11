@@ -1281,6 +1281,46 @@ func TestLoadRecipients_mixedKeyTypes(t *testing.T) {
 	}
 }
 
+func TestLoadRecipients_postQuantum(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq := id.Recipient().String() + "\n"
+	recs, err := loadRecipients(writeTestKey(t, []byte(pq)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	w, err := age.Encrypt(&buf, recs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("finding")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := loadIdentities(writeTestKey(t, []byte(id.String()+"\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := age.Decrypt(&buf, ids...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(r); string(got) != "finding" {
+		t.Fatalf("decrypted %q, want %q", got, "finding")
+	}
+
+	_, sshPub := genSSHKey(t)
+	if _, err := loadRecipients(writeTestKey(t, []byte(pq+sshPub))); err == nil {
+		t.Fatal("expected error for post-quantum and SSH recipients in one file")
+	}
+}
+
 // A feed fingerprints its recipients by their public key to notice a
 // membership change, and an agessh recipient cannot render its own, so the
 // loader has to carry it. The authorized_keys comment is not part of the key:
