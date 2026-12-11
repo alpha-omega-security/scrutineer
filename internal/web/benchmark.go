@@ -109,8 +109,8 @@ type benchmarkConfigRow struct {
 	Inputs       []benchmarkInput
 	InputsDiffer bool
 	// Runners are the distinct runner image and backend version pairs the runs
-	// recorded, sorted, each with its count of runs. A run without a runner
-	// image is left out. RunnersDiffer marks a row with more than one.
+	// recorded, sorted, each with its count of runs. A run that recorded
+	// neither is left out. RunnersDiffer marks a row with more than one.
 	Runners       []benchmarkRunner
 	RunnersDiffer bool
 }
@@ -203,7 +203,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		}
 		row.Scans = append(row.Scans, sc)
 		repos[key][sc.RepositoryID] = true
-		if sc.RunnerImageDigest != "" {
+		if sc.RunnerImageDigest != "" || sc.BackendVersion != "" {
 			runners[key][benchmarkRunner{Digest: sc.RunnerImageDigest, Version: sc.BackendVersion}]++
 		}
 		if sc.Status == db.ScanFailed {
