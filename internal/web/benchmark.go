@@ -108,10 +108,9 @@ type benchmarkConfigRow struct {
 	// measured on the same runs.
 	Inputs       []benchmarkInput
 	InputsDiffer bool
-	// Runners are the distinct runner images the runs recorded, sorted, each
-	// with the backend version a run reported on it and its count of runs. A
-	// run without a runner image is left out. RunnersDiffer marks a row with
-	// more than one.
+	// Runners are the distinct runner image and backend version pairs the runs
+	// recorded, sorted, each with its count of runs. A run without a runner
+	// image is left out. RunnersDiffer marks a row with more than one.
 	Runners       []benchmarkRunner
 	RunnersDiffer bool
 }
@@ -191,7 +190,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	byConfig := map[benchmarkConfig]*benchmarkConfigRow{}
 	repos := map[benchmarkConfig]map[uint]bool{}
 	inputs := map[benchmarkConfig]map[benchmarkInput]int{}
-	runners := map[benchmarkConfig]map[string]*benchmarkRunner{}
+	runners := map[benchmarkConfig]map[benchmarkRunner]int{}
 	for _, sc := range scans {
 		key := benchmarkConfig{Skill: sc.SkillName, Backend: sc.Backend, Model: sc.Model, Effort: sc.Effort, SkillsSHA: sc.SkillsRepoSHA}
 		row := byConfig[key]
@@ -200,18 +199,12 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 			byConfig[key] = row
 			repos[key] = map[uint]bool{}
 			inputs[key] = map[benchmarkInput]int{}
-			runners[key] = map[string]*benchmarkRunner{}
+			runners[key] = map[benchmarkRunner]int{}
 		}
 		row.Scans = append(row.Scans, sc)
 		repos[key][sc.RepositoryID] = true
 		if sc.RunnerImageDigest != "" {
-			r := runners[key][sc.RunnerImageDigest]
-			if r == nil {
-				r = &benchmarkRunner{Digest: sc.RunnerImageDigest}
-				runners[key][sc.RunnerImageDigest] = r
-			}
-			r.Runs++
-			r.Version = cmp.Or(r.Version, sc.BackendVersion)
+			runners[key][benchmarkRunner{Digest: sc.RunnerImageDigest, Version: sc.BackendVersion}]++
 		}
 		if sc.Status == db.ScanFailed {
 			row.Failed++
@@ -237,12 +230,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		slices.SortFunc(row.Inputs, func(a, b benchmarkInput) int {
 			return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.RepoID, b.RepoID), cmp.Compare(a.Commit, b.Commit))
 		})
-		for _, r := range runners[key] {
-			row.Runners = append(row.Runners, *r)
-		}
-		slices.SortFunc(row.Runners, func(a, b benchmarkRunner) int {
-			return cmp.Or(cmp.Compare(a.Version, b.Version), cmp.Compare(a.Digest, b.Digest))
-		})
+		row.Runners = benchmarkRunners(runners[key])
 		row.RunnersDiffer = len(row.Runners) > 1
 		out = append(out, *row)
 	}
@@ -251,6 +239,35 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	})
 	flagDifferingInputs(out)
 	return out, truncated, nil
+}
+
+// benchmarkRunners lists the runs per runner digest and version. A run without
+// a version joins its digest's entry when the digest has exactly one known
+// version. Profile images built on one digest can report different versions, so
+// with two or more the run stays apart as an unknown version.
+func benchmarkRunners(counts map[benchmarkRunner]int) []benchmarkRunner {
+	known := map[string][]string{}
+	for r := range counts {
+		if r.Version != "" {
+			known[r.Digest] = append(known[r.Digest], r.Version)
+		}
+	}
+	merged := map[benchmarkRunner]int{}
+	for r, runs := range counts {
+		if r.Version == "" && len(known[r.Digest]) == 1 {
+			r.Version = known[r.Digest][0]
+		}
+		merged[r] += runs
+	}
+	out := make([]benchmarkRunner, 0, len(merged))
+	for r, runs := range merged {
+		r.Runs = runs
+		out = append(out, r)
+	}
+	slices.SortFunc(out, func(a, b benchmarkRunner) int {
+		return cmp.Or(cmp.Compare(a.Version, b.Version), cmp.Compare(a.Digest, b.Digest))
+	})
+	return out
 }
 
 // flagDifferingInputs marks every row whose inputs differ from the set most

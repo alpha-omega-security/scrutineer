@@ -258,6 +258,29 @@ func TestLoadBenchmarkConfigsSingleRunnerIsNotFlagged(t *testing.T) {
 	}
 }
 
+// Two versions on one digest are two runners, and a run without a version
+// stays apart from both.
+func TestLoadBenchmarkConfigsSplitsVersionsOnOneDigest(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunnerConfigs(t, s, [][2]string{{"2.1.335", "sha256:0123456789abcdef"}, {"2.1.340", "sha256:0123456789abcdef"}, {"", "sha256:0123456789abcdef"}})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	want := []benchmarkRunner{{Digest: "sha256:0123456789abcdef", Runs: 1}, {Version: "2.1.335", Digest: "sha256:0123456789abcdef", Runs: 1}, {Version: "2.1.340", Digest: "sha256:0123456789abcdef", Runs: 1}}
+	if len(rows) != 1 || !slices.Equal(rows[0].Runners, want) || !rows[0].RunnersDiffer {
+		t.Fatalf("configs = %+v, want three runner rows on one digest", rows)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	for _, want := range []string{"3 runners <span class=\"badge-outline\">runners differ</span>", "<div>unknown version <code", "<div>2.1.335 <code", "<div>2.1.340 <code"} {
+		if w.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("status %d, body missing %q:\n%s", w.Code, want, body)
+		}
+	}
+}
+
 // A rediscovery only adds an observation under the later scan, so each run is
 // scored on its own observations, severity and locations included.
 func TestLoadBenchmarkConfigsScoresRediscoveriesFromObservations(t *testing.T) {
