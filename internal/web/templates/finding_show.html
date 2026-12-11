@@ -271,7 +271,7 @@
     <button type="button" role="tab" id="ft-activity" aria-controls="fp-activity" aria-selected="false" tabindex="-1">Activity</button>
   </nav>
   <div role="tabpanel" id="fp-analysis" aria-labelledby="ft-analysis" class="pt-2">
-  {{if not (or $f.Trace $f.Boundary $f.Validation $f.PriorArt $f.Reach $f.Rating .Observations .Verifications .AttackPaths .CWE)}}
+  {{if not (or $f.Trace $f.Boundary $f.Validation $f.MinimizedReproducer $f.PriorArt $f.Reach $f.Rating .Observations .Verifications .AttackPaths .CWE)}}
   <p class="text-sm text-muted-foreground py-4">No analysis recorded for this finding yet.</p>
   {{end}}
 <section class="accordion">
@@ -308,6 +308,21 @@
       </h3>
     </summary>
     <section class="pb-4 prose">{{md $f.Validation}}</section>
+  </details>
+  {{end}}
+
+  {{if $f.MinimizedReproducer}}
+  <details open class="group border-b">
+    <summary class="w-full outline-none rounded-md focus-visible:ring-ring/50 focus-visible:ring-[3px]">
+      <h3 class="flex flex-1 items-center justify-between gap-4 py-4 text-base font-semibold hover:underline">
+        Minimized reproducer
+        <i data-lucide="chevron-down" class="text-muted-foreground size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"></i>
+      </h3>
+    </summary>
+    <section class="pb-4 grid gap-3">
+      <p class="text-sm text-muted-foreground">A smaller reproduction of this finding. The minimize skill stores one only after it triggers the same failure at the same place three times out of three, and the finding's notes say what it removed. The original reproduction is unchanged.</p>
+      <div class="prose">{{mdPoC $f.MinimizedReproducer}}</div>
+    </section>
   </details>
   {{end}}
 

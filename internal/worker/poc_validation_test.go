@@ -151,9 +151,9 @@ func TestVerifyPoCFencesUseStrictValidation(t *testing.T) {
 	}
 }
 
-// Every bundled skill that reports findings either has its PoC Markdown
-// validated or is listed here as exempt, so a new skill cannot skip
-// validation unnoticed.
+// Every bundled skill that reports findings or a reproduction either has
+// its PoC Markdown validated or is listed here as exempt, so a new skill
+// cannot skip validation unnoticed.
 func TestBundledFindingSkillsChoosePoCValidation(t *testing.T) {
 	exempt := map[string]bool{
 		// Tool scanners write validation text from a script.
@@ -172,7 +172,7 @@ func TestBundledFindingSkillsChoosePoCValidation(t *testing.T) {
 			t.Fatalf("parse %s: %v", path, err)
 		}
 		switch skill.OutputKind {
-		case "findings", "advisory_audit", "verify":
+		case "findings", "advisory_audit", "verify", "minimize":
 		default:
 			continue
 		}

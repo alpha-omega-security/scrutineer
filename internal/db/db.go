@@ -1083,6 +1083,9 @@ type Finding struct {
 	Mitigation        string `gorm:"type:text"`
 	MitigationSemgrep string `gorm:"type:text"`
 
+	// MinimizedReproducer is the minimize skill's confirmed smaller reproduction, kept beside Validation.
+	MinimizedReproducer string `gorm:"type:text"`
+
 	// Per-step prose from the six-step audit checklist.
 	Trace      string `gorm:"type:text"`
 	Boundary   string `gorm:"type:text"`

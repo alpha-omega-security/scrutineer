@@ -222,6 +222,7 @@ func TestRepoWideProjectionKinds_everyOutputKindClassified(t *testing.T) {
 		"revalidate":      true, // finding-scoped
 		"breaking_change": true, // finding-scoped
 		"mitigation":      true, // finding-scoped
+		"minimize":        true, // finding-scoped
 		"disclose":        true, // finding-scoped
 		"release_watch":   true, // finding-scoped
 		"patch":           true, // finding-scoped

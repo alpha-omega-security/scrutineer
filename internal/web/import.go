@@ -21,6 +21,7 @@ import (
 
 	"scrutineer/internal/db"
 	"scrutineer/internal/ingest"
+	"scrutineer/internal/poc"
 )
 
 // importMaxBody caps the upload size. SARIF from large monorepo scans
@@ -632,6 +633,10 @@ func buildImportFindings(scan *db.Scan, res ingest.Result) ([]db.Finding, []impo
 		f.GHSAID = in.GHSAID
 		f.Mitigation = in.Mitigation
 		f.MitigationSemgrep = in.MitigationSemgrep
+		// A reproducer that breaks the PoC fence rules is dropped, like an invalid CVSS vector.
+		if poc.Validate(in.MinimizedReproducer) == nil {
+			f.MinimizedReproducer = in.MinimizedReproducer
+		}
 		f.BreakingChange = in.BreakingChange
 		f.BreakingChangeRationale = in.BreakingChangeRationale
 		f.DupCheck = in.DupCheck

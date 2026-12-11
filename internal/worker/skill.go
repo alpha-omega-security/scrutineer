@@ -583,6 +583,8 @@ func (w *Worker) parseSkillOutputKind(ctx context.Context, skill *db.Skill, scan
 		return w.parseBreakingChangeOutput(scan, report, emit)
 	case "mitigation":
 		return w.parseMitigationOutput(scan, report, emit)
+	case "minimize":
+		return w.parseMinimizeOutput(scan, report, emit)
 	case "disclose":
 		return w.parseDiscloseOutput(scan, report, emit)
 	case "release_watch":

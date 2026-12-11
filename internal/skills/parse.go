@@ -111,6 +111,7 @@ var OutputKinds = map[string]bool{
 	"critic":          true,
 	"breaking_change": true,
 	"mitigation":      true,
+	"minimize":        true,
 	"disclose":        true,
 	"release_watch":   true,
 	"subprojects":     true,

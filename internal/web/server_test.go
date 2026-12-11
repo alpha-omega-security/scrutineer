@@ -2933,6 +2933,88 @@ func TestFindingPatchRunEnqueuesPatchSkill(t *testing.T) {
 	}
 }
 
+func TestFindingMinimizeEnqueuesOnce(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	repo := db.Repository{URL: "https://github.com/foo/bar", Name: "bar"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: "security-deep-dive"}
+	s.DB.Create(&scan)
+	finding := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, FindingID: "F1", Title: "x", Severity: "High", Status: db.FindingTriaged}
+	s.DB.Create(&finding)
+	skill := db.Skill{Name: minimizeSkillName, Description: "m", Body: "b", OutputFile: "report.json", OutputKind: "minimize", Version: 1, Active: true, Source: "ui"}
+	s.DB.Create(&skill)
+
+	post := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", fmt.Sprintf("/findings/%d/minimize", finding.ID), nil)
+		asOperator(req)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+		return w
+	}
+	first := post()
+	var row db.Scan
+	if err := s.DB.Where("skill_id = ?", skill.ID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.FindingID == nil || *row.FindingID != finding.ID {
+		t.Errorf("scan FindingID = %v, want %d", row.FindingID, finding.ID)
+	}
+	if got, want := first.Header().Get("Location"), fmt.Sprintf("/scans/%d", row.ID); got != want {
+		t.Errorf("redirect = %q, want %q", got, want)
+	}
+
+	// A second click while the first run is still queued reuses it.
+	if got, want := post().Header().Get("Location"), fmt.Sprintf("/scans/%d", row.ID); got != want {
+		t.Errorf("second redirect = %q, want the queued scan %q", got, want)
+	}
+	var count int64
+	s.DB.Model(&db.Scan{}).Where("finding_id = ? AND skill_id = ?", finding.ID, skill.ID).Count(&count)
+	if count != 1 {
+		t.Errorf("minimize scans = %d, want 1", count)
+	}
+}
+
+func TestFindingShowRendersMinimizedReproducer(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	repo := db.Repository{URL: "https://github.com/foo/bar", Name: "bar"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: "security-deep-dive"}
+	s.DB.Create(&scan)
+	finding := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "x", Severity: "High", Status: db.FindingTriaged,
+		Validation: "original steps", MinimizedReproducer: "```sh filename=run.sh\n./parse < tiny.bin\n```"}
+	s.DB.Create(&finding)
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", fmt.Sprintf("/findings/%d", finding.ID)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"Minimized reproducer", "<code>run.sh</code>", "./parse &lt; tiny.bin", "original steps", "three times out of three"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("finding page missing %q", want)
+		}
+	}
+
+	// A reproducer alone still counts as recorded analysis.
+	only := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "y", Severity: "High", Status: db.FindingTriaged,
+		MinimizedReproducer: "```sh filename=run.sh\n./parse\n```"}
+	s.DB.Create(&only)
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", fmt.Sprintf("/findings/%d", only.ID)))
+	if body := w.Body.String(); strings.Contains(body, "No analysis recorded") {
+		t.Error("finding with only a minimized reproducer shows the no-analysis message")
+	}
+}
+
 func TestFindingReattackRunPinsLatestRemediationAttempt(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
@@ -5964,7 +6046,7 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 	}
 	s.DB.Create(&db.Dependent{RepositoryID: lib.ID, Name: "downstream", Ecosystem: "npm"})
 
-	triagedCost := "Draft disclosure, Reassess viability, Propose patch and Draft mitigation each start a model scan and use tokens"
+	triagedCost := "Draft disclosure, Reassess viability, Propose patch, Draft mitigation and Minimize reproducer each start a model scan and use tokens"
 	cases := []struct {
 		name    string
 		repo    db.Repository
@@ -5979,10 +6061,10 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 		{"enriched", app, db.FindingEnriched, []string{"critic", "status"},
 			[]string{"Mark triaged", "Assess viability", "Mark triaged saves your review decision", "Assess viability starts a model scan and uses tokens"},
 			[]string{"</i> Triage\n"}},
-		{"triaged with dependents", lib, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate"},
+		{"triaged with dependents", lib, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate", "minimize"},
 			[]string{"Draft disclosure", "Review and edit the generated draft", triagedCost},
 			nil},
-		{"triaged without dependents", app, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate"},
+		{"triaged without dependents", app, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate", "minimize"},
 			[]string{"Draft disclosure", "patch or mitigation", triagedCost},
 			nil},
 	}

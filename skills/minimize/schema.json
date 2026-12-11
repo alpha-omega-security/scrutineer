@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "minimize report",
+  "type": "object",
+  "required": [
+    "status",
+    "preflight",
+    "reproducer",
+    "notes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "minimized",
+        "not_reduced",
+        "not_reproduced",
+        "deferred",
+        "not_attempted"
+      ],
+      "description": "minimized = a meaningfully smaller reproduction triggers the same failure at the same place in 3 of 3 attempts; not_reduced = no reduction kept the same bug or the result is not meaningfully smaller; not_reproduced = the original reproduction no longer triggers the bug; deferred = preflight found external reach, so nothing ran; not_attempted = setup never reached the target."
+    },
+    "preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "classification",
+        "justification"
+      ],
+      "properties": {
+        "classification": {
+          "type": "string",
+          "enum": [
+            "local-safe",
+            "external-reach"
+          ],
+          "description": "local-safe uses only local input, loopback and workspace/temp writes; external-reach contacts another host, reads credentials or writes outside those locations."
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "The exact lines from the reproduction that decided the classification, quoted verbatim."
+        }
+      }
+    },
+    "original": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "failure_class": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Observed failure, such as heap-buffer-overflow, command injection, unhandled exception or timeout."
+        },
+        "crash_site": {
+          "type": "string",
+          "minLength": 1,
+          "description": "First-party function or path:line where the failure happens."
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total lines across the reproduction's script and input files, excluding README.md and recorded output."
+        }
+      },
+      "description": "The unchanged reproduction's baseline run."
+    },
+    "minimized": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempts_reproduced"
+      ],
+      "properties": {
+        "failure_class": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Observed failure, such as heap-buffer-overflow, command injection, unhandled exception or timeout."
+        },
+        "crash_site": {
+          "type": "string",
+          "minLength": 1,
+          "description": "First-party function or path:line where the failure happens."
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total lines across the reproduction's script and input files, excluding README.md and recorded output."
+        },
+        "attempts_reproduced": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "How many of three fresh attempts showed the original failure class at the original crash site."
+        }
+      },
+      "description": "The reduced reproduction's confirmation runs. When they match the baseline, copy original.failure_class and original.crash_site exactly: Scrutineer stores the reduction only when the failure class matches (ignoring case) and the crash site is identical."
+    },
+    "removed": {
+      "type": "string",
+      "description": "Markdown list of what was removed from the original reproduction and why it was not needed."
+    },
+    "reproducer": {
+      "type": "string",
+      "description": "The reduced reproduction as Markdown, each file in a closed fence named `language filename=relative/path`. Empty unless status is minimized."
+    },
+    "different_bug": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "failure_class",
+        "crash_site",
+        "evidence",
+        "reproducer"
+      ],
+      "description": "A different first-party failure a reduction triggered along the way. Reported as a lead for the analyst; never counts as minimized.",
+      "properties": {
+        "failure_class": {
+          "type": "string",
+          "minLength": 1
+        },
+        "crash_site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reproducer": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "minimized"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
+  "then": {
+    "required": [
+      "original",
+      "minimized",
+      "removed"
+    ],
+    "properties": {
+      "original": {
+        "required": [
+          "failure_class",
+          "crash_site"
+        ]
+      },
+      "minimized": {
+        "required": [
+          "failure_class",
+          "crash_site"
+        ],
+        "properties": {
+          "attempts_reproduced": {
+            "const": 3
+          }
+        }
+      },
+      "removed": {
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "reproducer": {
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    }
+  }
+}

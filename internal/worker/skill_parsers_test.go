@@ -1910,6 +1910,211 @@ func TestParseMitigation_rejectsEmptyGuidance(t *testing.T) {
 	}
 }
 
+const minimizedReport = `{
+	"status": "minimized",
+	"preflight": {"classification": "local-safe", "justification": "./build/parse < input.bin"},
+	"original": {"failure_class": "heap-buffer-overflow", "crash_site": "src/index.c:212", "lines": 46},
+	"minimized": {"failure_class": "heap-buffer-overflow", "crash_site": "src/index.c:212", "lines": 7, "attempts_reproduced": 3},
+	"removed": "- the worker threads: one thread reaches the same overflow",
+	"reproducer": "` + "```sh filename=run.sh\\n./build/parse < input.bin\\n```" + `",
+	"notes": ""
+}`
+
+func TestParseMinimize_storesReproducerBesideOriginal(t *testing.T) {
+	f, gdb := runSkillWithFindingEdit(t, "minimize", minimizedReport, db.FindingTriaged, func(f *db.Finding) {
+		f.Validation = "original reproduction with threads"
+	})
+	if !strings.Contains(f.MinimizedReproducer, "filename=run.sh") {
+		t.Errorf("MinimizedReproducer = %q, want the reduced run.sh", f.MinimizedReproducer)
+	}
+	if f.Validation != "original reproduction with threads" {
+		t.Errorf("Validation = %q, want the original left unchanged", f.Validation)
+	}
+	var hist db.FindingHistory
+	if err := gdb.Where("finding_id = ? AND field = ?", f.ID, "minimized_reproducer").First(&hist).Error; err != nil {
+		t.Fatalf("missing minimized_reproducer history: %v", err)
+	}
+	if hist.By != "minimize" {
+		t.Errorf("history.By = %q, want minimize", hist.By)
+	}
+	notes := findingNotes(gdb, f.ID)
+	if len(notes) != 1 {
+		t.Fatalf("notes = %d, want 1", len(notes))
+	}
+	for _, want := range []string{"minimize: minimized (46 → 7 lines)", "one thread reaches the same overflow"} {
+		if !strings.Contains(notes[0].Body, want) {
+			t.Errorf("note %q missing %q", notes[0].Body, want)
+		}
+	}
+}
+
+func TestParseMinimize_otherStatusesKeepEarlierReproducer(t *testing.T) {
+	for _, status := range []string{"not_reduced", "not_reproduced", "deferred", "not_attempted"} {
+		t.Run(status, func(t *testing.T) {
+			report := fmt.Sprintf(`{"status":%q,"preflight":{"classification":"local-safe","justification":"x"},"reproducer":"","notes":"why"}`, status)
+			f, gdb := runSkillWithFindingEdit(t, "minimize", report, db.FindingTriaged, func(f *db.Finding) {
+				f.MinimizedReproducer = "earlier reduction"
+			})
+			if f.MinimizedReproducer != "earlier reduction" {
+				t.Errorf("MinimizedReproducer = %q, want the earlier reduction kept", f.MinimizedReproducer)
+			}
+			notes := findingNotes(gdb, f.ID)
+			if len(notes) != 1 || !strings.HasPrefix(notes[0].Body, "minimize: "+status) {
+				t.Errorf("notes = %+v, want one note starting with the status", notes)
+			}
+		})
+	}
+}
+
+func TestMinimizeNote_lineCountsWhenNotStored(t *testing.T) {
+	cases := []struct {
+		name   string
+		result minimizeOutput
+		stored bool
+		want   string
+	}{
+		{"not_reduced", minimizeOutput{Status: "not_reduced", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 46}}, false, "minimize: not_reduced (46 → 46 lines)\n"},
+		{"not_reproduced", minimizeOutput{Status: "not_reproduced", Original: minimizeRun{Lines: 46}}, false, "minimize: not_reproduced (46 lines)\n"},
+		{"different failure", minimizeOutput{Status: "minimized", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 7}}, false, "minimize: minimized, not stored (different failure) (46 → 7 lines)\n"},
+		{"stored", minimizeOutput{Status: "minimized", Original: minimizeRun{Lines: 46}, Minimized: minimizeRun{Lines: 7}}, true, "minimize: minimized (46 → 7 lines)\n"},
+		{"no counts", minimizeOutput{Status: "deferred"}, false, "minimize: deferred\n"},
+	}
+	for _, tc := range cases {
+		if got, _, _ := strings.Cut(minimizeNote(tc.result, tc.stored), "\n"); got+"\n" != tc.want {
+			t.Errorf("%s: first line = %q, want %q", tc.name, got+"\n", tc.want)
+		}
+	}
+}
+
+func TestParseMinimize_differentBugGoesToNoteOnly(t *testing.T) {
+	report := `{
+		"status": "not_reduced",
+		"preflight": {"classification": "local-safe", "justification": "python3 poc.py"},
+		"reproducer": "",
+		"notes": "every removal lost the injection",
+		"different_bug": {
+			"failure_class": "unhandled exception",
+			"crash_site": "app/parse.py:8",
+			"evidence": "KeyError on an empty header",
+			"reproducer": "` + "```python filename=poc.py\\nparse({})\\n```" + `"
+		}
+	}`
+	f, gdb := runSkillWithFinding(t, "minimize", report, db.FindingTriaged)
+	if f.MinimizedReproducer != "" {
+		t.Errorf("MinimizedReproducer = %q, want empty for a different bug", f.MinimizedReproducer)
+	}
+	notes := findingNotes(gdb, f.ID)
+	if len(notes) != 1 {
+		t.Fatalf("notes = %d, want 1", len(notes))
+	}
+	for _, want := range []string{"Possible separate bug", "`unhandled exception` at `app/parse.py:8`", "KeyError on an empty header", "parse({})"} {
+		if !strings.Contains(notes[0].Body, want) {
+			t.Errorf("note %q missing %q", notes[0].Body, want)
+		}
+	}
+}
+
+func TestParseMinimize_twoOfThreeAttemptsIsNotStored(t *testing.T) {
+	// The test worker runs with SchemaStrict off, as a default instance does,
+	// so only the parser stands between this report and the finding.
+	report := strings.Replace(minimizedReport, `"attempts_reproduced": 3`, `"attempts_reproduced": 2`, 1)
+	f, gdb := runSkillWithFinding(t, "minimize", report, db.FindingTriaged)
+	if f.MinimizedReproducer != "" {
+		t.Errorf("MinimizedReproducer = %q, want empty for 2/3 attempts", f.MinimizedReproducer)
+	}
+	if notes := findingNotes(gdb, f.ID); len(notes) != 0 {
+		t.Errorf("notes = %+v, want none for a rejected report", notes)
+	}
+	fid := uint(1)
+	err := (&Worker{}).parseMinimizeOutput(&db.Scan{FindingID: &fid}, report, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "attempts_reproduced 2, want 3") {
+		t.Errorf("error = %v, want the attempt count", err)
+	}
+}
+
+func TestParseMinimize_differentCrashSiteGoesToNote(t *testing.T) {
+	report := strings.Replace(minimizedReport,
+		`"minimized": {"failure_class": "heap-buffer-overflow", "crash_site": "src/index.c:212"`,
+		`"minimized": {"failure_class": "heap-buffer-overflow", "crash_site": "src/index.c:213"`, 1)
+	f, gdb := runSkillWithFindingEdit(t, "minimize", report, db.FindingTriaged, func(f *db.Finding) {
+		f.MinimizedReproducer = "earlier reduction"
+	})
+	if f.MinimizedReproducer != "earlier reduction" {
+		t.Errorf("MinimizedReproducer = %q, want the earlier reduction kept", f.MinimizedReproducer)
+	}
+	notes := findingNotes(gdb, f.ID)
+	if len(notes) != 1 {
+		t.Fatalf("notes = %d, want 1", len(notes))
+	}
+	for _, want := range []string{
+		"minimize: minimized, not stored (different failure)",
+		"Possible separate bug",
+		"`heap-buffer-overflow` at `src/index.c:213`",
+		"The original failed with `heap-buffer-overflow` at `src/index.c:212`.",
+		"filename=run.sh",
+	} {
+		if !strings.Contains(notes[0].Body, want) {
+			t.Errorf("note %q missing %q", notes[0].Body, want)
+		}
+	}
+}
+
+func TestParseMinimize_noteFailureRollsBackReproducer(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/x", Name: "x"}
+	gdb.Create(&repo)
+	source := db.Scan{RepositoryID: repo.ID, Status: db.ScanDone}
+	gdb.Create(&source)
+	finding := db.Finding{ScanID: source.ID, RepositoryID: repo.ID, Title: "x", Severity: "High"}
+	gdb.Create(&finding)
+
+	const callbackName = "test:fail_minimize_note_insert"
+	if err := gdb.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == "finding_notes" {
+			_ = tx.AddError(errors.New("injected note insert failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gdb.Callback().Create().Remove(callbackName) }()
+
+	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	err := w.parseMinimizeOutput(&db.Scan{RepositoryID: repo.ID, FindingID: &finding.ID}, minimizedReport, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "injected note insert failure") {
+		t.Fatalf("error = %v, want the injected failure", err)
+	}
+	var got db.Finding
+	gdb.First(&got, finding.ID)
+	if got.MinimizedReproducer != "" {
+		t.Errorf("MinimizedReproducer = %q, want the write rolled back", got.MinimizedReproducer)
+	}
+	var history int64
+	gdb.Model(&db.FindingHistory{}).Where("finding_id = ?", finding.ID).Count(&history)
+	if history != 0 {
+		t.Errorf("history rows = %d, want 0 after rollback", history)
+	}
+}
+
+func TestParseMinimize_rejectsBadReports(t *testing.T) {
+	w := &Worker{}
+	scan := &db.Scan{}
+	if err := w.parseMinimizeOutput(scan, minimizedReport, func(Event) {}); err == nil || !strings.Contains(err.Error(), "finding_id") {
+		t.Fatalf("expected missing finding_id error, got %v", err)
+	}
+	fid := uint(1)
+	scan.FindingID = &fid
+	cases := map[string]struct{ report, want string }{
+		"unknown status":    {`{"status":"shrunk","reproducer":""}`, "unknown status"},
+		"empty reproducer":  {`{"status":"minimized","reproducer":"  "}`, "empty reproducer"},
+		"not a JSON object": {`[]`, "parse minimize report"},
+	}
+	for name, tc := range cases {
+		if err := w.parseMinimizeOutput(scan, tc.report, func(Event) {}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want containing %q", name, err, tc.want)
+		}
+	}
+}
+
 func TestParseReleaseWatch_releasedWritesColumnsAndReference(t *testing.T) {
 	report := `{
 		"released": true,
