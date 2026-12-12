@@ -377,3 +377,140 @@ func TestEnsureCloneWrapsValidationError(t *testing.T) {
 		t.Errorf("RepoUnreachableError.Error() = %q, should mention invalid ref", ru.Error())
 	}
 }
+
+// newRefOrigin serves originDir at a fake https URL through insteadOf.
+// Pointing it at a path with no repository makes the remote unreachable.
+func newRefOrigin(t *testing.T, originDir string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	url := "https://clone.test/ref-origin"
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+originDir+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", url)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "https:file")
+	return url
+}
+
+// TestEnsureCloneReportsMissingRefOnReachableRemote pins that a ref the
+// remote does not have is a RefNotFoundError, not a RepoUnreachableError.
+func TestEnsureCloneReportsMissingRefOnReachableRemote(t *testing.T) {
+	originDir := t.TempDir()
+	url := newRefOrigin(t, originDir)
+	testGit(t, originDir, "init", "--quiet", "-b", "main")
+	testGit(t, originDir, "commit", "--quiet", "--allow-empty", "-m", "init")
+	testGit(t, originDir, "branch", "topic/release")
+
+	for _, ref := range []string{"ffb6ecf7cc328b85d40f18dfd2faa641245a38bf", "no-such-branch", "release"} {
+		t.Run(ref, func(t *testing.T) {
+			_, err := ensureClone(context.Background(), db.Repository{URL: url}, t.TempDir(), false, ref, func(Event) {})
+			if !errors.As(err, new(*RefNotFoundError)) {
+				t.Fatalf("error %T = %v, want *RefNotFoundError", err, err)
+			}
+			if errors.As(err, new(*RepoUnreachableError)) {
+				t.Errorf("error %v must not read as RepoUnreachableError", err)
+			}
+			if !strings.Contains(err.Error(), "ref "+ref+" not found") {
+				t.Errorf("error %q should name the missing ref", err)
+			}
+		})
+	}
+}
+
+func TestEnsureCloneReportsUnreachableRemoteWithRef(t *testing.T) {
+	url := newRefOrigin(t, filepath.Join(t.TempDir(), "missing"))
+
+	_, err := ensureClone(context.Background(), db.Repository{URL: url}, t.TempDir(), false, "main", func(Event) {})
+	if !errors.As(err, new(*RepoUnreachableError)) {
+		t.Fatalf("error %T = %v, want *RepoUnreachableError", err, err)
+	}
+	if errors.As(err, new(*RefNotFoundError)) {
+		t.Errorf("error %v must not read as RefNotFoundError", err)
+	}
+}
+
+// TestEnsureCloneReportsMissingRefOnEmptyRemote pins that a remote with no
+// HEAD to advertise still reads as reachable when the ref is missing.
+func TestEnsureCloneReportsMissingRefOnEmptyRemote(t *testing.T) {
+	originDir := t.TempDir()
+	url := newRefOrigin(t, originDir)
+	testGit(t, originDir, "init", "--quiet", "-b", "main")
+
+	_, err := ensureClone(context.Background(), db.Repository{URL: url}, t.TempDir(), false, "no-such-branch", func(Event) {})
+	if !errors.As(err, new(*RefNotFoundError)) {
+		t.Fatalf("error %T = %v, want *RefNotFoundError", err, err)
+	}
+}
+
+// TestEnsureCloneDoesNotReportAdvertisedRefMissing pins that a local failure
+// on a ref the remote advertises is not a RefNotFoundError.
+func TestEnsureCloneDoesNotReportAdvertisedRefMissing(t *testing.T) {
+	originDir := t.TempDir()
+	url := newRefOrigin(t, originDir)
+	testGit(t, originDir, "init", "--quiet", "-b", "main")
+	testGit(t, originDir, "commit", "--quiet", "--allow-empty", "-m", "init")
+	head := testGit(t, originDir, "rev-parse", "HEAD")
+
+	for _, ref := range []string{"main", head} {
+		t.Run(ref, func(t *testing.T) {
+			work := t.TempDir()
+			if _, err := ensureClone(context.Background(), db.Repository{URL: url}, work, false, ref, func(Event) {}); err != nil {
+				t.Fatal(err)
+			}
+			// A lock left by a killed git fails the reset without involving the remote.
+			if err := os.WriteFile(filepath.Join(work, "src", ".git", "index.lock"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := ensureClone(context.Background(), db.Repository{URL: url}, work, false, ref, func(Event) {})
+			if err == nil {
+				t.Fatal("ensureClone succeeded despite the stale index.lock")
+			}
+			if errors.As(err, new(*RefNotFoundError)) {
+				t.Errorf("error %v must not read as RefNotFoundError", err)
+			}
+		})
+	}
+}
+
+// TestRemoteLacksRefPinsURLOnRefusedTransport pins that the probe retries a
+// refused insteadOf transport with the URL pinned, as the clone does, and
+// judges the ref on what the pinned call advertises.
+func TestRemoteLacksRefPinsURLOnRefusedTransport(t *testing.T) {
+	url := "https://example.invalid/repo"
+	run := func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
+		if !slices.Contains(args, "url."+url+".insteadOf="+url) {
+			return "fatal: transport 'ssh' not allowed", errors.New("exit status 128")
+		}
+		return "0123456789abcdef0123456789abcdef01234567\trefs/heads/main\n", nil
+	}
+
+	if remoteLacksRef(context.Background(), gitRetry{run: run}, url, t.TempDir(), "main") {
+		t.Error("remoteLacksRef(main) = true, want false for a ref the pinned call advertises")
+	}
+	if !remoteLacksRef(context.Background(), gitRetry{run: run}, url, t.TempDir(), "no-such-branch") {
+		t.Error("remoteLacksRef(no-such-branch) = false, want true")
+	}
+}
+
+// TestCloneOrFetchReportsCancellationDuringRefProbe pins that a scan cancelled
+// while the missing-ref probe runs comes back as a cancellation, not as the
+// fetch failure ensureClone would flag as an unreachable repository.
+func TestCloneOrFetchReportsCancellationDuringRefProbe(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := func(ctx context.Context, _ string, _ []string, args ...string) (string, error) {
+		if slices.Contains(args, "ls-remote") {
+			cancel()
+			return "", ctx.Err()
+		}
+		return "fatal: remote error: upload-pack: not our ref", errors.New("exit status 128")
+	}
+
+	err := cloneOrFetch(ctx, gitRetry{run: run}, "https://example.invalid/repo", filepath.Join(t.TempDir(), "src"),
+		false, "ffb6ecf7cc328b85d40f18dfd2faa641245a38bf", submoduleOptions{}, func(Event) {})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v, want context.Canceled", err)
+	}
+}
