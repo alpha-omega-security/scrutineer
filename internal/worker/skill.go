@@ -403,6 +403,12 @@ func (w *Worker) applySkillResult(scan *db.Scan, res SkillResult) {
 		scan.Backend = res.Backend
 		w.DB.Model(scan).Update("backend", res.Backend)
 	}
+	// A resumed scan keeps its row and may run another image, so each container
+	// run replaces the version, even with an empty one it could not read.
+	if res.BackendVersion != scan.BackendVersion && (res.BackendVersion != "" || res.RunnerImage != "") {
+		scan.BackendVersion = res.BackendVersion
+		w.DB.Model(scan).Update("backend_version", res.BackendVersion)
+	}
 	if res.Provider != "" && res.Provider != scan.Provider {
 		scan.Provider = res.Provider
 		w.DB.Model(scan).Update("provider", res.Provider)

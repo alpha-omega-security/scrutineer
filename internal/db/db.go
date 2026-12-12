@@ -393,9 +393,13 @@ type Scan struct {
 	// pass one harness's session/thread id to another's resume command.
 	// Empty on rows that predate the column or never reached the runner.
 	Backend string `gorm:"index"`
+	// BackendVersion is the version the agent CLI reported for this run.
+	// Empty when it could not be read or the row predates the column.
+	BackendVersion string
 	// Provider is the model id prefix selected by OpenCode. RunnerImage is the
-	// provider base image, and RunnerImageDigest is its resolved content digest
-	// or local image id. They make runs reproducible when an image tag moves.
+	// base image the scan ran on, before any language profile, and
+	// RunnerImageDigest is its resolved content digest or local image id. They
+	// make runs reproducible when an image tag moves.
 	Provider          string `gorm:"index"`
 	RunnerImage       string
 	RunnerImageDigest string

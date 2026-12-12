@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,13 +191,112 @@ func TestBenchmarkComparisonCSV(t *testing.T) {
 		t.Fatalf("records = %q", records)
 	}
 	claude := strings.Join(records[1], ",")
-	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@:1,false,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
+	wantClaude := fmt.Sprintf("vuln-scan,claude,m1,high,abc123456789,2,1,1,2,1,1,1,0.5000,2.0000,240,180,bench-configs@:1,false,,false,false,%d %d", fx.claudeFailed.ID, fx.claudeDone.ID)
 	if claude != wantClaude {
 		t.Fatalf("claude row = %s, want %s", claude, wantClaude)
 	}
 	codex := records[2]
 	if codex[1] != "codex" || codex[13] != "" || codex[14] != "120" {
 		t.Fatalf("codex row = %q, want an empty unpriced cost", codex)
+	}
+}
+
+// seedRunnerConfigs gives one configuration a done run per backend version
+// and runner digest pair, plus a failed run that recorded neither.
+func seedRunnerConfigs(t *testing.T, s *Server, runners [][2]string) {
+	t.Helper()
+	repo := db.Repository{URL: "https://example.com/bench-runner", Name: "bench-runner"}
+	s.DB.Create(&repo)
+	s.DB.Create(&db.ExpectedFinding{RepositoryID: repo.ID, File: "src/a.go", CWE: "CWE-79"})
+	for _, r := range runners {
+		s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanDone, Backend: "claude", BackendVersion: r[0], Model: "m1", RunnerImageDigest: r[1]})
+	}
+	s.DB.Create(&db.Scan{RepositoryID: repo.ID, Kind: "skill", SkillName: vulnScanSkillName, Status: db.ScanFailed, Backend: "claude", Model: "m1"})
+}
+
+func TestLoadBenchmarkConfigsListsRunners(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunnerConfigs(t, s, [][2]string{{"2.1.335", "sha256:0123456789abcdef"}, {"", "sha256:0123456789abcdef"}, {"2.1.340", "sha256:fedcba9876543210"}})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	want := []benchmarkRunner{{Version: "2.1.335", Digest: "sha256:0123456789abcdef", Runs: 2}, {Version: "2.1.340", Digest: "sha256:fedcba9876543210", Runs: 1}}
+	if len(rows) != 1 || len(rows[0].Scans) != 4 || rows[0].Failed != 1 || !slices.Equal(rows[0].Runners, want) || !rows[0].RunnersDiffer {
+		t.Fatalf("configs = %+v, want one row listing both runners", rows)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	for _, want := range []string{"runners differ", "Some configurations ran on more than one runner image", `2.1.340 <code class="text-xs" title="sha256:fedcba9876543210">fedcba987654</code> 1 run`} {
+		if w.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("status %d, body missing %q:\n%s", w.Code, want, body)
+		}
+	}
+
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark/comparison.csv"))
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][18] != "2.1.335@sha256:0123456789abcdef:2 2.1.340@sha256:fedcba9876543210:1" || records[1][19] != "true" {
+		t.Fatalf("records = %q, want the runners cells", records)
+	}
+}
+
+func TestLoadBenchmarkConfigsSingleRunnerIsNotFlagged(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunnerConfigs(t, s, [][2]string{{"", "sha256:0123456789abcdef"}, {"2.1.335", "sha256:0123456789abcdef"}})
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, "1 runner</summary><div>2.1.335 <code") || strings.Contains(body, "runners differ") || strings.Contains(body, "Some configurations ran on more than one runner image") {
+		t.Fatalf("status %d, want one unflagged runner labelled with the reported version:\n%s", w.Code, body)
+	}
+}
+
+// Two versions on one digest are two runners, and a run without a version
+// stays apart from both.
+func TestLoadBenchmarkConfigsSplitsVersionsOnOneDigest(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunnerConfigs(t, s, [][2]string{{"2.1.335", "sha256:0123456789abcdef"}, {"2.1.340", "sha256:0123456789abcdef"}, {"", "sha256:0123456789abcdef"}})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	want := []benchmarkRunner{{Digest: "sha256:0123456789abcdef", Runs: 1}, {Version: "2.1.335", Digest: "sha256:0123456789abcdef", Runs: 1}, {Version: "2.1.340", Digest: "sha256:0123456789abcdef", Runs: 1}}
+	if len(rows) != 1 || !slices.Equal(rows[0].Runners, want) || !rows[0].RunnersDiffer {
+		t.Fatalf("configs = %+v, want three runner rows on one digest", rows)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	body := w.Body.String()
+	for _, want := range []string{"3 runners <span class=\"badge-outline\">runners differ</span>", "<div>unknown version <code", "<div>2.1.335 <code", "<div>2.1.340 <code"} {
+		if w.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("status %d, body missing %q:\n%s", w.Code, want, body)
+		}
+	}
+}
+
+// A version read without a base image digest is still listed as its own runner.
+func TestLoadBenchmarkConfigsListsVersionWithoutDigest(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	seedRunnerConfigs(t, s, [][2]string{{"2.1.335", "sha256:0123456789abcdef"}, {"2.1.340", ""}})
+
+	rows := benchmarkConfigs(t, s, "", "", "")
+	want := []benchmarkRunner{{Version: "2.1.335", Digest: "sha256:0123456789abcdef", Runs: 1}, {Version: "2.1.340", Runs: 1}}
+	if len(rows) != 1 || !slices.Equal(rows[0].Runners, want) || !rows[0].RunnersDiffer {
+		t.Fatalf("configs = %+v, want the digestless version listed beside the other runner", rows)
+	}
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/benchmark"))
+	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, "<div>2.1.340 1 run</div>") {
+		t.Fatalf("status %d, body missing the digestless runner:\n%s", w.Code, body)
 	}
 }
 
@@ -621,7 +721,7 @@ func TestLoadBenchmarkConfigsReportsTruncation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2 || records[1][18] != "true" {
+	if len(records) != 2 || records[1][20] != "true" {
 		t.Fatalf("records = %q, want the row marked truncated", records)
 	}
 }

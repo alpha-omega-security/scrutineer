@@ -63,6 +63,7 @@ func TestApplySkillResultPersistsProviderImageProvenance(t *testing.T) {
 	w := Worker{DB: gdb}
 	w.applySkillResult(&scan, SkillResult{
 		Backend:           "opencode",
+		BackendVersion:    "1.2.3",
 		Provider:          "kiro",
 		RunnerImage:       "registry.example/kiro:1",
 		RunnerImageDigest: "sha256:abc",
@@ -71,8 +72,32 @@ func TestApplySkillResultPersistsProviderImageProvenance(t *testing.T) {
 	if err := gdb.First(&got, scan.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got.Provider != "kiro" || got.RunnerImage != "registry.example/kiro:1" || got.RunnerImageDigest != "sha256:abc" {
+	if got.Provider != "kiro" || got.RunnerImage != "registry.example/kiro:1" || got.RunnerImageDigest != "sha256:abc" || got.BackendVersion != "1.2.3" {
 		t.Errorf("persisted provider provenance = %+v", got)
+	}
+}
+
+// A container run replaces the stored version even when it could not read
+// one, and a run without a runner image leaves it alone.
+func TestApplySkillResultBackendVersionFollowsContainerRun(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/resumed", Name: "resumed"}
+	if err := gdb.Create(&repo).Error; err != nil {
+		t.Fatal(err)
+	}
+	for image, want := range map[string]string{"": "1.0.0", "runner:1": ""} {
+		scan := db.Scan{RepositoryID: repo.ID, Kind: JobSkill, Status: db.ScanRunning, RunnerImage: "runner:1", BackendVersion: "1.0.0"}
+		if err := gdb.Create(&scan).Error; err != nil {
+			t.Fatal(err)
+		}
+		(&Worker{DB: gdb}).applySkillResult(&scan, SkillResult{RunnerImage: image})
+		var got db.Scan
+		if err := gdb.First(&got, scan.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got.BackendVersion != want {
+			t.Errorf("after a run with runner image %q: backend_version = %q, want %q", image, got.BackendVersion, want)
+		}
 	}
 }
 

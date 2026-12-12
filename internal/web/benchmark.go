@@ -65,6 +65,7 @@ func (s *Server) benchmark(w http.ResponseWriter, r *http.Request) {
 		"Totals":         totals,
 		"Configs":        configs,
 		"Differ":         benchmarkInputsDiffer(configs),
+		"RunnersDiffer":  slices.ContainsFunc(configs, func(r benchmarkConfigRow) bool { return r.RunnersDiffer }),
 		"ScanCap":        benchmarkConfigScanCap,
 		"Truncated":      truncated,
 		"Skill":          skill,
@@ -107,6 +108,23 @@ type benchmarkConfigRow struct {
 	// measured on the same runs.
 	Inputs       []benchmarkInput
 	InputsDiffer bool
+	// Runners are the distinct runner image and backend version pairs the runs
+	// recorded, sorted, each with its count of runs. A run that recorded
+	// neither is left out. RunnersDiffer marks a row with more than one.
+	Runners       []benchmarkRunner
+	RunnersDiffer bool
+}
+
+type benchmarkRunner struct {
+	Version string
+	Digest  string
+	Runs    int
+}
+
+// DigestHex drops the digest's algorithm prefix so a shortened digest still
+// shows content.
+func (r benchmarkRunner) DigestHex() string {
+	return strings.TrimPrefix(r.Digest, "sha256:")
 }
 
 // benchmarkInput keys on RepoID because repository names are not unique;
@@ -135,7 +153,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	}
 
 	q := db.ProductionScans(gdb).
-		Select([]string{"id", scanAuditRepositoryID, "status", "commit", "skill_name", "backend", modelColumn, "effort", "skills_repo_sha", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "started_at", "finished_at"}).
+		Select([]string{"id", scanAuditRepositoryID, "status", "commit", "skill_name", "backend", modelColumn, "effort", "skills_repo_sha", "backend_version", "runner_image_digest", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "started_at", "finished_at"}).
 		Where("repository_id IN (?) AND status IN ?", gdb.Model(&db.ExpectedFinding{}).Select("repository_id"), []db.ScanStatus{db.ScanDone, db.ScanFailed}).
 		Where("COALESCE(sub_path, '') = '' AND COALESCE(focus_area, '') = '' AND COALESCE(exploration_mode, '') = '' AND COALESCE(rescan_mode, '') IN ?", []string{"", db.ScanRescanModeFull})
 	q = benchmarkScanFilters(q, skill, model, harness)
@@ -172,6 +190,7 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	byConfig := map[benchmarkConfig]*benchmarkConfigRow{}
 	repos := map[benchmarkConfig]map[uint]bool{}
 	inputs := map[benchmarkConfig]map[benchmarkInput]int{}
+	runners := map[benchmarkConfig]map[benchmarkRunner]int{}
 	for _, sc := range scans {
 		key := benchmarkConfig{Skill: sc.SkillName, Backend: sc.Backend, Model: sc.Model, Effort: sc.Effort, SkillsSHA: sc.SkillsRepoSHA}
 		row := byConfig[key]
@@ -180,9 +199,13 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 			byConfig[key] = row
 			repos[key] = map[uint]bool{}
 			inputs[key] = map[benchmarkInput]int{}
+			runners[key] = map[benchmarkRunner]int{}
 		}
 		row.Scans = append(row.Scans, sc)
 		repos[key][sc.RepositoryID] = true
+		if sc.RunnerImageDigest != "" || sc.BackendVersion != "" {
+			runners[key][benchmarkRunner{Digest: sc.RunnerImageDigest, Version: sc.BackendVersion}]++
+		}
 		if sc.Status == db.ScanFailed {
 			row.Failed++
 			continue
@@ -207,6 +230,8 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 		slices.SortFunc(row.Inputs, func(a, b benchmarkInput) int {
 			return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.RepoID, b.RepoID), cmp.Compare(a.Commit, b.Commit))
 		})
+		row.Runners = benchmarkRunners(runners[key])
+		row.RunnersDiffer = len(row.Runners) > 1
 		out = append(out, *row)
 	}
 	slices.SortFunc(out, func(a, b benchmarkConfigRow) int {
@@ -214,6 +239,35 @@ func loadBenchmarkConfigs(gdb *gorm.DB, skill, model, harness string) ([]benchma
 	})
 	flagDifferingInputs(out)
 	return out, truncated, nil
+}
+
+// benchmarkRunners lists the runs per runner digest and version. A run without
+// a version joins its digest's entry when the digest has exactly one known
+// version. Profile images built on one digest can report different versions, so
+// with two or more the run stays apart as an unknown version.
+func benchmarkRunners(counts map[benchmarkRunner]int) []benchmarkRunner {
+	known := map[string][]string{}
+	for r := range counts {
+		if r.Version != "" {
+			known[r.Digest] = append(known[r.Digest], r.Version)
+		}
+	}
+	merged := map[benchmarkRunner]int{}
+	for r, runs := range counts {
+		if r.Version == "" && len(known[r.Digest]) == 1 {
+			r.Version = known[r.Digest][0]
+		}
+		merged[r] += runs
+	}
+	out := make([]benchmarkRunner, 0, len(merged))
+	for r, runs := range merged {
+		r.Runs = runs
+		out = append(out, r)
+	}
+	slices.SortFunc(out, func(a, b benchmarkRunner) int {
+		return cmp.Or(cmp.Compare(a.Version, b.Version), cmp.Compare(a.Digest, b.Digest))
+	})
+	return out
 }
 
 // flagDifferingInputs marks every row whose inputs differ from the set most
@@ -247,7 +301,7 @@ const modelColumn = "model"
 
 var benchmarkConfigCSVHeader = []string{
 	"skill", "backend", modelColumn, "effort", "skills_sha", "runs", "failed", "repositories",
-	"expected", "matched", "missed", "unmatched", "recall", "cost_usd", "total_tokens", "duration_seconds", "commits", "inputs_differ", "truncated", "scan_ids",
+	"expected", "matched", "missed", "unmatched", "recall", "cost_usd", "total_tokens", "duration_seconds", "commits", "inputs_differ", "runners", "runners_differ", "truncated", "scan_ids",
 }
 
 // benchmarkComparisonCSV writes an unavailable measure, and the recall of a
@@ -280,6 +334,10 @@ func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) 
 		for i, in := range row.Inputs {
 			commits[i] = in.Repo + "@" + in.Commit + ":" + strconv.Itoa(in.Runs)
 		}
+		runners := make([]string, len(row.Runners))
+		for i, r := range row.Runners {
+			runners[i] = r.Version + "@" + r.Digest + ":" + strconv.Itoa(r.Runs)
+		}
 		recall := ""
 		if row.Expected > 0 {
 			recall = strconv.FormatFloat(row.Recall, 'f', 4, 64)
@@ -290,7 +348,8 @@ func (s *Server) benchmarkComparisonCSV(w http.ResponseWriter, r *http.Request) 
 			strconv.Itoa(row.Expected), strconv.Itoa(row.Matched), strconv.Itoa(row.Missed), strconv.Itoa(row.Unmatched),
 			recall,
 			measure(row.Cost, "%.4f"), measure(row.Tokens, "%.0f"), measure(row.Seconds, "%.0f"),
-			csvGuardCell(strings.Join(commits, " ")), strconv.FormatBool(row.InputsDiffer), strconv.FormatBool(truncated),
+			csvGuardCell(strings.Join(commits, " ")), strconv.FormatBool(row.InputsDiffer),
+			csvGuardCell(strings.Join(runners, " ")), strconv.FormatBool(row.RunnersDiffer), strconv.FormatBool(truncated),
 			strings.Join(ids, " "),
 		})
 	}

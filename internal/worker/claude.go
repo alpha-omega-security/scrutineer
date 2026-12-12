@@ -183,9 +183,11 @@ type SkillResult struct {
 	// belongs to a different agent CLI and starts fresh instead of passing
 	// e.g. a codex thread id to claude --resume.
 	Backend string
+	// BackendVersion is the version the agent CLI reports, "" when unknown.
+	BackendVersion string
 	// Provider is the provider prefix selected from an OpenCode model id.
-	// RunnerImage and RunnerImageDigest identify the provider base image before
-	// any repository language profile is layered on it.
+	// RunnerImage and RunnerImageDigest identify the base image before any
+	// repository language profile is layered on it.
 	Provider          string
 	RunnerImage       string
 	RunnerImageDigest string

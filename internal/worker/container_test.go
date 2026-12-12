@@ -429,8 +429,12 @@ func TestRunSkill_RemovesNamedScanContainer(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(work, "src"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
+			ctx := t.Context()
+			if hold {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+			}
 			_, err := d.RunSkill(ctx, SkillJob{WorkRoot: work, SrcReady: true, Name: "noop"}, func(Event) {})
 			if hold != (err != nil) {
 				t.Fatalf("RunSkill error = %v", err)
