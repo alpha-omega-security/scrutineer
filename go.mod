@@ -44,7 +44,7 @@ require (
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/git-pkgs/registries v0.15.0 // indirect
-	github.com/git-pkgs/spdx v0.3.6 // indirect
+	github.com/git-pkgs/spdx v0.3.7 // indirect
 	github.com/git-pkgs/vers v0.7.2 // indirect
 	github.com/github/go-spdx/v2 v2.8.0 // indirect
 	github.com/glebarez/go-sqlite v1.23.0 // indirect
