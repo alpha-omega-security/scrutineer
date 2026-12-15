@@ -116,6 +116,7 @@ func TestPostgresMigration(t *testing.T) {
 		scan.Report != "hasnul" || scan.Log != db.SanitizePGText("bad\xfftext") {
 		t.Fatalf("scan data changed: commit=%q finding=%v report=%q log=%q", scan.Commit, scan.FindingID, scan.Report, scan.Log)
 	}
+	assertMigratedCandidateScan(t, dst)
 	var nulls bool
 	must(t, dst.Raw("SELECT created_at IS NULL AND fetched_at IS NULL FROM repositories WHERE id = 1").Scan(&nulls).Error)
 	if !nulls {
@@ -178,6 +179,17 @@ func assertMigratedDisclosureSubmission(t *testing.T, dst *gorm.DB, wantTime tim
 	}
 }
 
+func assertMigratedCandidateScan(t *testing.T, dst *gorm.DB) {
+	t.Helper()
+	var candidate db.Scan
+	must(t, dst.First(&candidate, 2).Error)
+	if candidate.CandidateOfScanID == nil || *candidate.CandidateOfScanID != 1 || candidate.CandidateExperiment != "trial" ||
+		candidate.CandidateConfigSHA256 != "config-digest" || candidate.StagedThreatModelSHA256 != "model-digest" {
+		t.Errorf("candidate columns changed: of=%v experiment=%q config=%q model=%q", candidate.CandidateOfScanID,
+			candidate.CandidateExperiment, candidate.CandidateConfigSHA256, candidate.StagedThreatModelSHA256)
+	}
+}
+
 func assertMigratedImportArtifact(t *testing.T, dst *gorm.DB) {
 	t.Helper()
 	var artifact db.ImportArtifact
@@ -229,7 +241,12 @@ func seedHistory(t *testing.T, src *gorm.DB) {
 	var findingLinks []findingLabel
 	for i := uint(1); i <= count; i++ {
 		repositories = append(repositories, db.Repository{ID: i, URL: fmt.Sprintf("https://example.com/repo-%d", i)})
-		scans = append(scans, db.Scan{ID: i, RepositoryID: i, Status: db.ScanDone, Commit: "abc123"})
+		scan := db.Scan{ID: i, RepositoryID: i, Status: db.ScanDone, Commit: "abc123"}
+		if i == 2 {
+			scan.CandidateExperiment, scan.CandidateOfScanID = "trial", new(uint(1))
+			scan.CandidateConfigSHA256, scan.StagedThreatModelSHA256 = "config-digest", "model-digest"
+		}
+		scans = append(scans, scan)
 		findings = append(findings, db.Finding{ID: i, ScanID: i, Title: fmt.Sprintf("finding-%d", i)})
 		labels = append(labels, db.FindingLabel{ID: i, Name: fmt.Sprintf("label-%d", i)})
 		maintainers = append(maintainers, db.Maintainer{ID: i, Login: fmt.Sprintf("maintainer-%d", i)})
@@ -282,6 +299,8 @@ func seedHistory(t *testing.T, src *gorm.DB) {
 		&db.ChatMessage{ConversationID: 1, Role: "user", Content: "retain this conversation",
 			CreatedAt: time.Date(2020, 2, 3, 4, 5, 6, 123456000, time.UTC)},
 		&db.InterchangeRecord{Feed: "peer", PredicateType: "claim", SubjectDigest: "digest", Record: "{}"},
+		&db.CandidateAssessment{RepositoryID: 1, Fingerprint: "fp", Verdict: "true_positive", ScanID: 2},
+		&db.CandidateDecision{Experiment: "trial", ConfigSHA256: "config", Decision: "adopt", Applied: "sets audit model"},
 	} {
 		must(t, src.Create(row).Error)
 	}

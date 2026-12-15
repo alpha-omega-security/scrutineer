@@ -165,7 +165,7 @@ type Server struct {
 	Backend string
 
 	// EncRecipients is the parsed recipients file; nil disables encrypted
-	// export. Supports age X25519 and SSH public keys.
+	// export. Supports age X25519, age post-quantum and SSH public keys.
 	EncRecipients []age.Recipient
 	// EncIdentities decrypts encrypted imports and federation members feeds.
 	// Multiple entries support migration and fallback. nil disables decryption.
@@ -433,6 +433,7 @@ func New(gdb *gorm.DB, q *queue.Queue, log *slog.Logger, broker *Broker, w *work
 			return ""
 		},
 		"md":         renderMarkdown,
+		"mdPoC":      renderPoCMarkdown,
 		"jsontree":   jsonTree,
 		"prettyjson": prettyJSON,
 		"bignum":     bignum,
@@ -473,7 +474,8 @@ func New(gdb *gorm.DB, q *queue.Queue, log *slog.Logger, broker *Broker, w *work
 			}
 			return s
 		},
-		"bytes": tmplBytes,
+		"shortref": shortRef,
+		"bytes":    tmplBytes,
 		"repoReportFilename": func(repo db.Repository, upstream bool) string {
 			return repoReportFilename(&repo, upstream)
 		},
@@ -548,6 +550,25 @@ func (s *Server) ecosystemsPrefetch(repoID uint) {
 	}()
 }
 
+// repoEcosystemsRefresh refetches every ecosyste.ms source for one repository regardless of TTL.
+func (s *Server) repoEcosystemsRefresh(w http.ResponseWriter, r *http.Request) {
+	repo, ok := loadByID[db.Repository](s, w, r)
+	if !ok {
+		return
+	}
+	if !s.ecosystemsEnrichment || s.prefetchEcosystems == nil {
+		http.Error(w, "ecosyste.ms enrichment is disabled", http.StatusConflict)
+		return
+	}
+	if repo.IsLocal() {
+		http.Error(w, "local repositories have no ecosyste.ms data", http.StatusUnprocessableEntity)
+		return
+	}
+	s.prefetchEcosystems(repo.ID)
+	setFlash(w, Flash{Category: successKey, Title: "Refreshing ecosyste.ms data"})
+	s.redirect(w, r, fmt.Sprintf("/repositories/%d", repo.ID))
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /events", s.events)
@@ -577,6 +598,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /repositories/{id}/subprojects/{sub}/disclosure-channel", s.subprojectDisclosureChannel)
 	mux.HandleFunc("POST /repositories/{id}/federation-opt-out", s.repoFederationOptOut)
 	mux.HandleFunc("POST /repositories/{id}/schedule", s.repoScheduleUpdate)
+	mux.HandleFunc("POST /repositories/{id}/ecosystems/refresh", s.repoEcosystemsRefresh)
 	mux.HandleFunc("POST /repositories/{id}/threat-model", s.repoThreatModelSave)
 	mux.HandleFunc("POST /repositories/{id}/threat-model/run", s.repoThreatModelRun)
 	mux.HandleFunc("POST /repositories/{id}/threat-model/clear", s.repoThreatModelClear)
@@ -594,7 +616,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /maintainers/{id}", s.maintainerUpdate)
 	mux.HandleFunc("POST /maintainers/{id}/do-not-contact", s.maintainerDoNotContact)
 	mux.HandleFunc("GET /findings", s.findings)
+	mux.HandleFunc("GET /findings/lifecycle", s.findingLifecycleGuide)
 	mux.HandleFunc("GET /benchmark", s.benchmark)
+	mux.HandleFunc("GET /benchmark/comparison.csv", s.benchmarkComparisonCSV)
+	mux.HandleFunc("POST /benchmark/runs", s.benchmarkRun)
 	mux.HandleFunc("GET /audit", s.auditPage)
 	mux.HandleFunc("POST /findings/{id}/reviews", s.findingReviewCreate)
 	mux.HandleFunc("GET /findings/{id}", s.findingShow)
@@ -615,6 +640,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /findings/{id}/disclose", s.findingDisclose)
 	mux.HandleFunc("POST /findings/{id}/public-issue", s.findingPublicIssue)
 	mux.HandleFunc("POST /findings/{id}/mitigate", s.findingMitigate)
+	mux.HandleFunc("POST /findings/{id}/minimize", s.findingMinimize)
 	mux.HandleFunc("POST /findings/{id}/patch", s.findingPatchRun)
 	mux.HandleFunc("POST /findings/{id}/reattack", s.findingReattackRun)
 	mux.HandleFunc("POST /findings/{id}/exposure", s.findingExposureRun)
@@ -653,6 +679,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /reporting", s.reporting)
 	mux.HandleFunc("GET /reporting/report.csv", s.reportingCSV)
 	mux.HandleFunc("GET /reporting/report.json", s.reportingJSON)
+	mux.HandleFunc("GET /experiments", s.experiments)
+	mux.HandleFunc("POST /experiments/assessments", s.candidateAssessmentCreate)
+	mux.HandleFunc("POST /experiments/decisions", s.candidateDecisionCreate)
 	s.registerSBOMRoutes(mux)
 	mux.HandleFunc("GET /skills", s.skillsList)
 	mux.HandleFunc("GET /skills/new", s.skillNew)
@@ -813,7 +842,7 @@ func popFlash(w http.ResponseWriter, r *http.Request) *Flash {
 // index, which is also the home page.
 func navKey(path string) string {
 	for _, p := range []struct{ prefix, key string }{
-		{"/settings", "settings"}, {"/usage", "usage"}, {"/reporting", "reporting"}, {"/skills", "skills"}, {"/maintainers", "maintainers"},
+		{"/settings", "settings"}, {"/usage", "usage"}, {"/reporting", "reporting"}, {"/experiments", "experiments"}, {"/skills", "skills"}, {"/maintainers", "maintainers"},
 		{"/orgs", "orgs"}, {"/packages", "packages"}, {"/advisories", "advisories"},
 		{"/findings", "findings"}, {"/benchmark", "benchmark"}, {"/scans", "scans"}, {"/sboms", "sboms"}, {"/audit", "audit"},
 	} {
@@ -832,7 +861,7 @@ var navTitles = map[string]string{
 	"benchmark": "Benchmark", "packages": "Packages", "sboms": "SBOMs",
 	"advisories": "Advisories", "maintainers": "Maintainers", "scans": "Scans",
 	"audit": "Audit", "skills": "Skills", "usage": "Usage",
-	"reporting": "Reporting", "settings": "Settings",
+	"reporting": "Reporting", "experiments": "Experiments", "settings": "Settings",
 }
 
 func isHX(r *http.Request) bool { return r.Header.Get("HX-Request") != "" }
@@ -934,6 +963,7 @@ type repoListFields struct {
 	Health     db.RepositoryHealth
 	CloneError string
 	DiskBytes  int64
+	Origin     string
 }
 
 type repoRow struct {
@@ -983,6 +1013,10 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		// LIKE match start/middle/end/only without four OR clauses.
 		q = q.Where("LOWER(', ' || languages || ', ') LIKE LOWER(?)", "%, "+lang+", %")
 	}
+	origin := validOrigin(r.URL.Query().Get("origin"))
+	if origin != "" {
+		q = q.Where("origin = ?", origin)
+	}
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 	if search != "" {
 		like := "%" + search + "%"
@@ -1013,14 +1047,14 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		// Order by each repo's latest scan id (the row the Last scan column
 		// renders), most-recent first by default; never-scanned repos (NULL)
 		// sort last under DESC. Correlated subquery, like the findings case.
-		q = q.Order(orderByExpr("(SELECT MAX(id) FROM scans WHERE scans.repository_id = repositories.id)", dir, true)).Order("updated_at desc")
+		q = q.Order(orderByExpr("(SELECT MAX(id) FROM scans WHERE scans.repository_id = repositories.id AND scans.candidate_of_scan_id IS NULL)", dir, true)).Order("updated_at desc")
 	case statusKey:
 		// Order by the same rank the scans index uses: the denormalised
 		// status_priority column (0=running .. 3=terminal), lowest-first by
 		// default so active repos surface. COALESCE pushes never-scanned repos
 		// last. The Status badge is computed live for display, but sorting can
 		// use the indexed column, exactly as /scans does.
-		q = q.Order(orderByExpr("COALESCE((SELECT MIN(status_priority) FROM scans WHERE scans.repository_id = repositories.id), 99)", dir, false)).Order("updated_at desc")
+		q = q.Order(orderByExpr("COALESCE((SELECT MIN(status_priority) FROM scans WHERE scans.repository_id = repositories.id AND scans.candidate_of_scan_id IS NULL), 99)", dir, false)).Order("updated_at desc")
 	default:
 		sortCol, dir = defaultSort, ""
 		q = q.Order("updated_at desc")
@@ -1070,7 +1104,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		s.DB.Raw(`
 			SELECT s.* FROM scans s
 			JOIN (SELECT repository_id, MAX(id) AS max_id FROM scans
-				WHERE repository_id IN ? GROUP BY repository_id) latest
+				WHERE repository_id IN ? AND candidate_of_scan_id IS NULL GROUP BY repository_id) latest
 			ON latest.max_id = s.id
 		`, repoIDs).Scan(&scans)
 		for i := range scans {
@@ -1096,7 +1130,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 					END, s.id DESC
 				) AS rn
 				FROM scans s
-				WHERE s.repository_id IN ?
+				WHERE s.repository_id IN ? AND s.candidate_of_scan_id IS NULL
 			) ranked
 			WHERE rn = 1
 		`, db.ScanRunning, db.ScanQueued, db.ScanPaused, repoIDs).Scan(&scans)
@@ -1116,7 +1150,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 		var refs []repoRef
 		s.DB.Model(&db.Scan{}).
 			Select("DISTINCT repository_id, ref").
-			Where("repository_id IN ? AND ref != ''", repoIDs).
+			Where("repository_id IN ? AND ref != '' AND candidate_of_scan_id IS NULL", repoIDs).
 			Order("ref").
 			Scan(&refs)
 		for _, rr := range refs {
@@ -1138,7 +1172,7 @@ func (s *Server) repoList(w http.ResponseWriter, r *http.Request) {
 
 	data := map[string]any{
 		"Rows": rows, "Page": page, "Language": lang, "Sort": sort, "Languages": languages,
-		"Q": search,
+		"Q": search, "Origin": origin,
 	}
 	if isHX(r) {
 		s.render(w, r, "repo_list.html", data)
@@ -1677,7 +1711,7 @@ func (s *Server) addRepoAndScan(w http.ResponseWriter, r *http.Request, repoURL 
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	repo, _, err := s.createOrTriageRepo(r.Context(), input, "", true)
+	repo, _, err := s.createOrTriageRepo(r.Context(), input, "", true, db.RepositoryOriginUser)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1708,7 +1742,7 @@ func (s *Server) findingStatus(w http.ResponseWriter, r *http.Request) {
 	switch status {
 	case db.FindingNew, db.FindingEnriched, db.FindingTriaged, db.FindingReady,
 		db.FindingReported, db.FindingAcknowledged, db.FindingFixed, db.FindingPublished,
-		db.FindingRejected, db.FindingDuplicate:
+		db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity:
 		if err := db.WriteFindingField(s.DB.WithContext(r.Context()), f.ID, statusKey, string(status), db.SourceAnalyst, ""); err != nil {
 			if errors.Is(err, db.ErrFindingNonViable) {
 				http.Error(w, err.Error(), http.StatusPreconditionFailed)
@@ -1778,6 +1812,8 @@ const reattackSkillName = "reattack"
 // mitigateSkillName is the skill the Draft mitigation button runs.
 const mitigateSkillName = "mitigate"
 
+const minimizeSkillName = "minimize"
+
 func (s *Server) findingVerify(w http.ResponseWriter, r *http.Request) {
 	if !parseVerificationFeedback(w, r) {
 		return
@@ -1807,6 +1843,10 @@ func (s *Server) findingReattackRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) findingMitigate(w http.ResponseWriter, r *http.Request) {
 	s.runFindingSkill(w, r, mitigateSkillName, false)
+}
+
+func (s *Server) findingMinimize(w http.ResponseWriter, r *http.Request) {
+	s.runFindingSkill(w, r, minimizeSkillName, true)
 }
 
 func (s *Server) runFindingSkill(w http.ResponseWriter, r *http.Request, name string, skipOpen bool) {
@@ -2287,7 +2327,7 @@ func (s *Server) repoCreate(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(r.FormValue("ref")); ref != "" {
 		input.Branch = ref
 	}
-	repo, _, err := s.createOrTriageRepo(r.Context(), input, r.FormValue("model"), true)
+	repo, _, err := s.createOrTriageRepo(r.Context(), input, r.FormValue("model"), true, db.RepositoryOriginUser)
 	if err != nil {
 		s.repoCreateError(w, r, "Couldn't add repository", err, http.StatusInternalServerError)
 		return
@@ -2416,19 +2456,47 @@ func (s *Server) repoBulkCreate(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, "/")
 }
 
-// createOrTriageRepo is the shared path for both single-add and bulk-add.
-// It creates the Repository row and its audit event, then enqueues the default
-// skill when the row is new and triage is true. isNew reports whether the repo was
+// createOrTriageRepo creates the Repository row through createRepoRow, then
+// enqueues the default skill when triage is true and the row is new or is a
+// scanless dependency it just promoted. isNew reports whether the repo was
 // actually created (so callers can distinguish "queued" from "already present").
-func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool) (db.Repository, bool, error) {
+func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model string, triage bool, origin string) (db.Repository, bool, error) {
+	repo, isNew, promoted, err := s.createRepoRow(ctx, &input, origin)
+	if err != nil || !triage {
+		return repo, isNew, err
+	}
+	if !isNew && input.Branch == "" && input.SubPath == "" && !s.promotedWithoutScans(repo, promoted) {
+		return repo, false, nil
+	}
+	_, err = s.enqueueDefaultTriage(ctx, repo, input, model, false)
+	return repo, isNew, err
+}
+
+// promotedWithoutScans reports a dependency promoted by hand that has never
+// been scanned, so it needs triage like a new repo.
+func (s *Server) promotedWithoutScans(repo db.Repository, promoted bool) bool {
+	if !promoted {
+		return false
+	}
+	var n int64
+	if err := s.DB.Model(&db.Scan{}).Where("repository_id = ?", repo.ID).Count(&n).Error; err != nil {
+		s.Log.Warn("count scans for promoted repo", "repo", repo.ID, "err", err)
+		return false
+	}
+	return n == 0
+}
+
+// createRepoRow cleans input.SubPath in place so the caller's triage scan uses
+// the same sub-path as the stored subproject.
+func (s *Server) createRepoRow(ctx context.Context, input *RepoInput, origin string) (repo db.Repository, isNew, promoted bool, err error) {
 	if input.Local {
 		path := strings.TrimPrefix(input.CloneURL, LocalScheme)
 		info, err := os.Stat(path)
 		if err != nil {
-			return db.Repository{}, false, fmt.Errorf("local path %s: %w", path, err)
+			return db.Repository{}, false, false, fmt.Errorf("local path %s: %w", path, err)
 		}
 		if !info.IsDir() {
-			return db.Repository{}, false, fmt.Errorf("local path %s is not a directory", path)
+			return db.Repository{}, false, false, fmt.Errorf("local path %s is not a directory", path)
 		}
 	}
 	// Reject a traversal attempt in a submitted sub-path (repo#../x) before it
@@ -2436,25 +2504,26 @@ func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model 
 	// dedupe.
 	cleanedSub, err := worker.CleanSubPath(input.SubPath)
 	if err != nil {
-		return db.Repository{}, false, err
+		return db.Repository{}, false, false, err
 	}
 	input.SubPath = cleanedSub
 	// Owner, FullName, and HTMLURL seed from ParseRepoInput so the orgs
 	// view groups newly added repos and finding-location links work before
 	// the metadata job has run; the metadata job later overwrites them
 	// with the canonical forge values.
-	repo := db.Repository{
+	repo = db.Repository{
 		URL:     input.CloneURL,
 		Name:    input.Name,
 		Owner:   input.Owner,
 		HTMLURL: DefaultHTMLURL(input.CloneURL),
+		Origin:  origin,
 	}
 	if input.Owner != "" {
 		repo.FullName = input.Owner + "/" + input.Name
 	}
-	isNew, err := s.createRepositoryWithAudit(ctx, &repo)
+	isNew, promoted, err = s.createRepositoryWithAudit(ctx, &repo)
 	if err != nil {
-		return repo, false, err
+		return repo, false, false, err
 	}
 	// Eagerly warm the ecosyste.ms cache for a freshly added remote repo, in
 	// parallel with the triage enqueue below. Local repos have no
@@ -2472,14 +2541,7 @@ func (s *Server) createOrTriageRepo(ctx context.Context, input RepoInput, model 
 			s.Log.Warn("ensure submitted subproject", "repo", repo.ID, "path", input.SubPath, "err", err)
 		}
 	}
-	if !triage {
-		return repo, isNew, nil
-	}
-	if !isNew && input.Branch == "" && input.SubPath == "" {
-		return repo, false, nil
-	}
-	_, err = s.enqueueDefaultTriage(ctx, repo, input, model, false)
-	return repo, isNew, err
+	return repo, isNew, promoted, nil
 }
 
 func (s *Server) enqueueDefaultTriage(ctx context.Context, repo db.Repository, input RepoInput, model string, skipOpen bool) (bool, error) {
@@ -2598,6 +2660,7 @@ func (s *Server) repoShow(w http.ResponseWriter, r *http.Request) {
 	view := s.loadRepoShowView(repo, scans, latest, tmScan, r.URL.Query())
 	data := view.renderData()
 	data[pageTitleKey] = repo.Name
+	data["EcosystemsRefresh"] = s.ecosystemsEnrichment && s.prefetchEcosystems != nil && !repo.IsLocal()
 	if convs, err := db.ConversationsFor(s.DB, repo.ID, nil); err != nil {
 		s.Log.Warn("load repo conversations", "repo", repo.ID, "err", err)
 	} else {
@@ -2821,7 +2884,7 @@ func loadRepoLatestScansSelect(gdb *gorm.DB, repoID uint, columns string) []db.S
 		JOIN (
 			SELECT COALESCE(skill_name, '') AS sn, COALESCE(sub_path, '') AS sp,
 			       COALESCE(focus_area, '') AS fa, MAX(id) AS max_id
-			FROM scans WHERE repository_id = ?
+			FROM scans WHERE repository_id = ? AND candidate_of_scan_id IS NULL
 			GROUP BY sn, sp, fa
 		) latest ON latest.max_id = s.id
 		ORDER BY s.id DESC
@@ -3026,7 +3089,16 @@ func (s *Server) repoScan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.promoteScanned(r.Context(), repo.ID)
 	s.redirect(w, r, fmt.Sprintf("/repositories/%d", repo.ID))
+}
+
+// promoteScanned marks a dependency as added by the user once a scan of it was
+// queued. A failure is logged and never fails the request.
+func (s *Server) promoteScanned(ctx context.Context, repoID uint) {
+	if _, err := promoteOrigin(s.DB.WithContext(ctx), repoID); err != nil {
+		s.Log.Warn("promote repository origin", "repo", repoID, "err", err)
+	}
 }
 
 func (s *Server) repoDiffScan(w http.ResponseWriter, r *http.Request, repo db.Repository, groupMax float64) {
@@ -3045,6 +3117,9 @@ func (s *Server) repoDiffScan(w http.ResponseWriter, r *http.Request, repo db.Re
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if queued > 0 {
+		s.promoteScanned(r.Context(), repo.ID)
 	}
 	setFlash(w, Flash{Category: successKey, Title: fmt.Sprintf("Diff rescan queued %d scan(s)", queued)})
 	s.redirect(w, r, fmt.Sprintf("/repositories/%d#rt3", repo.ID))
@@ -3201,7 +3276,7 @@ func (s *Server) repoScanAll(w http.ResponseWriter, r *http.Request) {
 	for _, sub := range subprojects {
 		subPath := sub.ScanSubPath()
 		var inflight int64
-		s.DB.Model(&db.Scan{}).
+		db.ProductionScans(s.DB.Model(&db.Scan{})).
 			Where("repository_id = ? AND sub_path = ? AND skill_id = ? AND status IN ?",
 				repo.ID, subPath, skill.ID, []db.ScanStatus{db.ScanQueued, db.ScanRunning}).
 			Where("COALESCE(focus_area, '') = '' AND COALESCE(exploration_mode, '') = ''").
@@ -3220,6 +3295,9 @@ func (s *Server) repoScanAll(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		queued++
+	}
+	if queued > 0 {
+		s.promoteScanned(r.Context(), repo.ID)
 	}
 	setFlash(w, scanAllToast(queued, skipped, errored))
 	// Land on the Scans tab so the operator can watch the jobs run.
@@ -3343,6 +3421,7 @@ func (s *Server) deleteRepository(repo db.Repository) (deletedRepository, error)
 			&db.Finding{}, &db.Scan{}, &db.Subproject{}, &db.Dependency{},
 			&db.Dependent{}, &db.Package{}, &db.Advisory{}, &db.AdvisoryAudit{}, &db.SBOMUpload{},
 			&db.PackageAlternative{}, &db.ExpectedFinding{}, &db.ComplianceControl{}, &db.ScanGroupBudget{}, &db.ImportArtifact{},
+			&db.CandidateAssessment{},
 		} {
 			if err := tx.Where("repository_id = ?", repo.ID).Delete(child).Error; err != nil {
 				return err
@@ -3640,7 +3719,8 @@ type ScanOpts struct {
 	Profile   string
 	// EgressPolicy names a scan_egress_policies entry. It is operator-only:
 	// only the repository page form and the operator retry paths fill it.
-	// It must never be filled from the skill API or a follow-up hook.
+	// It must never be filled from the skill API or a follow-up hook, except
+	// autoEnqueueCandidateScans, which copies it from the baseline row.
 	EgressPolicy string
 	// MaxCostUSD is the optional per-scan spend cap in USD. 0 means no cap.
 	// Negative, NaN and infinite values are rejected with ErrInvalidMaxCost.
@@ -3682,6 +3762,18 @@ type ScanOpts struct {
 	// ImportPayload is an ingest report or a retained reflection snapshot;
 	// the worker stages it at import/report. Empty for other enqueues.
 	ImportPayload []byte
+	// Candidate marks the scan as a candidate experiment run. Only
+	// autoEnqueueCandidateScans sets it, and enqueueSkillWith overwrites it
+	// from the parent row whenever ParentScanID is set. A form or the skill
+	// API never fills it.
+	Candidate *CandidateLink
+}
+
+// CandidateLink is the candidate marker written once onto a new scan row.
+type CandidateLink struct {
+	Experiment   string
+	OfScanID     uint
+	ConfigSHA256 string
 }
 
 // enqueueSkillScoped is a thin shim preserved for call sites that already
@@ -3753,15 +3845,11 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 	if opts.EgressPolicy != "" && !slices.Contains(s.ScanEgressPolicies, opts.EgressPolicy) {
 		return 0, fmt.Errorf("%w: %q", ErrUnknownEgressPolicy, opts.EgressPolicy)
 	}
-	if strings.TrimSpace(opts.FocusArea) != "" {
-		area, err := repoconfig.DecodeFocusAreaJSON(opts.FocusArea)
-		if err != nil {
-			return 0, fmt.Errorf("invalid scan focus area: %w", err)
-		}
-		opts.FocusArea, err = repoconfig.EncodeFocusAreaJSON(area)
-		if err != nil {
-			return 0, fmt.Errorf("encode scan focus area: %w", err)
-		}
+	if err := s.resolveCandidateEnqueue(&opts, sk); err != nil {
+		return 0, err
+	}
+	if err := normalizeFocusArea(&opts); err != nil {
+		return 0, err
 	}
 	if err := s.refuseClaimedOutreach(ctx, opts, sk, hasSkill); err != nil {
 		return 0, err
@@ -3823,6 +3911,10 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 		SkillsRepoSHA:        s.SkillsRepoSHA,
 		APIToken:             NewAPIToken(),
 	}
+	if c := opts.Candidate; c != nil {
+		of := c.OfScanID
+		scan.CandidateExperiment, scan.CandidateOfScanID, scan.CandidateConfigSHA256 = c.Experiment, &of, c.ConfigSHA256
+	}
 	if err := s.validateExploratoryEnqueue(&scan, &sk); err != nil {
 		return 0, err
 	}
@@ -3858,12 +3950,29 @@ func (s *Server) enqueueSkillWith(ctx context.Context, repoID, skillID uint, opt
 	if err := s.Queue.Enqueue(ctx, kind, scan.ID, prio); err != nil {
 		return 0, s.scanEnqueueFailure(scan, err, opts.AuditRetry)
 	}
-	s.DB.Model(&db.Repository{}).Where("id = ?", repoID).Update("updated_at", time.Now())
+	if opts.Candidate == nil {
+		s.DB.Model(&db.Repository{}).Where("id = ?", repoID).Update("updated_at", time.Now())
+	}
 	// Published without the scan ID on purpose: no open page holds a row for a
 	// scan that did not exist a moment ago, so the lists re-fetch their table
 	// rather than trying to swap a row that is not there.
 	s.publishScanList(repoID)
 	return scan.ID, nil
+}
+
+func normalizeFocusArea(opts *ScanOpts) error {
+	if strings.TrimSpace(opts.FocusArea) == "" {
+		return nil
+	}
+	area, err := repoconfig.DecodeFocusAreaJSON(opts.FocusArea)
+	if err != nil {
+		return fmt.Errorf("invalid scan focus area: %w", err)
+	}
+	opts.FocusArea, err = repoconfig.EncodeFocusAreaJSON(area)
+	if err != nil {
+		return fmt.Errorf("encode scan focus area: %w", err)
+	}
+	return nil
 }
 
 // prepareCreatedScan runs the checks and writes that must land in the same

@@ -11,67 +11,51 @@ import (
 	"scrutineer/internal/skills"
 )
 
-const sharedAuditSchemaRef = "../_shared/audit-findings.schema.json"
-
-func TestAuditFindingSchemasReferenceSharedContract(t *testing.T) {
-	paths := []string{
-		"../../skills/audit-injection/schema.json",
-		"../../skills/audit-exfil/schema.json",
-		"../../skills/audit-authz/schema.json",
-		"../../skills/audit-pii/schema.json",
-		"../../skills/audit-memory/schema.json",
-	}
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		var wrapper map[string]any
-		if err := json.Unmarshal(raw, &wrapper); err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if got := wrapper["$ref"]; got != sharedAuditSchemaRef {
-			t.Errorf("%s $ref = %v, want %q", path, got, sharedAuditSchemaRef)
-		}
-		for _, keyword := range []string{"type", "properties", "$defs"} {
-			if _, ok := wrapper[keyword]; ok {
-				t.Errorf("%s defines validation keyword %q instead of using the shared contract", path, keyword)
-			}
-		}
-	}
-}
-
-// Audit modes share one report envelope (scope, inventory, negative results,
-// assumptions and design properties) so each new mode wraps it instead of
-// copying it.
-func TestAuditModeSchemasReferenceSharedEnvelope(t *testing.T) {
-	const sharedModeRef = "../_shared/audit-mode-report.schema.json"
-	for _, path := range []string{
-		"../../skills/audit-package-manager/schema.json",
-		"../../skills/audit-web/schema.json",
-		"../../skills/audit-embedded/schema.json",
-		"../../skills/audit-build-tooling/schema.json",
-		"../../skills/audit-file-parser/schema.json",
-		"../../skills/audit-mobile/schema.json",
+func TestAuditSchemasReferenceSharedContracts(t *testing.T) {
+	for _, tc := range []struct {
+		ref, noun string
+		paths     []string
+	}{
+		{"../_shared/audit-findings.schema.json", "contract", []string{
+			"../../skills/audit-injection/schema.json",
+			"../../skills/audit-exfil/schema.json",
+			"../../skills/audit-authz/schema.json",
+			"../../skills/audit-pii/schema.json",
+			"../../skills/audit-memory/schema.json",
+		}},
+		// Audit modes share one report envelope (scope, inventory, negative results,
+		// assumptions and design properties) so each new mode wraps it instead of
+		// copying it.
+		{"../_shared/audit-mode-report.schema.json", "envelope", []string{
+			"../../skills/audit-package-manager/schema.json",
+			"../../skills/audit-web/schema.json",
+			"../../skills/audit-embedded/schema.json",
+			"../../skills/audit-build-tooling/schema.json",
+			"../../skills/audit-file-parser/schema.json",
+			"../../skills/audit-mobile/schema.json",
+			"../../skills/audit-crypto/schema.json",
+		}},
 	} {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		var wrapper map[string]any
-		if err := json.Unmarshal(raw, &wrapper); err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if got := wrapper["$ref"]; got != sharedModeRef {
-			t.Errorf("%s $ref = %v, want %q", path, got, sharedModeRef)
-		}
-		for _, keyword := range []string{"type", "properties", "$defs"} {
-			if _, ok := wrapper[keyword]; ok {
-				t.Errorf("%s defines validation keyword %q instead of using the shared envelope", path, keyword)
+		for _, path := range tc.paths {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
 			}
-		}
-		if bundled := loadBundledSchema(t, path); strings.Contains(bundled, ".schema.json") {
-			t.Errorf("%s bundled schema still references an external file", path)
+			var wrapper map[string]any
+			if err := json.Unmarshal(raw, &wrapper); err != nil {
+				t.Fatalf("decode %s: %v", path, err)
+			}
+			if got := wrapper["$ref"]; got != tc.ref {
+				t.Errorf("%s $ref = %v, want %q", path, got, tc.ref)
+			}
+			for _, keyword := range []string{"type", "properties", "$defs"} {
+				if _, ok := wrapper[keyword]; ok {
+					t.Errorf("%s defines validation keyword %q instead of using the shared %s", path, keyword, tc.noun)
+				}
+			}
+			if bundled := loadBundledSchema(t, path); strings.Contains(bundled, ".schema.json") {
+				t.Errorf("%s bundled schema still references an external file", path)
+			}
 		}
 	}
 }
@@ -1066,5 +1050,57 @@ func TestVerifySchema_rejectsAttackTreeVerdictContradictions(t *testing.T) {
 				t.Fatalf("error = %q, want substring %q", got, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestMinimizeSchema checks the minimize skill's schema: a minimized report
+// needs both runs, three reproducing attempts and a non-empty reproducer,
+// while the other statuses may leave the reproducer empty.
+func TestMinimizeSchema(t *testing.T) {
+	schema := loadBundledSchema(t, "../../skills/minimize/schema.json")
+	for _, report := range []string{
+		`{"status":"minimized",
+			  "preflight":{"classification":"local-safe","justification":"./build/parse < input.bin"},
+			  "original":{"failure_class":"heap-buffer-overflow","crash_site":"src/index.c:212","lines":46},
+			  "minimized":{"failure_class":"heap-buffer-overflow","crash_site":"src/index.c:212","lines":7,"attempts_reproduced":3},
+			  "removed":"- the worker threads: one thread reaches the same overflow",
+			  "reproducer":"` + "```sh filename=run.sh\\n./build/parse < input.bin\\n```" + `",
+			  "notes":""}`,
+		`{"status":"not_reduced",
+			  "preflight":{"classification":"local-safe","justification":"python3 poc.py"},
+			  "original":{"failure_class":"command injection","crash_site":"app/run.py:30","lines":12},
+			  "reproducer":"","notes":"every removal lost the injection",
+			  "different_bug":{"failure_class":"unhandled exception","crash_site":"app/parse.py:8",
+			    "evidence":"KeyError on an empty header","reproducer":"` + "```python filename=poc.py\\nparse({})\\n```" + `"}}`,
+		`{"status":"deferred",
+			  "preflight":{"classification":"external-reach","justification":"curl https://example.com"},
+			  "reproducer":"","notes":"the reproduction contacts example.com"}`,
+	} {
+		if got := ValidateReportSchema(schema, report); got != "" {
+			t.Errorf("rejected valid report: %s\n%s", got, report)
+		}
+	}
+	rejects := []struct{ report, want string }{
+		{`{"status":"shrunk","preflight":{"classification":"local-safe","justification":"x"},"reproducer":"","notes":""}`,
+			"/status"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "original":{"failure_class":"overflow","crash_site":"a.c:1"},
+			  "minimized":{"failure_class":"overflow","crash_site":"a.c:1","attempts_reproduced":2},
+			  "removed":"threads","reproducer":"x","notes":""}`,
+			"/minimized/attempts_reproduced"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "original":{"failure_class":"overflow","crash_site":"a.c:1"},
+			  "minimized":{"failure_class":"overflow","crash_site":"a.c:1","attempts_reproduced":3},
+			  "removed":"threads","reproducer":"","notes":""}`,
+			"/reproducer"},
+		{`{"status":"minimized","preflight":{"classification":"local-safe","justification":"x"},
+			  "reproducer":"x","notes":""}`,
+			"original"},
+	}
+	for _, tc := range rejects {
+		got := ValidateReportSchema(schema, tc.report)
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("error = %q, want containing %q for %s", got, tc.want, tc.report)
+		}
 	}
 }

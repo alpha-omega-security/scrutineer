@@ -66,6 +66,7 @@
         <h3 id="nav-insights">Insights</h3>
         <ul>
           <li><a href="/reporting"{{if eq $nav "reporting"}} aria-current="page"{{end}}><i data-lucide="file-chart-column"></i><span>Reporting</span></a></li>
+          <li><a href="/experiments"{{if eq $nav "experiments"}} aria-current="page"{{end}}><i data-lucide="flask-conical"></i><span>Experiments</span></a></li>
           <li><a href="/usage"{{if eq $nav "usage"}} aria-current="page"{{end}}><i data-lucide="coins"></i><span>Usage</span></a></li>
           <li><a href="/benchmark"{{if eq $nav "benchmark"}} aria-current="page"{{end}}><i data-lucide="gauge"></i><span>Benchmark</span></a></li>
         </ul>
@@ -136,8 +137,8 @@
           </a>
           <div class="flex gap-2">
             <button type="button" class="btn-outline" data-close>Cancel</button>
-            <button type="submit" class="btn">
-              <i data-lucide="play"></i> Scan
+            <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+              <i data-lucide="play"></i> Scan {{template "model_job_marker"}}
             </button>
           </div>
         </footer>
@@ -175,8 +176,8 @@
           </a>
           <div class="flex gap-2">
             <button type="button" class="btn-outline" data-close>Cancel</button>
-            <button type="submit" class="btn">
-              <i data-lucide="play"></i> Import
+            <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+              <i data-lucide="play"></i> Import {{template "model_job_marker"}}
             </button>
           </div>
         </footer>
@@ -237,7 +238,7 @@
 
 {{define "finding-summary"}}<div class="{{.Class}}">{{unmark .Text}}</div>{{end}}
 
-{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground whitespace-normal">{{.}}</div>{{end}}{{end}}{{end}}
+{{define "cwe-cell"}}{{if .}}<span data-tooltip="{{cwename .}}">{{.}}</span>{{with cwecat .}}<div class="text-xs text-muted-foreground">{{.}}</div>{{end}}{{end}}{{end}}
 
 {{define "severity-badge"}}
   {{if or (eq . "Critical") (eq . "CRITICAL")}}<span class="badge-outline sev-critical">Critical</span>
@@ -258,6 +259,7 @@
   {{else if eq . "published"}}<span class="badge-outline status-active"><i data-lucide="check"></i> published</span>
   {{else if eq . "rejected"}}<span class="badge-outline text-muted-foreground">rejected</span>
   {{else if eq . "duplicate"}}<span class="badge-outline text-muted-foreground">duplicate</span>
+  {{else if eq . "not_security"}}<span class="badge-outline text-muted-foreground">not security</span>
   {{else}}<span class="badge-outline">{{.}}</span>{{end}}
 {{end}}
 
@@ -270,12 +272,12 @@
   {{else if eq (status .Status) "paused"}}
     <form method="post" action="/scans/{{.ID}}/resume" hx-post="/scans/{{.ID}}/resume"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan" data-tooltip="Resume" data-align="end"><i data-lucide="play"></i></button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Resume scan (uses model tokens)" data-model-job data-tooltip="Resume. Starts a model scan and uses tokens." data-align="end"><i data-lucide="play"></i>{{template "model_job_marker"}}</button>
     </form>
   {{else if and (or (eq (status .Status) "failed") (eq (status .Status) "cancelled") .MaxTurnsHit .CostCapped) .SkillID}}
     <form method="post" action="/scans/{{.ID}}/retry" hx-post="/scans/{{.ID}}/retry"
           hx-swap="none">
-      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan" data-tooltip="Retry" data-align="end"><i data-lucide="refresh-cw"></i></button>
+      <button type="submit" class="btn-sm-ghost" aria-label="Retry scan (uses model tokens)" data-model-job data-tooltip="Retry. Starts a model scan and uses tokens." data-align="end"><i data-lucide="refresh-cw"></i>{{template "model_job_marker"}}</button>
     </form>
   {{end}}
 {{end}}
@@ -325,7 +327,7 @@
       {{if .Model}}<input type="hidden" name="model" value="{{.Model}}">{{end}}
       {{if .SubPath}}<input type="hidden" name="sub_path" value="{{.SubPath}}">{{end}}
       {{if .GroupMax}}<input type="hidden" name="group_max_cost_usd" value="{{.GroupMax}}">{{end}}
-      <button class="btn-outline" type="submit"><i data-lucide="git-compare-arrows"></i> Queue diff rescan anyway</button>
+      <button class="btn-outline" type="submit" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="git-compare-arrows"></i> Queue diff rescan anyway {{template "model_job_marker"}}</button>
       <a href="/repositories/{{.RepoID}}" class="btn-ghost">Cancel</a>
     </form>
   </section>
@@ -350,8 +352,8 @@
     {{if .IncludeArchived}}<input type="hidden" name="include_archived" value="1">{{end}}
     <footer class="flex justify-end gap-2">
       <button type="button" class="btn-outline" data-close>Cancel</button>
-      <button type="submit" class="btn">
-        <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}}
+      <button type="submit" class="btn" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+        <i data-lucide="play"></i> Import {{.Count}} {{if eq .Count 1}}repo{{else}}repos{{end}} {{template "model_job_marker"}}
       </button>
     </footer>
   </form>
@@ -370,7 +372,7 @@
 
 {{define "scan-cost"}}{{if gt .CostUSD 0.0}}{{usd .CostUSD}}{{else if .CostUnpriced}}<span data-tooltip="Tokens were recorded but no price is known for {{if .Model}}{{.Model}}{{else}}this model{{end}}">unpriced</span>{{else}}-{{end}}{{end}}
 
-{{define "branch-tag"}}{{if .}}<span class="badge-outline"><i data-lucide="git-branch"></i>{{.}}</span>{{end}}{{end}}
+{{define "branch-tag"}}{{if .}}<span class="badge-outline" title="{{.}}"><i data-lucide="git-branch"></i>{{shortref .}}</span>{{end}}{{end}}
 
 {{define "focus-area"}}
   {{if .Name}}{{template "focus-tag" .}}

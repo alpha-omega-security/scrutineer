@@ -154,10 +154,11 @@ func buildOSV(f db.Finding, repo db.Repository, refs []db.FindingReference, pkgs
 	if !f.CreatedAt.IsZero() {
 		rec.Published = f.CreatedAt.UTC()
 	}
-	// `withdrawn` is set when a finding is rejected: the OSV record
-	// stays available so consumers can see the history, but it carries
-	// the withdrawn timestamp so anyone caching the advisory drops it.
-	if f.Status == db.FindingRejected && !f.UpdatedAt.IsZero() {
+	// `withdrawn` is set when a finding is rejected or ruled not a security
+	// issue: the OSV record stays available so consumers can see the
+	// history, but it carries the withdrawn timestamp so anyone caching the
+	// advisory drops it.
+	if (f.Status == db.FindingRejected || f.Status == db.FindingNotSecurity) && !f.UpdatedAt.IsZero() {
 		withdrawn := f.UpdatedAt.UTC()
 		rec.Withdrawn = &withdrawn
 	}

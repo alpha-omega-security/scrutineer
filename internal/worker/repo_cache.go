@@ -49,16 +49,22 @@ func RepoDiskUsage(dataDir string, repo db.Repository) int64 {
 // and stores it on the row, so the repo list can read the badge from a
 // column instead of walking the filesystem per row (#126). Best-effort:
 // called after a scan finishes, when the cache has just changed; a load or
-// walk failure is logged and the stored value is left as-is.
-func (w *Worker) refreshRepoDiskUsage(repoID uint) {
+// walk failure is logged and the stored value is left as-is. keepUpdatedAt
+// writes through UpdateColumn, which leaves updated_at, the repository list's
+// sort key, alone.
+func (w *Worker) refreshRepoDiskUsage(repoID uint, keepUpdatedAt bool) {
 	var repo db.Repository
 	if err := w.DB.First(&repo, repoID).Error; err != nil {
 		w.Log.Warn("disk usage refresh: load repo", "repo", repoID, "err", err)
 		return
 	}
 	usage := RepoDiskUsage(w.DataDir, repo)
-	if err := w.DB.Model(&db.Repository{}).Where("id = ?", repoID).
-		Update("disk_bytes", usage).Error; err != nil {
+	q := w.DB.Model(&db.Repository{}).Where("id = ?", repoID)
+	update := q.Update
+	if keepUpdatedAt {
+		update = q.UpdateColumn
+	}
+	if err := update("disk_bytes", usage).Error; err != nil {
 		w.Log.Warn("disk usage refresh: store", "repo", repoID, "err", err)
 	}
 }

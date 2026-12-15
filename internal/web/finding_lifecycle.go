@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"slices"
 
 	"scrutineer/internal/db"
@@ -12,16 +13,19 @@ type lifecycleStep struct {
 	State string // done | current | todo
 }
 
+var offTrackLifecycles = []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity}
+
 // findingLifecycleSteps lays the main track out up to the finding's status.
-// Rejected and duplicate findings left the track, so they get no line.
+// Rejected, duplicate and not_security findings left the track, so they get
+// no line.
 func findingLifecycleSteps(status db.FindingLifecycle) []lifecycleStep {
-	if status == db.FindingRejected || status == db.FindingDuplicate || !slices.Contains(db.FindingLifecycles, status) {
+	if slices.Contains(offTrackLifecycles, status) || !slices.Contains(db.FindingLifecycles, status) {
 		return nil
 	}
 	steps := make([]lifecycleStep, 0, len(db.FindingLifecycles))
 	state := "done"
 	for _, s := range db.FindingLifecycles {
-		if s == db.FindingRejected || s == db.FindingDuplicate {
+		if slices.Contains(offTrackLifecycles, s) {
 			continue
 		}
 		if s == status {
@@ -32,4 +36,10 @@ func findingLifecycleSteps(status db.FindingLifecycle) []lifecycleStep {
 		steps = append(steps, lifecycleStep{Name: string(s), State: state})
 	}
 	return steps
+}
+
+const lifecycleGuideTitle = "How findings move"
+
+func (s *Server) findingLifecycleGuide(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "finding_lifecycle.html", map[string]any{pageTitleKey: lifecycleGuideTitle})
 }

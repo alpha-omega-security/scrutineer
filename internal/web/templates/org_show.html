@@ -103,7 +103,7 @@
         {{$repo := index $repos .RepositoryID}}
         <tr id="finding-{{.ID}}">
           <td>{{template "severity-badge" .Severity}}</td>
-          <td class="min-w-0 whitespace-normal"><a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a></td>
+          <td class="min-w-0"><a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a></td>
           <td class="truncate">{{$repo.Name}}</td>
           <td>{{template "finding-status" (fstatus .Status)}}</td>
           <td class="text-muted-foreground">{{template "cwe-cell" .CWE}}</td>
@@ -129,7 +129,7 @@
         <tr>
           <td>{{template "severity-badge" .Severity}}</td>
           <td class="text-muted-foreground">{{if .CVSSScore}}{{printf "%.1f" .CVSSScore}}{{end}}</td>
-          <td class="min-w-0 whitespace-normal">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener" class="font-medium hover:underline">{{.Title}}</a>{{else}}<span class="font-medium">{{.Title}}</span>{{end}}</td>
+          <td class="min-w-0">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener" class="font-medium hover:underline">{{.Title}}</a>{{else}}<span class="font-medium">{{.Title}}</span>{{end}}</td>
           <td class="truncate">{{$repo.Name}}</td>
           <td class="text-muted-foreground">{{if .PublishedAt}}{{.PublishedAt.Format "2006-01-02"}}{{end}}</td>
         </tr>

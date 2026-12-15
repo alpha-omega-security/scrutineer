@@ -60,6 +60,7 @@ type minimalFinding struct {
 	CVSSv4Vector            string `json:"cvss_v4_vector"`
 	Mitigation              string `json:"mitigation"`
 	MitigationSemgrep       string `json:"mitigation_semgrep"`
+	MinimizedReproducer     string `json:"minimized_reproducer"`
 	BreakingChange          string `json:"breaking_change"`
 	BreakingChangeRationale string `json:"breaking_change_rationale"`
 	DupCheck                string `json:"dup_check"`
@@ -152,6 +153,7 @@ func parseMinimal(data []byte) ([]Result, error) {
 			CVSSv4Vector:            f.CVSSv4Vector,
 			Mitigation:              f.Mitigation,
 			MitigationSemgrep:       f.MitigationSemgrep,
+			MinimizedReproducer:     f.MinimizedReproducer,
 			BreakingChange:          f.BreakingChange,
 			BreakingChangeRationale: f.BreakingChangeRationale,
 			DupCheck:                f.DupCheck,

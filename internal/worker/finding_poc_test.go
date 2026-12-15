@@ -437,6 +437,57 @@ func TestCaptureWarningPreservesAdvisoryVerdictsAndFailOn(t *testing.T) {
 	}
 }
 
+func TestStageFindingPoCForVerifyAndMinimizeKind(t *testing.T) {
+	gdb := dbtest.Open(t)
+	repo := db.Repository{URL: "https://example.com/poc", Name: "poc"}
+	if err := gdb.Create(&repo).Error; err != nil {
+		t.Fatal(err)
+	}
+	source := db.Scan{RepositoryID: repo.ID, Status: db.ScanDone}
+	if err := gdb.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	finding := db.Finding{ScanID: source.ID, RepositoryID: repo.ID, Title: "bug", Severity: "High", Location: "parser.go:1"}
+	if err := gdb.Create(&finding).Error; err != nil {
+		t.Fatal(err)
+	}
+	run := []byte("#!/bin/sh\n./parse < input.bin\n")
+	files, err := json.Marshal([]poc.File{{Path: "run.sh", Data: run, SHA256: poc.Digest(run), Executable: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&db.FindingPoC{FindingID: finding.ID, ScanID: source.ID, Commit: "original", Files: files}).Error; err != nil {
+		t.Fatal(err)
+	}
+	w := &Worker{DB: gdb, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	cases := []struct {
+		skill db.Skill
+		want  bool
+	}{
+		{db.Skill{Name: verifySkillName, OutputKind: "verify"}, true},
+		{db.Skill{Name: minimizeSkillName, OutputKind: "minimize"}, true},
+		{db.Skill{Name: "custom-shrinker", OutputKind: "minimize"}, true},
+		{db.Skill{Name: "mitigate", OutputKind: "mitigation"}, false},
+	}
+	for _, tc := range cases {
+		want := tc.want
+		t.Run(tc.skill.Name, func(t *testing.T) {
+			workRoot := t.TempDir()
+			scan := db.Scan{RepositoryID: repo.ID, FindingID: &finding.ID}
+			if err := w.stageFindingPoC(workRoot, &scan, &tc.skill); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(workRoot, "poc", "run.sh"))
+			if staged := err == nil; staged != want {
+				t.Fatalf("staged = %v, want %v (err %v)", staged, want, err)
+			}
+			if want && !bytes.Equal(data, run) {
+				t.Errorf("staged run.sh = %q, want %q", data, run)
+			}
+		})
+	}
+}
+
 func TestVerifyRunsWithoutUnreadableCapture(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://example.com/poc", Name: "poc"}

@@ -64,6 +64,7 @@
   </li>
   {{end}}
 </ol>
+<p class="-mt-3 mb-5 text-xs text-muted-foreground"><a href="/findings/lifecycle" class="inline-flex items-center gap-1 hover:text-foreground"><i data-lucide="info" class="size-3.5"></i> How findings move</a></p>
 {{end}}
 
 {{if $f.Labels}}
@@ -270,7 +271,7 @@
     <button type="button" role="tab" id="ft-activity" aria-controls="fp-activity" aria-selected="false" tabindex="-1">Activity</button>
   </nav>
   <div role="tabpanel" id="fp-analysis" aria-labelledby="ft-analysis" class="pt-2">
-  {{if not (or $f.Trace $f.Boundary $f.Validation $f.PriorArt $f.Reach $f.Rating .Observations .Verifications .AttackPaths .CWE)}}
+  {{if not (or $f.Trace $f.Boundary $f.Validation $f.MinimizedReproducer $f.PriorArt $f.Reach $f.Rating .Observations .Verifications .AttackPaths .CWE)}}
   <p class="text-sm text-muted-foreground py-4">No analysis recorded for this finding yet.</p>
   {{end}}
 <section class="accordion">
@@ -307,6 +308,21 @@
       </h3>
     </summary>
     <section class="pb-4 prose">{{md $f.Validation}}</section>
+  </details>
+  {{end}}
+
+  {{if $f.MinimizedReproducer}}
+  <details open class="group border-b">
+    <summary class="w-full outline-none rounded-md focus-visible:ring-ring/50 focus-visible:ring-[3px]">
+      <h3 class="flex flex-1 items-center justify-between gap-4 py-4 text-base font-semibold hover:underline">
+        Minimized reproducer
+        <i data-lucide="chevron-down" class="text-muted-foreground size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"></i>
+      </h3>
+    </summary>
+    <section class="pb-4 grid gap-3">
+      <p class="text-sm text-muted-foreground">A smaller reproduction of this finding. The minimize skill stores one only after it triggers the same failure at the same place three times out of three, and the finding's notes say what it removed. The original reproduction is unchanged.</p>
+      <div class="prose">{{mdPoC $f.MinimizedReproducer}}</div>
+    </section>
   </details>
   {{end}}
 
@@ -372,7 +388,7 @@
               <td>{{if .SkillName}}{{.SkillName}}{{else}}-{{end}}</td>
               <td class="text-muted-foreground">{{if or .Backend .Model}}{{.Backend}}{{if and .Backend .Model}} · {{end}}{{.Model}}{{else}}-{{end}}</td>
               <td>{{if .Severity}}{{template "severity-badge" .Severity}}{{end}}{{if .Confidence}}<div class="text-xs text-muted-foreground mt-1">confidence {{.Confidence}}</div>{{end}}{{if .Reachability}}<div class="text-xs text-muted-foreground">{{.Reachability}}</div>{{end}}</td>
-              <td class="whitespace-normal">
+              <td>
                 {{if .Title}}<div>{{.Title}}</div>{{end}}
                 {{if .Rating}}<div class="text-muted-foreground mt-1">{{.Rating}}</div>{{end}}
                 {{if ne .FindingID $f.ID}}<a href="/findings/{{.FindingID}}" class="text-xs hover:underline">from finding #{{.FindingID}}</a>{{end}}
@@ -412,12 +428,12 @@
               <td><a href="/scans/{{.ScanID}}" class="font-medium hover:underline">#{{.ScanID}}</a></td>
               <td><span class="badge-outline">{{.Status}}</span></td>
               <td><span class="badge-outline">{{.ScoreLabel}}</span></td>
-              <td class="text-muted-foreground">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
-              <td class="whitespace-normal">{{with .VerificationFeedback}}<pre class="whitespace-pre-wrap break-words font-sans">{{.}}</pre>{{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
+              <td class="text-muted-foreground whitespace-nowrap">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+              <td>{{with .VerificationFeedback}}<pre class="whitespace-pre-wrap break-words font-sans">{{.}}</pre>{{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
             </tr>
             {{if .HasRubric}}
             <tr>
-              <td colspan="5" class="whitespace-normal">
+              <td colspan="5">
                 <details>
                   <summary class="text-xs text-muted-foreground cursor-pointer">Rubric for scan #{{.ScanID}}</summary>
                   <div class="mt-3">
@@ -625,8 +641,8 @@
         </button>
         {{else}}
         <form method="post" action="/findings/{{$f.ID}}/reattack" hx-post="/findings/{{$f.ID}}/reattack" hx-swap="none">
-          <button type="submit" class="btn-sm-outline">
-            <i data-lucide="shield-check"></i> Re-attack patch
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+            <i data-lucide="shield-check"></i> Re-attack patch {{template "model_job_marker"}}
           </button>
         </form>
         {{end}}
@@ -731,8 +747,8 @@ git commit -m "fix: {{$f.Title}}"</pre>
         <input type="hidden" name="finding_ids" value="{{$f.ID}}">
         <input class="input max-w-xs" type="text" name="ref" required
                placeholder="fix branch, tag, or commit">
-        <button type="submit" class="btn-sm-outline">
-          <i data-lucide="git-compare"></i> Validate fix
+        <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+          <i data-lucide="git-compare"></i> Validate fix {{template "model_job_marker"}}
         </button>
       </form>
     </section>
@@ -750,7 +766,7 @@ git commit -m "fix: {{$f.Title}}"</pre>
     <section class="pb-4 grid gap-3">
       <div class="flex items-center gap-2">
         <form method="post" action="/findings/{{$f.ID}}/exposure" hx-post="/findings/{{$f.ID}}/exposure" hx-swap="none" hx-confirm="Run exposure on up to 10 dependents? This can enqueue up to 10 full scans.">
-          <button type="submit" class="btn-sm-outline">Run exposure on top-10 dependents</button>
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">Run exposure on top-10 dependents {{template "model_job_marker"}}</button>
         </form>
         <span class="text-xs text-muted-foreground">
           Clones each dependent and audits whether this finding is reachable in its code.
@@ -1115,9 +1131,9 @@ git commit -m "fix: {{$f.Title}}"</pre>
           <tbody>
           {{range .References}}
             <tr class="align-top">
-              <td class="whitespace-normal"><a href="{{.URL}}" target="_blank" rel="noopener" class="underline underline-offset-2 break-all">{{.URL}}</a></td>
+              <td><a href="{{.URL}}" target="_blank" rel="noopener" class="underline underline-offset-2 break-all">{{.URL}}</a></td>
               <td class="text-muted-foreground">{{if .Tags}}{{.Tags}}{{else}}-{{end}}</td>
-              <td class="whitespace-normal text-muted-foreground">{{if .Summary}}{{.Summary}}{{else}}-{{end}}</td>
+              <td class="text-muted-foreground">{{if .Summary}}{{.Summary}}{{else}}-{{end}}</td>
             </tr>
           {{end}}
           </tbody>

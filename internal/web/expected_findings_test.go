@@ -118,7 +118,7 @@ func TestExpectedFindingMatchingIgnoresLineNumbers(t *testing.T) {
 	s.DB.Create(&matched)
 	s.DB.Create(&unexpected)
 
-	got := expectedMatchesForRows(s.DB, repo.ID, scan.ID, []db.ExpectedFinding{expected})
+	got := expectedMatchesForRows(s.DB, scan.ID, []db.ExpectedFinding{expected})
 	if got.MatchedTotal != 1 || got.FindingTotal != 2 || got.TruePositiveFindings != 1 {
 		t.Fatalf("matches = %+v", got)
 	}
@@ -150,7 +150,7 @@ func TestExpectedFindingPrecisionUsesTruePositiveFindings(t *testing.T) {
 	}
 	s.DB.Create(&finding)
 
-	got := expectedMatchesForRows(s.DB, repo.ID, scan.ID, expected)
+	got := expectedMatchesForRows(s.DB, scan.ID, expected)
 	if got.MatchedTotal != 2 || got.FindingTotal != 1 || got.TruePositiveFindings != 1 {
 		t.Fatalf("matches = %+v", got)
 	}
@@ -178,7 +178,7 @@ func TestExpectedFindingMatchingIgnoresLowSeverityForBenchmarkTotals(t *testing.
 	low := db.Finding{RepositoryID: repo.ID, ScanID: scan.ID, Title: "low xss", Severity: "Low", CWE: "CWE-79", Location: "src/app.go:77"}
 	s.DB.Create(&low)
 
-	got := expectedMatchesForRows(s.DB, repo.ID, scan.ID, expected)
+	got := expectedMatchesForRows(s.DB, scan.ID, expected)
 	if got.MatchedTotal != 0 || got.FindingTotal != 0 || got.TruePositiveFindings != 0 {
 		t.Fatalf("low severity finding affected benchmark totals: %+v", got)
 	}

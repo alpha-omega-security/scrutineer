@@ -386,7 +386,11 @@ func (s *Server) resolveSBOMPackages(uploadID uint) {
 			continue
 		}
 		triage := upload.Origin == db.SBOMOriginUploaded && p.Scope != sbom.ScopeTransitive
-		repo, _, err := s.createOrTriageRepo(ctx, input, "", triage)
+		origin := db.RepositoryOriginDependency
+		if triage {
+			origin = db.RepositoryOriginUser
+		}
+		repo, _, err := s.createOrTriageRepo(ctx, input, "", triage, origin)
 		if err != nil {
 			s.recordSBOMResolveError(p, err.Error())
 			continue

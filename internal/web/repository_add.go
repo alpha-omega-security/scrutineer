@@ -15,5 +15,5 @@ func (s *Server) AddRepository(ctx context.Context, raw string) (db.Repository, 
 	if err != nil {
 		return db.Repository{}, false, err
 	}
-	return s.createOrTriageRepo(ctx, input, "", true)
+	return s.createOrTriageRepo(ctx, input, "", true, db.RepositoryOriginUser)
 }

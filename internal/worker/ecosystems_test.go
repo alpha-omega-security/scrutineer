@@ -506,3 +506,30 @@ func TestUpdateDependentsTable_mapsEnrichmentPayload(t *testing.T) {
 		t.Errorf("rails row = %+v", rows[1])
 	}
 }
+
+func TestEcosystemsSourceStale_advisoriesDailyTTL(t *testing.T) {
+	var src ecosystemsSource
+	for _, s := range ecosystemsSources() {
+		if s.key == "advisories" {
+			src = s
+		}
+	}
+	now := time.Now()
+	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	cases := []struct {
+		name string
+		age  time.Duration
+		want bool
+	}{
+		{"fresh at 23h", 23 * time.Hour, false},
+		{"stale at 25h", 25 * time.Hour, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := db.Repository{EcosystemsAdvisoriesData: `[{"uuid":"a"}]`, EcosystemsAdvisoriesFetchedAt: ago(tc.age)}
+			if got := src.stale(repo, now); got != tc.want {
+				t.Errorf("stale = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

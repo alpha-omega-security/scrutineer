@@ -31,7 +31,11 @@ func TestTerminalScanClearsAPIToken(t *testing.T) {
 		{"done", finalize(context.Background(), nil), db.ScanDone, ""},
 		{"failed", finalize(context.Background(), errors.New("runner failed")), db.ScanFailed, ""},
 		{"cancelled", finalize(cancelledContext(), nil), db.ScanCancelled, ""},
-		{"opted out", func(w *Worker, scan *db.Scan) { w.cancelOptedOut(scan) }, db.ScanCancelled, ""},
+		{"opted out", func(w *Worker, scan *db.Scan) {
+			if err := w.cancelOptedOut(scan); err != nil {
+				t.Fatal(err)
+			}
+		}, db.ScanCancelled, ""},
 		{"failed prerequisites", func(w *Worker, scan *db.Scan) {
 			w.failScanPrereqs(scan, scan.SkillName, "prereqs failed", []string{"threat-model"})
 		}, db.ScanFailed, ""},

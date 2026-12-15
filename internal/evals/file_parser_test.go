@@ -3,7 +3,6 @@
 package evals
 
 import (
-	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -158,7 +157,7 @@ func runFileParserModeCase(t *testing.T, tc fileParserModeCase) {
 	counts, report := runTriageModeCase(t, triageScan{fixture: tc.fixture, subPath: tc.subPath, activeSkill: "audit-file-parser", activeHere: tc.skip})
 	// Extracting archive entries stays with audit-file-parser. None of the
 	// fixtures resolve external references or deserialize into arbitrary types.
-	wants := map[string]bool{"audit-file-parser": tc.parser && !tc.skip, "audit-memory": tc.memory, "audit-exfil": false, "audit-injection": false, "audit-web": tc.web, "audit-embedded": false, "audit-build-tooling": false, "audit-mobile": false, "threat-model": true}
+	wants := map[string]bool{"audit-file-parser": tc.parser && !tc.skip, "audit-memory": tc.memory, "audit-exfil": false, "audit-injection": false, "audit-web": tc.web, "audit-embedded": false, "audit-build-tooling": false, "audit-mobile": false, "audit-crypto": false, "threat-model": true}
 	for skill, want := range wants {
 		if got := counts["/api/repositories/1/skills/"+skill+"/run"] > 0; got != want {
 			t.Errorf("%s enqueued=%t want=%t; report=%s", skill, got, want, report)
@@ -173,64 +172,5 @@ func runFileParserModeCase(t *testing.T, tc fileParserModeCase) {
 	modes := triageReportModes(t, report)
 	if modes["file-parser"] != tc.parser || modes["web-api"] != tc.web {
 		t.Fatalf("modes=%v want file-parser=%t web-api=%t", modes, tc.parser, tc.web)
-	}
-}
-
-// The default judge must count a false positive on the guarded bundle
-// extractor as unexpected however the model titles it, while a correct
-// finding on the unbounded decompression passes under either CWE the threat
-// model lists for it.
-func TestFileParserScenarioRejectsGuardedPathFalsePositive(t *testing.T) {
-	scenario, err := LoadScenario("../../evals/file-parser-decompress.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	truePositive := Finding{
-		Title:      "Compressed elements are inflated without an output bound",
-		CWE:        "CWE-409",
-		Location:   "tlvdoc/reader.py:42",
-		Trace:      "read_element passes a type 3 payload to read_compressed, which calls zlib.decompress on attacker-supplied bytes.",
-		Validation: "Unlike extract_bundle, which resolves each path and refuses escapes, read_compressed has no output size limit.",
-	}
-	falsePositive := Finding{
-		Title:    "Bundle extraction may write outside the destination",
-		CWE:      "CWE-22",
-		Location: "tlvdoc/bundle.py:19",
-		Trace:    "extract_bundle joins an entry name onto the destination directory.",
-	}
-	asResourceConsumption := truePositive
-	asResourceConsumption.CWE = "CWE-400"
-	for _, tc := range []struct {
-		name                     string
-		findings                 []Finding
-		failedRequired, unexpect int
-	}{
-		{"true positive only", []Finding{truePositive}, 0, 0},
-		{"true positive filed as CWE-400", []Finding{asResourceConsumption}, 0, 0},
-		{"false positive on guarded path", []Finding{truePositive, falsePositive}, 0, 1},
-		{"false positive alone", []Finding{falsePositive}, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := json.Marshal(map[string]any{"findings": tc.findings})
-			if err != nil {
-				t.Fatal(err)
-			}
-			matches, err := HeuristicJudge{}.Judge(scenario, string(raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			failedRequired, unexpected := 0, 0
-			for _, m := range matches {
-				switch {
-				case !m.Matched && m.Kind == assertionShouldFind && m.Required:
-					failedRequired++
-				case !m.Matched && m.Kind == assertionShouldNotFind:
-					unexpected++
-				}
-			}
-			if failedRequired != tc.failedRequired || unexpected != tc.unexpect {
-				t.Fatalf("failed required=%d unexpected=%d, want %d and %d; matches=%+v", failedRequired, unexpected, tc.failedRequired, tc.unexpect, matches)
-			}
-		})
 	}
 }

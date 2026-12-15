@@ -120,7 +120,7 @@ func akritesEligibility(ctx disclosureFindingContext) error {
 	}
 	// A reported finding can still go to another recipient.
 	switch ctx.Finding.Status {
-	case db.FindingFixed, db.FindingPublished, db.FindingRejected, db.FindingDuplicate:
+	case db.FindingFixed, db.FindingPublished, db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity:
 		return fmt.Errorf("finding status %q cannot be submitted to Akrites", ctx.Finding.Status)
 	}
 	if ctx.SubsumedBy != 0 {

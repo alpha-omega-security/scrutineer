@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const maintainerStatusColumn = "status"
+const MaintainerStatusColumn = "status"
 
 // MaintainerActivity records activity within one repository.
 type MaintainerActivity struct {
@@ -26,7 +26,7 @@ func RecordMaintainerActivity(gdb *gorm.DB, repositoryID, maintainerID uint, sta
 	}
 	switch MaintainerStatus(status) {
 	case MaintainerActive, MaintainerInactive:
-		conflict.DoUpdates = clause.AssignmentColumns([]string{maintainerStatusColumn})
+		conflict.DoUpdates = clause.AssignmentColumns([]string{MaintainerStatusColumn})
 	default:
 		status = string(MaintainerUnknown)
 		conflict.DoNothing = true
@@ -75,13 +75,13 @@ var ErrInvalidMaintainerStatus = errors.New("invalid maintainer status")
 
 func UpdateMaintainerDetails(gdb *gorm.DB, id uint, fields map[string][]string) error {
 	updates := make(map[string]any)
-	for _, field := range []string{"name", "email", "notes", maintainerStatusColumn} {
+	for _, field := range []string{"name", "email", "notes", MaintainerStatusColumn} {
 		values, ok := fields[field]
 		if !ok || len(values) == 0 {
 			continue
 		}
 		value := strings.TrimSpace(values[0])
-		if field == maintainerStatusColumn {
+		if field == MaintainerStatusColumn {
 			switch MaintainerStatus(value) {
 			case MaintainerActive, MaintainerInactive, MaintainerUnknown:
 			default:

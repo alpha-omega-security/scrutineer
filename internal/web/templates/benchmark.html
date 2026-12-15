@@ -45,14 +45,125 @@
       <td class="text-right">{{pct .F1}}</td>
       <td>{{.Matched}} / {{.Expected}}</td>
       <td>{{if .Scan}}<a class="hover:underline" href="/scans/{{.Scan.ID}}">#{{.Scan.ID}}</a>{{else}}<span class="text-muted-foreground">none</span>{{end}}</td>
-      <td class="whitespace-normal">{{.Skill}}</td>
-      <td class="whitespace-normal">{{.Model}}</td>
+      <td>{{.Skill}}</td>
+      <td>{{.Model}}</td>
       <td>{{if .SkillSchemaVersion}}v{{.SkillSchemaVersion}}{{end}}</td>
       <td>{{if .HarnessSHA}}<code class="text-xs">{{short .HarnessSHA}}</code>{{end}}</td>
     </tr>
   {{end}}
   </tbody>
 </table>
+
+<h3 class="text-base font-semibold mt-8 mb-2">Run a comparison</h3>
+<p class="text-sm text-muted-foreground mb-4">Queues every candidate on every selected repository and skill, once per run. Candidates run on the {{.Backend}} backend, which offers only the models and effort levels listed here. A blank commit scans the default branch, so pin one to compare candidates on the same source.</p>
+<form method="post" action="/benchmark/runs" class="form grid gap-4 mb-4">
+  <fieldset class="grid gap-2">
+    <legend class="text-sm font-medium mb-1">Repositories</legend>
+    {{range .Rows}}
+    <div class="grid grid-cols-[1fr_20rem] gap-2 items-center">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="repo" value="{{.Repo.ID}}"> {{.Repo.Name}}</label>
+      <input class="input text-xs" name="ref_{{.Repo.ID}}" placeholder="Commit (default branch)" aria-label="Commit for {{.Repo.Name}}">
+    </div>
+    {{end}}
+  </fieldset>
+  <label class="grid gap-1 text-sm font-medium">Skills
+    <select class="select" name="skill" multiple size="6">
+      {{range .Skills}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <fieldset class="grid gap-2">
+    <legend class="text-sm font-medium mb-1">Candidates</legend>
+    {{range $i, $_ := .CandidateSlots}}
+    <div class="grid grid-cols-[1fr_12rem] gap-2">
+      <select class="select" name="model" aria-label="Candidate model">
+        {{if $i}}<option value="">No candidate</option>{{end}}
+        {{range $.Models}}<option value="{{.ID}}"{{if and (not $i) (eq .ID $.DefaultModel)}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      <select class="select" name="effort" aria-label="Candidate effort">
+        {{range $.Efforts}}<option value="{{.Value}}"{{if eq .Value $.DefaultEffort}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    {{end}}
+  </fieldset>
+  <div class="flex items-end gap-2">
+    <label class="grid gap-1 text-sm font-medium">Runs
+      <input class="input w-24" type="number" name="runs" min="1" max="{{.ScanCap}}" value="1">
+    </label>
+    <button class="btn" type="submit"><i data-lucide="play"></i> Run comparison</button>
+  </div>
+</form>
+
+<div class="flex items-start justify-between gap-4 mt-8 mb-2">
+  <h3 class="text-base font-semibold">Configurations</h3>
+  <a class="btn-sm-outline" href="/benchmark/comparison.csv?skill={{.Skill}}&amp;model={{.Model}}&amp;harness={{.Harness}}"><i data-lucide="download"></i> Export CSV</a>
+</div>
+<p class="text-sm text-muted-foreground mb-4">Every done or failed full scan of these repositories, grouped by skill, backend, model, effort and skills SHA. Recall and unmatched findings count the done runs only, unmatched findings may still be valid, and spend adds up every run. Reads the latest {{.ScanCap}} scans.</p>
+{{if .Configs}}
+{{if .Truncated}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>More than {{.ScanCap}} scans match these filters, so older configurations are scored on part of their runs or left out.</section>
+</div>
+{{end}}
+{{if .Differ}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>Some configurations analysed other repository commits than most, or ran them a different number of times, so their recall is not measured on the same runs. They are marked under Commits.</section>
+</div>
+{{end}}
+{{if .RunnersDiffer}}
+<div class="alert mb-4" role="status">
+  <i data-lucide="triangle-alert"></i>
+  <section>Some configurations ran on more than one runner image or agent CLI version, so their runs may not all have used the same agent CLI. They are marked under Runner.</section>
+</div>
+{{end}}
+<table class="table w-full">
+  <thead><tr>
+    <th>Skill</th>
+    <th>Backend</th>
+    <th>Model</th>
+    <th>Effort</th>
+    <th>Skills SHA</th>
+    <th>Runner</th>
+    <th class="text-right">Runs</th>
+    <th class="text-right">Failed</th>
+    <th class="text-right">Recall</th>
+    <th class="text-right">Recovered</th>
+    <th class="text-right">Missed</th>
+    <th class="text-right">Unmatched</th>
+    <th class="text-right">Duration</th>
+    <th class="text-right">Tokens</th>
+    <th class="text-right">Cost</th>
+    <th>Commits</th>
+    <th>Scans</th>
+  </tr></thead>
+  <tbody>
+  {{range .Configs}}
+    <tr>
+      <td>{{.Skill}}</td>
+      <td>{{or .Backend "unknown"}}</td>
+      <td>{{.Model}}</td>
+      <td>{{or .Effort "default"}}</td>
+      <td>{{if .SkillsSHA}}<code class="text-xs">{{short .SkillsSHA}}</code>{{end}}</td>
+      <td>{{if .Runners}}<details><summary class="cursor-pointer">{{len .Runners}} {{if eq (len .Runners) 1}}runner{{else}}runners{{end}}{{if .RunnersDiffer}} <span class="badge-outline">runners differ</span>{{end}}</summary>{{range .Runners}}<div>{{or .Version "unknown version"}}{{if .Digest}} <code class="text-xs" title="{{.Digest}}">{{short .DigestHex}}</code>{{end}} {{.Runs}} {{if eq .Runs 1}}run{{else}}runs{{end}}</div>{{end}}</details>{{end}}</td>
+      <td class="text-right">{{len .Scans}}</td>
+      <td class="text-right">{{.Failed}}</td>
+      <td class="text-right">{{if .Expected}}{{pct .Recall}}{{else}}unavailable: no done run{{end}}</td>
+      <td class="text-right">{{.Matched}} / {{.Expected}}</td>
+      <td class="text-right">{{.Missed}}</td>
+      <td class="text-right">{{.Unmatched}}</td>
+      <td class="text-right">{{.Seconds.Format "%.0fs"}}</td>
+      <td class="text-right">{{.Tokens.Format "%.0f"}}</td>
+      <td class="text-right">{{.Cost.Format "$%.2f"}}</td>
+      <td>{{if .Inputs}}<details><summary class="cursor-pointer">{{len .Inputs}} {{if eq (len .Inputs) 1}}commit{{else}}commits{{end}}{{if .InputsDiffer}} <span class="badge-outline">inputs differ</span>{{end}}</summary>{{range .Inputs}}<div>{{.Repo}} <code class="text-xs">{{short .Commit}}</code> {{.Runs}} {{if eq .Runs 1}}run{{else}}runs{{end}}</div>{{end}}</details>{{end}}</td>
+      <td><details><summary class="cursor-pointer">{{len .Scans}} {{if eq (len .Scans) 1}}scan{{else}}scans{{end}}</summary>{{range .Scans}}<a class="hover:underline mr-2" href="/scans/{{.ID}}">#{{.ID}}</a>{{end}}</details></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+  <p class="text-sm text-muted-foreground">No done or failed benchmark scan matches these filters.</p>
+{{end}}
 {{else}}
   {{template "empty" (dict "Icon" "gauge" "Title" "No benchmark repositories" "Body" "Add expected findings on a repository to include it here.")}}
 {{end}}

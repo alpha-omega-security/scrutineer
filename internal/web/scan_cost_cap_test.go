@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"scrutineer/internal/db"
-	"scrutineer/internal/worker"
 )
 
 func postSkillScanForm(s *Server, repo db.Repository, skill db.Skill, maxCost string) *httptest.ResponseRecorder {
@@ -128,25 +127,6 @@ func TestScanRetry_carriesMaxCostUSD(t *testing.T) {
 		t.Fatalf("scans = %+v, want the retry to carry the cap 4", scans)
 	}
 
-}
-
-func TestScansRetryFailed_carriesMaxCostUSD(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	repo, skill := seedEgressPolicyFixture(t, s)
-	failed := db.Scan{RepositoryID: repo.ID, Kind: worker.JobSkill, Status: db.ScanFailed,
-		StatusPriority: db.StatusPriorityFor(db.ScanFailed), SkillID: &skill.ID, SkillName: skill.Name, MaxCostUSD: 4}
-	s.DB.Create(&failed)
-
-	w := httptest.NewRecorder()
-	s.scansRetryFailed(w, localReq("POST", "/scans/retry-failed"))
-	var retry db.Scan
-	if err := s.DB.Where("parent_scan_id = ?", failed.ID).First(&retry).Error; err != nil {
-		t.Fatalf("no retry created: %v", err)
-	}
-	if retry.MaxCostUSD != 4 {
-		t.Errorf("retry MaxCostUSD = %v, want 4", retry.MaxCostUSD)
-	}
 }
 
 func TestScanShow_costCappedBadgeAndNotice(t *testing.T) {

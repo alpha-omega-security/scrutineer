@@ -216,7 +216,7 @@ func waitForAkritesDone(t *testing.T, s *Server, id uint) {
 }
 
 func TestAkritesSubmissionGuards(t *testing.T) {
-	for _, tc := range []string{"disabled", "unreviewed", "nonviable", "subsumed", "confirmation", "recipient", "invalid report", "empty report", "reserved", "fixed"} {
+	for _, tc := range []string{"disabled", "unreviewed", "nonviable", "subsumed", "confirmation", "recipient", "invalid report", "empty report", "reserved", "fixed", "not security"} {
 		t.Run(tc, func(t *testing.T) {
 			s, done := newTestServer(t)
 			defer done()
@@ -254,6 +254,8 @@ func TestAkritesSubmissionGuards(t *testing.T) {
 				err = s.DB.Create(&db.DisclosureSubmission{FindingID: ctx.Finding.ID, Channel: db.DisclosureChannelAkrites, Status: "uncertain"}).Error
 			case "fixed":
 				err = s.DB.Model(&ctx.Finding).Update("status", db.FindingFixed).Error
+			case "not security":
+				err = s.DB.Model(&ctx.Finding).Update("status", db.FindingNotSecurity).Error
 			}
 			if err != nil {
 				t.Fatal(err)

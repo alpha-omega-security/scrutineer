@@ -252,7 +252,7 @@ func sarifResult(f db.Finding, verifications map[uint]db.FindingVerification) sa
 	if f.Fingerprint != "" {
 		res.Fingerprints = map[string]string{"scrutineer/v1": f.Fingerprint}
 	}
-	if f.Status == db.FindingRejected || f.Status == db.FindingDuplicate {
+	if f.Status == db.FindingRejected || f.Status == db.FindingDuplicate || f.Status == db.FindingNotSecurity {
 		res.Suppressions = []sarif.Suppression{{Kind: "external", State: "accepted", Justification: string(f.Status)}}
 	}
 

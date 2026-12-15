@@ -630,18 +630,24 @@ func TestFindingOSV_includesSIRTTemplateFields(t *testing.T) {
 }
 
 func TestFindingOSV_withdrawnSetWhenRejected(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
-	f := seedCSAFFinding(t, s, func(f *db.Finding) {
-		f.Status = db.FindingRejected
-	})
-	w := getOSV(t, s, f.ID)
-	if w.Code != 200 {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-	doc := decodeCSAF(t, w.Body.Bytes())
-	if doc["withdrawn"] == nil || doc["withdrawn"] == "" {
-		t.Errorf("rejected finding must carry withdrawn timestamp, got %v", doc["withdrawn"])
+	for status, withdrawn := range map[db.FindingLifecycle]bool{
+		db.FindingRejected: true, db.FindingNotSecurity: true, db.FindingTriaged: false,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			f := seedCSAFFinding(t, s, func(f *db.Finding) {
+				f.Status = status
+			})
+			w := getOSV(t, s, f.ID)
+			if w.Code != 200 {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			doc := decodeCSAF(t, w.Body.Bytes())
+			if got := doc["withdrawn"] != nil && doc["withdrawn"] != ""; got != withdrawn {
+				t.Errorf("%s finding withdrawn = %v, want withdrawn %v", status, doc["withdrawn"], withdrawn)
+			}
+		})
 	}
 }
 

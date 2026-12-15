@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -740,6 +742,10 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 	if err != nil {
 		return nil, err
 	}
+	w.CandidateExperiments, err = validateCandidateExperiments(cfg, gdb, w)
+	if err != nil {
+		return nil, err
+	}
 	w.Register(q)
 
 	srv, err := web.New(gdb, q, log, broker, w)
@@ -1445,6 +1451,91 @@ func warnUnknownHostSkills(log *slog.Logger, gdb *gorm.DB, names []string) {
 	}
 }
 
+const maxCandidatePromptBytes = 256 << 10
+
+// validateCandidateExperiments resolves candidate_experiments against the
+// loaded skills, the model pick list and the runner. The runner and
+// host_skills are fixed for the life of the process, so a config change needs
+// a restart, and dispatch then cancels queued candidates whose fingerprint
+// moved.
+func validateCandidateExperiments(cfg *config.Config, gdb *gorm.DB, w *worker.Worker) (map[string]worker.CandidateExperiment, error) {
+	if len(cfg.CandidateExperiments) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]worker.CandidateExperiment, len(cfg.CandidateExperiments))
+	for _, name := range slices.Sorted(maps.Keys(cfg.CandidateExperiments)) {
+		exp, err := resolveCandidateExperiment(gdb, w, name, cfg.CandidateExperiments[name])
+		if err != nil {
+			return nil, err
+		}
+		out[name] = exp
+	}
+	return out, nil
+}
+
+func resolveCandidateExperiment(gdb *gorm.DB, w *worker.Worker, name string, c config.CandidateExperiment) (worker.CandidateExperiment, error) {
+	var sk db.Skill
+	err := gdb.Select("output_kind").Where("name = ? AND active = ?", c.Skill, true).First(&sk).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: no active skill %q", name, c.Skill)
+	}
+	if err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: %w", name, err)
+	}
+	if sk.OutputKind != "findings" {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.skill: %q has output_kind %q, only findings skills can be trialled", name, c.Skill, sk.OutputKind)
+	}
+	if c.Model != "" && !web.ValidModel(c.Model) {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.model: %q is not a model id from the pick list", name, c.Model)
+	}
+	// Host execution can read the operator token and reach the API with it.
+	if err := w.ValidateExplorationRunner(c.Skill); err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s: requires a container runner", name)
+	}
+	prompt, err := readCandidatePrompt(c.PromptFile)
+	if err != nil {
+		return worker.CandidateExperiment{}, fmt.Errorf("candidate_experiments.%s.prompt_file: %w", name, err)
+	}
+	exp := worker.CandidateExperiment{
+		Name:        name,
+		Skill:       c.Skill,
+		SampleOneIn: c.SampleOneIn,
+		Model:       c.Model,
+		Effort:      c.Effort,
+		MaxCostUSD:  c.MaxCostUSD,
+		Prompt:      prompt,
+	}
+	if prompt != "" {
+		sum := sha256.Sum256([]byte(prompt))
+		exp.PromptSHA256 = hex.EncodeToString(sum[:])
+	}
+	exp.ConfigSHA256 = worker.CandidateConfigSHA256(exp)
+	return exp, nil
+}
+
+// readCandidatePrompt reads a replacement SKILL.md body. Frontmatter is
+// refused because it would let the file change allowed-tools, output_kind or
+// the schema, which stay those of the Skill row.
+func readCandidatePrompt(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxCandidatePromptBytes {
+		return "", fmt.Errorf("%s is %d bytes, the limit is %d", path, len(b), maxCandidatePromptBytes)
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	if bytes.HasPrefix(b, []byte("---")) {
+		return "", fmt.Errorf("%s starts with frontmatter, only a SKILL.md body is accepted", path)
+	}
+	return string(b), nil
+}
+
 // validateEgressPolicies refuses per-skill and per-scan egress grants that
 // nothing would enforce. Grants are only sound on the per-scan --internal
 // network that --hardened creates. --no-container has no container to confine.
@@ -1553,6 +1644,12 @@ func loadOpencodeProviders(h worker.Harness, providers map[string]config.Opencod
 				return nil, fmt.Errorf("read opencode.providers.%s.config_file: %w", id, err)
 			}
 			configContent = string(content)
+		}
+		if provider.APIKeyEnv != "" {
+			configContent, err = worker.OpencodeConfigWithAPIKey(configContent, id)
+			if err != nil {
+				return nil, fmt.Errorf("opencode.providers.%s: %w", id, err)
+			}
 		}
 		var hostPort string
 		if provider.HostPort > 0 {
@@ -1825,7 +1922,8 @@ func cfgPath(flagValue string) string {
 }
 
 // loadRecipients parses a flat text file of public keys (one per line,
-// '#' comments). Both age X25519 and SSH public keys are accepted. A
+// '#' comments). Age X25519, age post-quantum and SSH public keys are
+// accepted, though post-quantum keys cannot share a file with the others. A
 // configured file that yields zero recipients is treated as an error: the
 // operator asked for encrypted export, so silently loading nothing would
 // only surface later as a confusing 400 at request time. The path is assumed
@@ -1837,6 +1935,7 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var out []age.Recipient
+	postQuantum := 0
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -1846,8 +1945,11 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 		var r age.Recipient
 		var perr error
 		switch {
+		case strings.HasPrefix(line, "age1pq1"):
+			r, perr = age.ParseHybridRecipient(line)
+			postQuantum++
 		case strings.HasPrefix(line, "age1"):
-			r, perr = age.ParseX25519Recipient(line)
+			r, perr = age.ParseX25519Recipient(line) //nolint:staticcheck // existing recipient files hold X25519 keys
 		case strings.HasPrefix(line, "ssh-"):
 			// An agessh recipient keeps no handle on its key, and the feed's
 			// rotation check needs one to notice a membership change, so it is
@@ -1858,7 +1960,7 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 			if err != nil {
 				return nil, err
 			}
-			if r, perr = agessh.ParseRecipient(line); perr == nil {
+			if r, perr = agessh.ParseRecipient(line); perr == nil { //nolint:staticcheck // existing recipient files hold SSH keys
 				r = interchange.Recipient{Recipient: r, Key: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk)))}
 			}
 		default:
@@ -1874,6 +1976,10 @@ func loadRecipients(path string) ([]age.Recipient, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no recipients found in %s (expected one age or SSH public key per line)", path)
+	}
+	// age refuses this mix at encryption time, which would fail every export.
+	if postQuantum != 0 && postQuantum != len(out) {
+		return nil, fmt.Errorf("%s mixes post-quantum (age1pq1) recipients with X25519 or SSH ones; age cannot encrypt to both", path)
 	}
 	return out, nil
 }

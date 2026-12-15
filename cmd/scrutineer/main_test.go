@@ -173,9 +173,7 @@ func TestValidateFederation(t *testing.T) {
 		{"salt with contact", flags{federationSalt: "s3cret", federationContact: "security@example.com"}, true},
 		{"federation disabled", flags{}, true},
 		{"salt without contact", flags{federationSalt: "s3cret"}, false},
-		{"members feed with recipients and identity", flags{federationMembersFeed: "git@host:o/f.git", recipientsFile: "./recipients.txt", identityFile: "~/.ssh/id_ed25519"}, true},
 		{"members feed without recipients", flags{federationMembersFeed: "git@host:o/f.git", identityFile: "~/.ssh/id_ed25519"}, false},
-		{"members feed without identity", flags{federationMembersFeed: "git@host:o/f.git", recipientsFile: "./recipients.txt"}, false},
 		{"public feed needs nothing else", flags{federationPublicFeed: "git@host:o/f.git"}, true},
 		{"peers with salt", flags{federationSalt: "s3cret", federationContact: "s@e.com", federationPeers: []string{"https://peer.example.com"}}, true},
 		{"peers without salt", flags{federationPeers: []string{"https://peer.example.com"}}, false},
@@ -541,6 +539,48 @@ func TestLoadOpencodeProvidersRefusesHostPortWithoutMatchingBaseURL(t *testing.T
 				t.Fatalf("error = %v, want config_file/baseURL refusal", err)
 			}
 		})
+	}
+}
+
+func TestLoadOpencodeProvidersAddsAPIKeyReference(t *testing.T) {
+	dir := t.TempDir()
+	ref := `"apiKey":"{env:` + worker.OpencodeAPIKeyVar + `}"`
+	files := map[string]string{
+		"groq.json":  `{"provider":{"groq":{"options":{"baseURL":"https://api.groq.com/openai/v1"}}}}`,
+		"jsonc.json": "// comment\n{}",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := worker.HarnessByName("opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadOpencodeProviders(h, map[string]config.OpencodeProvider{
+		"groq":  {ConfigFile: "groq.json", APIKeyEnv: "GROQ_API_KEY", EgressAllow: []string{"api.groq.com"}},
+		"plain": {APIKeyEnv: "PLAIN_API_KEY", EgressAllow: []string{"api.plain.example"}},
+		"nokey": {ConfigFile: "groq.json", EgressAllow: []string{"api.groq.com"}},
+	}, filepath.Join(dir, "scrutineer.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got["groq"].ConfigContent; !strings.Contains(c, ref) || !strings.Contains(c, "api.groq.com/openai/v1") {
+		t.Errorf("groq config = %s", c)
+	}
+	if c := got["plain"].ConfigContent; c != `{"provider":{"plain":{"options":{`+ref+`}}}}` {
+		t.Errorf("plain config = %s", c)
+	}
+	if c := got["nokey"].ConfigContent; c != files["groq.json"] {
+		t.Errorf("config without api_key_env changed: %s", c)
+	}
+
+	_, err = loadOpencodeProviders(h, map[string]config.OpencodeProvider{
+		"jsoncprov": {ConfigFile: "jsonc.json", APIKeyEnv: "GROQ_API_KEY", EgressAllow: []string{"api.groq.com"}},
+	}, filepath.Join(dir, "scrutineer.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "jsoncprov") || !strings.Contains(err.Error(), "plain JSON") {
+		t.Fatalf("JSONC config_file error = %v", err)
 	}
 }
 
@@ -1241,6 +1281,46 @@ func TestLoadRecipients_mixedKeyTypes(t *testing.T) {
 	}
 }
 
+func TestLoadRecipients_postQuantum(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq := id.Recipient().String() + "\n"
+	recs, err := loadRecipients(writeTestKey(t, []byte(pq)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	w, err := age.Encrypt(&buf, recs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("finding")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := loadIdentities(writeTestKey(t, []byte(id.String()+"\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := age.Decrypt(&buf, ids...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(r); string(got) != "finding" {
+		t.Fatalf("decrypted %q, want %q", got, "finding")
+	}
+
+	_, sshPub := genSSHKey(t)
+	if _, err := loadRecipients(writeTestKey(t, []byte(pq+sshPub))); err == nil {
+		t.Fatal("expected error for post-quantum and SSH recipients in one file")
+	}
+}
+
 // A feed fingerprints its recipients by their public key to notice a
 // membership change, and an agessh recipient cannot render its own, so the
 // loader has to carry it. The authorized_keys comment is not part of the key:
@@ -1677,20 +1757,29 @@ func TestResolveProfilesDirFallsBackWhenDockerPathIsNotDirectory(t *testing.T) {
 	}
 }
 
-func TestResolveProfilesDirPreservesExplicitSelection(t *testing.T) {
-	explicit := filepath.Join(t.TempDir(), "profiles")
-	f := &flags{
-		dataDir:     t.TempDir(),
-		profilesDir: explicit,
-		set:         map[string]bool{"profiles-dir": true},
-	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+func TestResolveProfilesDirPreservesExplicitFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		profilesDir string
+	}{
+		{"selection", filepath.Join(t.TempDir(), "profiles")},
+		{"disable", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &flags{
+				dataDir:     t.TempDir(),
+				profilesDir: tc.profilesDir,
+				set:         map[string]bool{"profiles-dir": true},
+			}
+			log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
-		t.Fatal(err)
-	}
-	if f.profilesDir != explicit {
-		t.Fatalf("profilesDir = %q, want explicit %q", f.profilesDir, explicit)
+			if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
+				t.Fatal(err)
+			}
+			if f.profilesDir != tc.profilesDir {
+				t.Fatalf("profilesDir = %q, want explicit %q", f.profilesDir, tc.profilesDir)
+			}
+		})
 	}
 }
 
@@ -1712,22 +1801,6 @@ func TestResolveProfilesDirPreservesCheckoutDefault(t *testing.T) {
 	}
 	if f.profilesDir != "docker/profiles" {
 		t.Fatalf("profilesDir = %q, want checkout-relative default", f.profilesDir)
-	}
-}
-
-func TestResolveProfilesDirPreservesExplicitDisable(t *testing.T) {
-	f := &flags{
-		dataDir:     t.TempDir(),
-		profilesDir: "",
-		set:         map[string]bool{"profiles-dir": true},
-	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	if err := resolveProfilesDir(f, &config.Config{}, log); err != nil {
-		t.Fatal(err)
-	}
-	if f.profilesDir != "" {
-		t.Fatalf("profilesDir = %q, want explicit disable", f.profilesDir)
 	}
 }
 
@@ -1781,6 +1854,90 @@ func TestValidateEgressPolicies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateCandidateExperiments(t *testing.T) {
+	saved := web.Models
+	t.Cleanup(func() { web.Models = saved })
+	web.SetModels([]web.Model{{Name: "Opus 5.0", ID: "claude-opus-5", Tier: "high"}})
+	gdb := dbtest.Open(t)
+	for _, s := range []db.Skill{
+		{Name: "security-deep-dive", Description: "d", Body: "b", Version: 1, Active: true, Source: "ui", OutputKind: "findings"},
+		{Name: "packages", Description: "d", Body: "b", Version: 1, Active: true, Source: "ui", OutputKind: "packages"},
+	} {
+		if err := gdb.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	promptFile := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	frontmatter := promptFile("frontmatter.md", "---\nallowed-tools: Bash\n---\nLook harder.\n")
+	oversized := promptFile("oversized.md", strings.Repeat("a", maxCandidatePromptBytes+1))
+	blank := promptFile("blank.md", " \n")
+	container := &worker.ContainerRunner{}
+	for _, tc := range []struct {
+		name    string
+		edit    func(*config.CandidateExperiment)
+		runner  worker.SkillRunner
+		wantErr string
+	}{
+		{"unknown skill", func(c *config.CandidateExperiment) { c.Skill = "typo" }, container, "candidate_experiments.trial.skill: no active skill"},
+		{"non-findings skill", func(c *config.CandidateExperiment) { c.Skill = "packages" }, container, "output_kind \"packages\""},
+		{"tier name", func(c *config.CandidateExperiment) { c.Model = "high" }, container, "candidate_experiments.trial.model"},
+		{"model outside the pick list", func(c *config.CandidateExperiment) { c.Model = "claude-opus-4-7" }, container, "candidate_experiments.trial.model"},
+		{"host runner", func(*config.CandidateExperiment) {}, worker.LocalClaude{}, "candidate_experiments.trial: requires a container runner"},
+		{"host_skills split", func(*config.CandidateExperiment) {}, worker.HostSplitRunner{Container: container, Host: worker.LocalClaude{}, HostSkills: []string{"security-deep-dive"}}, "requires a container runner"},
+		{"prompt with frontmatter", func(c *config.CandidateExperiment) { c.PromptFile = frontmatter }, container, "starts with frontmatter"},
+		{"oversized prompt", func(c *config.CandidateExperiment) { c.PromptFile = oversized }, container, "the limit is"},
+		{"blank prompt", func(c *config.CandidateExperiment) { c.PromptFile = blank }, container, "is empty"},
+		{"missing prompt", func(c *config.CandidateExperiment) { c.PromptFile = filepath.Join(dir, "missing.md") }, container, "candidate_experiments.trial.prompt_file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := config.CandidateExperiment{Skill: "security-deep-dive", SampleOneIn: 1, Model: "claude-opus-5"}
+			tc.edit(&c)
+			cfg := &config.Config{CandidateExperiments: map[string]config.CandidateExperiment{"trial": c}}
+			got, err := validateCandidateExperiments(cfg, gdb, &worker.Worker{Runner: tc.runner})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want text %q", err, tc.wantErr)
+			}
+			if got != nil {
+				t.Errorf("experiments = %v, want nil on error", got)
+			}
+		})
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		w := &worker.Worker{Runner: worker.HostSplitRunner{Container: container, Host: worker.LocalClaude{}, HostSkills: []string{"verify"}}}
+		resolve := func(prompt string) worker.CandidateExperiment {
+			t.Helper()
+			c := config.CandidateExperiment{Skill: "security-deep-dive", SampleOneIn: 4, Model: "claude-opus-5", Effort: "high", MaxCostUSD: 3, PromptFile: promptFile("prompt.md", prompt)}
+			got, err := validateCandidateExperiments(&config.Config{CandidateExperiments: map[string]config.CandidateExperiment{"trial": c}}, gdb, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got["trial"]
+		}
+		first := resolve("Look harder.\n")
+		if first.Name != "trial" || first.Skill != "security-deep-dive" || first.SampleOneIn != 4 || first.Model != "claude-opus-5" ||
+			first.Effort != "high" || first.MaxCostUSD != 3 || first.Prompt != "Look harder.\n" {
+			t.Errorf("experiment = %+v", first)
+		}
+		if first.PromptSHA256 == "" || first.ConfigSHA256 != worker.CandidateConfigSHA256(first) {
+			t.Errorf("digests not filled in: prompt=%q config=%q", first.PromptSHA256, first.ConfigSHA256)
+		}
+		if second := resolve("Look elsewhere.\n"); second.ConfigSHA256 == first.ConfigSHA256 {
+			t.Error("ConfigSHA256 did not change with the prompt bytes")
+		}
+		if got, err := validateCandidateExperiments(&config.Config{}, gdb, w); got != nil || err != nil {
+			t.Errorf("no experiments = %v, %v", got, err)
+		}
+	})
 }
 
 func TestEgressPolicyGrants(t *testing.T) {

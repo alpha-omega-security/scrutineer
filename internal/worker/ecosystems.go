@@ -19,14 +19,15 @@ import (
 	"scrutineer/internal/db"
 )
 
-// Per-source cache TTLs. Commits/issues/advisories move on a
-// disclosure-relevant cadence (lead-maintainer turnover, freshly published
-// CVEs) so they refresh weekly; registry ownership, dependents and repo
-// cosmetics drift slowly enough for a month.
+// Per-source cache TTLs. Advisories refresh daily so a newly published
+// advisory reaches scans quickly. Commits and issues move on a
+// disclosure-relevant cadence (lead-maintainer turnover) so they refresh
+// weekly; registry ownership, dependents and repo cosmetics drift slowly
+// enough for a month.
 const (
 	ttlCommits    = 7 * 24 * time.Hour
 	ttlIssues     = 7 * 24 * time.Hour
-	ttlAdvisories = 7 * 24 * time.Hour
+	ttlAdvisories = 24 * time.Hour
 	ttlPackages   = 30 * 24 * time.Hour
 	ttlDependents = 30 * 24 * time.Hour
 	ttlRepo       = 30 * 24 * time.Hour

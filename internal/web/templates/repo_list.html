@@ -7,6 +7,7 @@
     <input class="input w-full" type="search" aria-label="Search repositories" name="q" value="{{.Q}}" placeholder="Search repositories"
            autocomplete="off" spellcheck="false">
     <input type="hidden" name="language" value="{{.Language}}">
+    <input type="hidden" name="origin" value="{{.Origin}}">
     <input type="hidden" name="sort" value="{{.Sort}}">
   </form>
   <div class="dropdown-menu">
@@ -17,17 +18,34 @@
     </button>
     <div data-popover aria-hidden="true" data-align="end">
       <div role="menu">
-        <a role="menuitem" href="/?q={{.Q}}&sort={{.Sort}}">All languages</a>
+        <a role="menuitem" href="/?q={{.Q}}&origin={{.Origin}}&sort={{.Sort}}">All languages</a>
         {{range .Languages}}
-          <a role="menuitem" href="/?q={{$.Q}}&language={{.}}&sort={{$.Sort}}"
+          <a role="menuitem" href="/?q={{$.Q}}&language={{.}}&origin={{$.Origin}}&sort={{$.Sort}}"
              {{if eq . $.Language}}aria-current="true"{{end}}>{{.}}</a>
         {{end}}
+      </div>
+    </div>
+  </div>
+  <div class="dropdown-menu">
+    <button type="button" class="btn-outline" aria-haspopup="menu" aria-expanded="false">
+      <i data-lucide="filter"></i>
+      {{if eq .Origin "user"}}Added by you{{else if eq .Origin "dependency"}}Dependencies{{else}}Origin{{end}}
+      <i data-lucide="chevron-down"></i>
+    </button>
+    <div data-popover aria-hidden="true" data-align="end">
+      <div role="menu">
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&sort={{.Sort}}">All repositories</a>
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&origin=user&sort={{.Sort}}"
+           {{if eq .Origin "user"}}aria-current="true"{{end}}>Added by you</a>
+        <a role="menuitem" href="/?q={{.Q}}&language={{.Language}}&origin=dependency&sort={{.Sort}}"
+           {{if eq .Origin "dependency"}}aria-current="true"{{end}}>Dependencies</a>
       </div>
     </div>
   </div>
   {{template "repo-sort-menu" .}}
 </div>
 {{if .Rows}}
+  <div class="overflow-x-auto">
   <table class="table">
     <thead>
       <tr>
@@ -47,10 +65,11 @@
         <td>
           <a href="/repositories/{{.ID}}">{{trimscheme .URL}}</a>
           {{if .CloneError}}<span class="badge-destructive ml-1" role="img" aria-label="Clone error: {{.CloneError}}" data-tooltip="{{.CloneError}}"><i data-lucide="wifi-off"></i></span>{{end}}
+          {{if eq .Origin "dependency"}}<span class="badge-outline ml-1" data-tooltip="Added automatically from a dependency SBOM">dependency</span>{{end}}
           {{range .Branches}}{{template "branch-tag" .}}{{end}}
         </td>
         <td class="text-muted-foreground">{{if .Languages}}{{.Languages}}{{else}}-{{end}}</td>
-        <td>{{if .LastScan}}<span title="{{.LastScan.CreatedAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScan.CreatedAt.Format "2006-01-02 15:04"}}</span>{{else}}never{{end}}</td>
+        <td class="whitespace-nowrap">{{if .LastScan}}<span title="{{.LastScan.CreatedAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScan.CreatedAt.Format "2006-01-02 15:04"}}</span>{{else}}never{{end}}</td>
         <td>{{if .StatusScan}}{{template "status-badge" (status .StatusScan.Status)}}{{end}}</td>
         <td>{{if .Health}}<span class="badge-outline">{{.Health}}</span>{{else}}-{{end}}</td>
         <td>{{template "findings-badge" .FindingsTotal}}</td>
@@ -58,16 +77,17 @@
         <td>
           <form method="post" action="/repositories/{{.ID}}/scan"
                 hx-post="/repositories/{{.ID}}/scan" hx-swap="none">
-            <button type="submit" class="btn-sm-outline"><i data-lucide="refresh-cw"></i> Rescan</button>
+            <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="refresh-cw"></i> Rescan {{template "model_job_marker"}}</button>
           </form>
         </td>
       </tr>
     {{end}}
     </tbody>
   </table>
+  </div>
   {{template "pagination" .Page}}
-{{else if .Q}}
-  {{template "empty" (dict "Icon" "search-x" "Title" "No matches" "Body" "No repositories matched the search.")}}
+{{else if or .Q .Language .Origin}}
+  {{template "empty" (dict "Icon" "search-x" "Title" "No matches" "Body" "No repositories matched the search or filters.")}}
 {{else}}
   {{template "empty" (dict "Icon" "folder-git-2" "Title" "No repositories yet" "Body" "Add a git URL above to queue the first scan.")}}
 {{end}}

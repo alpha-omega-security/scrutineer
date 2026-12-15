@@ -959,6 +959,7 @@ func TestScanResumable(t *testing.T) {
 	}{
 		{name: "failed with session", scan: Scan{Status: ScanFailed, SessionID: "session"}, want: true},
 		{name: "done at max turns with session", scan: Scan{Status: ScanDone, MaxTurnsHit: true, SessionID: "session"}, want: true},
+		{name: "done cost capped with session", scan: Scan{Status: ScanDone, CostCapped: true, SessionID: "session"}, want: true},
 		{name: "failed without session", scan: Scan{Status: ScanFailed}},
 		{name: "done at max turns without session", scan: Scan{Status: ScanDone, MaxTurnsHit: true}},
 		{name: "ordinary done with session", scan: Scan{Status: ScanDone, SessionID: "session"}},
@@ -970,16 +971,5 @@ func TestScanResumable(t *testing.T) {
 				t.Fatalf("Resumable() = %t, want %t", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestScanResumable_costCapped(t *testing.T) {
-	s := Scan{Status: ScanDone, CostCapped: true, SessionID: "sess"}
-	if !s.Resumable() {
-		t.Error("done scan with CostCapped should be resumable")
-	}
-	s.CostCapped = false
-	if s.Resumable() {
-		t.Error("plain done scan should not be resumable")
 	}
 }

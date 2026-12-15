@@ -396,7 +396,7 @@ func TestExplorationPrereqsAndRecipe(t *testing.T) {
 	if deferred, err := w.preflightSkill(t.Context(), &scan, 1); err != nil || deferred {
 		t.Fatalf("blind audit gated on reports it cannot read: deferred=%v err=%v", deferred, err)
 	}
-	raw, err := buildScanRecipe(&scan, "claude", "ignored model", "retained path exclusions")
+	raw, err := buildScanRecipe(&scan, "claude", "ignored model", "retained path exclusions", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestExplorationPrereqsAndRecipe(t *testing.T) {
 	if deferred, err := w.preflightSkill(t.Context(), &adversarial, 1); err != nil || deferred {
 		t.Fatalf("adversarial audit gated on reports it cannot read: deferred=%v err=%v", deferred, err)
 	}
-	raw, err = buildScanRecipe(&adversarial, "claude", "threat model", "retained path exclusions")
+	raw, err = buildScanRecipe(&adversarial, "claude", "threat model", "retained path exclusions", "")
 	if err != nil {
 		t.Fatal(err)
 	}

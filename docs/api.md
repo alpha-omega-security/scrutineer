@@ -38,6 +38,8 @@ Authorization: Bearer <token>
 
 The token is accepted only while its originating scan has status `running`. Repository-, scan-, and finding-scoped handlers also verify that the requested resource belongs to the token's repository. A token from one repository cannot read or modify another repository. Request bodies on this surface are capped at 1 MiB. Enqueue requests return `429` once the token's repository already has `max_agent_api_open_scans_per_repository` scans queued or running (default 32).
 
+A candidate scan's token (see [candidate experiments](candidate-experiments.md)) reaches only an allowlist of repository-context reads, its own report validation and a streamed-findings POST that validates and discards. Its scans and findings reads are an as-of view of the production scans older than its baseline, minus its own skill's. On these routes every other token's `GET /repositories/{id}/scans` omits candidate scans and `GET /scans/{id}` returns 404 for one. The operator export `GET /api/v1/scans` does include them, marked by `candidate_of_scan_id`.
+
 The skill API lets an active skill read repository context and prior scan data, validate a report, enqueue repository- or finding-scoped skills, and update finding records. The exact routes and schemas are in [`openapi.yaml`](../openapi.yaml). See [Writing skills](skills.md#calling-scrutineer-from-a-skill) for the workspace-facing contract and examples of bundled skills that use it.
 
 ## Operator API: `/api/v1/*`

@@ -112,7 +112,7 @@ func TestAPIRejectsCrossRepoAccess(t *testing.T) {
 	}
 }
 
-func TestAPIGetRepository_includesPostureFields(t *testing.T) {
+func TestAPIGetRepository_includesPostureFieldsAndOrigin(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
 	repo, scan := seedRunningScan(t, s)
@@ -122,6 +122,7 @@ func TestAPIGetRepository_includesPostureFields(t *testing.T) {
 		"posture_summary": "SECURITY.md present, PVR disabled",
 		"baseline_level":  2,
 		"health":          db.RepositoryHealthZombie,
+		"origin":          db.RepositoryOriginDependency,
 	})
 
 	r := httptest.NewRequest("GET", "/api/repositories/"+strconv.FormatUint(uint64(repo.ID), 10), nil)
@@ -147,6 +148,9 @@ func TestAPIGetRepository_includesPostureFields(t *testing.T) {
 	}
 	if body["health"] != "zombie" {
 		t.Errorf("health = %v, want zombie", body["health"])
+	}
+	if body["origin"] != db.RepositoryOriginDependency {
+		t.Errorf("origin = %v, want dependency", body["origin"])
 	}
 }
 
@@ -582,6 +586,7 @@ func TestDependencyFindings_excludesUnpublishedCrossRepo(t *testing.T) {
 		{db.FindingPublished, true},
 		{db.FindingRejected, false},
 		{db.FindingDuplicate, false},
+		{db.FindingNotSecurity, false},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.status), func(t *testing.T) {

@@ -158,7 +158,7 @@
       {{$repo := index $repos .RepositoryID}}
       <tr id="finding-{{.ID}}">
         <td>{{template "severity-badge" .Severity}}</td>
-        <td class="min-w-0 whitespace-normal">
+        <td class="min-w-0">
           <a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a>
           {{if .ProductionViability}}<span class="badge-outline text-xs">{{.ProductionViability}}</span>{{end}}
           {{if gt .MissedCount 0}}
@@ -177,7 +177,7 @@
         <td class="text-muted-foreground">
           {{template "cwe-cell" .CWE}}
         </td>
-        <td class="whitespace-normal">{{template "loc-link" (dict "RepoID" $repo.ID "Commit" .Commit "Location" .Location "Extra" .ExtraLocationCount)}}</td>
+        <td>{{template "loc-link" (dict "RepoID" $repo.ID "Commit" .Commit "Location" .Location "Extra" .ExtraLocationCount)}}</td>
         {{if $showModel}}
           <td class="text-muted-foreground text-xs truncate">{{if .Model}}{{.Model}}{{else}}-{{end}}</td>
         {{end}}

@@ -25,10 +25,10 @@
         <tbody>
         {{range index $tm "components"}}
           <tr>
-            <td class="font-medium whitespace-normal">{{index . "name"}}</td>
+            <td class="font-medium">{{index . "name"}}</td>
             <td>{{if index . "in_scope"}}<span class="badge-secondary">in</span>{{else}}<span class="badge-destructive">out</span>{{if index . "reason"}} <span class="text-xs text-muted-foreground">{{index . "reason"}}</span>{{end}}{{end}}</td>
-            <td class="whitespace-normal text-sm">{{range $i, $t := index . "touches"}}{{if $i}}, {{end}}{{$t}}{{end}}</td>
-            <td class="whitespace-normal text-sm">{{range $i, $e := index . "entry_points"}}{{if $i}}, {{end}}<code>{{$e}}</code>{{end}}</td>
+            <td class="text-sm">{{range $i, $t := index . "touches"}}{{if $i}}, {{end}}{{$t}}{{end}}</td>
+            <td class="text-sm">{{range $i, $e := index . "entry_points"}}{{if $i}}, {{end}}<code>{{$e}}</code>{{end}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
           </tr>
         {{end}}
@@ -52,10 +52,10 @@
         <tbody>
         {{range index $tm "entry_points"}}
           <tr>
-            <td class="whitespace-normal"><code>{{index . "entry_point"}}</code></td>
-            <td class="whitespace-normal text-sm">{{index . "parameter"}}</td>
+            <td><code>{{index . "entry_point"}}</code></td>
+            <td class="text-sm">{{index . "parameter"}}</td>
             <td>{{$ac := index . "attacker_controllable"}}{{if eq $ac "yes"}}<span class="badge-destructive">yes</span>{{else if eq $ac "conditional"}}<span class="badge-primary">conditional</span>{{if index . "condition"}} <span class="text-xs text-muted-foreground">{{index . "condition"}}</span>{{end}}{{else}}<span class="badge-secondary">no</span>{{end}}</td>
-            <td class="whitespace-normal text-sm">{{index . "caller_must_enforce"}}</td>
+            <td class="text-sm">{{index . "caller_must_enforce"}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
           </tr>
         {{end}}
@@ -79,9 +79,9 @@
         <tbody>
         {{range index $tm "trust_boundaries"}}
           <tr>
-            <td class="font-medium whitespace-normal">{{index . "component"}}</td>
-            <td class="whitespace-normal text-sm">{{with index . "boundary"}}{{.}}{{end}}</td>
-            <td class="whitespace-normal text-muted-foreground text-sm">{{index . "reachability_precondition"}}</td>
+            <td class="font-medium">{{index . "component"}}</td>
+            <td class="text-sm">{{with index . "boundary"}}{{.}}{{end}}</td>
+            <td class="text-muted-foreground text-sm">{{index . "reachability_precondition"}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
           </tr>
         {{end}}
@@ -115,9 +115,9 @@
         <tbody>
         {{range index $tm "properties_provided"}}
           <tr>
-            <td class="font-medium whitespace-normal">{{index . "property"}}</td>
-            <td class="whitespace-normal text-sm">{{index . "conditions"}}</td>
-            <td class="whitespace-normal text-sm">{{index . "violation_symptom"}}</td>
+            <td class="font-medium">{{index . "property"}}</td>
+            <td class="text-sm">{{index . "conditions"}}</td>
+            <td class="text-sm">{{index . "violation_symptom"}}</td>
             <td>{{$t := index . "severity_tier"}}{{if eq $t "security"}}<span class="badge-destructive">security</span>{{else}}<span class="badge-secondary">{{$t}}</span>{{end}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
           </tr>
@@ -131,8 +131,8 @@
         <tbody>
         {{range index $tm "properties_not_provided"}}
           <tr>
-            <td class="font-medium whitespace-normal">{{index . "property"}}</td>
-            <td class="whitespace-normal text-sm">{{index . "reason"}}</td>
+            <td class="font-medium">{{index . "property"}}</td>
+            <td class="text-sm">{{index . "reason"}}</td>
             <td>{{if index . "false_friend"}}<span class="badge-primary">false friend</span>{{end}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
           </tr>
@@ -164,8 +164,8 @@
         <tbody>
         {{range index $tm "known_non_findings"}}
           <tr>
-            <td class="whitespace-normal text-sm">{{index . "reported_as"}}</td>
-            <td class="whitespace-normal text-sm">{{index . "why_safe"}}</td>
+            <td class="text-sm">{{index . "reported_as"}}</td>
+            <td class="text-sm">{{index . "why_safe"}}</td>
             <td class="text-xs text-muted-foreground"><code>{{index . "cites"}}</code></td>
           </tr>
         {{end}}
@@ -190,8 +190,8 @@
         {{range index $tm "open_questions"}}
           <tr>
             <td class="text-xs text-muted-foreground"><code>{{index . "field"}}</code></td>
-            <td class="whitespace-normal text-sm">{{index . "claim"}}</td>
-            <td class="whitespace-normal text-sm">{{index . "proposed"}}</td>
+            <td class="text-sm">{{index . "claim"}}</td>
+            <td class="text-sm">{{index . "proposed"}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -214,10 +214,10 @@
         <tbody>
         {{range index $tm "boundaries"}}
           <tr>
-            <td class="font-medium whitespace-normal">{{index . "actor"}}</td>
+            <td class="font-medium">{{index . "actor"}}</td>
             <td>{{$t := index . "trusted"}}{{if eq $t "no"}}<span class="badge-destructive">no</span>{{else if eq $t "conditional"}}<span class="badge-primary">conditional</span>{{else}}<span class="badge-secondary">yes</span>{{end}}</td>
-            <td class="whitespace-normal text-sm">{{index . "controls"}}</td>
-            <td class="whitespace-normal text-muted-foreground text-xs">{{index . "source"}}</td>
+            <td class="text-sm">{{index . "controls"}}</td>
+            <td class="text-muted-foreground text-xs">{{index . "source"}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -263,12 +263,12 @@
         {{range index $tm "inventory"}}
           <tr>
             <td><code>{{index . "id"}}</code></td>
-            <td class="whitespace-normal text-sm">{{index . "boundary"}}</td>
+            <td class="text-sm">{{index . "boundary"}}</td>
             {{$loc := index . "location"}}
-            <td class="whitespace-normal">{{template "loc-link" (dict "RepoID" $repoID "Commit" $commit "Location" $loc)}}</td>
-            <td class="whitespace-normal"><span class="badge-outline">{{index . "class"}}</span></td>
-            <td class="whitespace-normal text-sm">{{index . "primitive"}}</td>
-            <td class="whitespace-normal text-muted-foreground text-sm">{{index . "consumes"}}</td>
+            <td>{{template "loc-link" (dict "RepoID" $repoID "Commit" $commit "Location" $loc)}}</td>
+            <td><span class="badge-outline">{{index . "class"}}</span></td>
+            <td class="text-sm">{{index . "primitive"}}</td>
+            <td class="text-muted-foreground text-sm">{{index . "consumes"}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -302,12 +302,12 @@
         <tbody>
         {{range index $method "grep_patterns"}}
           <tr>
-            <td class="whitespace-normal"><span class="badge-outline">{{index . "class"}}</span></td>
-            <td class="whitespace-normal"><code>{{index . "primitive"}}</code></td>
-            <td class="whitespace-normal text-xs"><code>{{index . "command"}}</code></td>
+            <td><span class="badge-outline">{{index . "class"}}</span></td>
+            <td><code>{{index . "primitive"}}</code></td>
+            <td class="text-xs"><code>{{index . "command"}}</code></td>
             <td>{{index . "hit_count"}}</td>
-            <td class="whitespace-normal text-sm">{{range $i, $sink := index . "inventory_sinks"}}{{if $i}}, {{end}}<code>{{$sink}}</code>{{end}}</td>
-            <td class="whitespace-normal text-sm">{{range $i, $hit := index . "excluded_hits"}}{{if $i}}; {{end}}<code>{{index $hit "location"}}</code> ({{index $hit "category"}}: {{index $hit "reason"}}){{end}}</td>
+            <td class="text-sm">{{range $i, $sink := index . "inventory_sinks"}}{{if $i}}, {{end}}<code>{{$sink}}</code>{{end}}</td>
+            <td class="text-sm">{{range $i, $hit := index . "excluded_hits"}}{{if $i}}; {{end}}<code>{{index $hit "location"}}</code> ({{index $hit "category"}}: {{index $hit "reason"}}){{end}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -335,7 +335,7 @@
           <tr>
             <td><code>{{range $i, $s := index . "sinks"}}{{if $i}}, {{end}}{{$s}}{{end}}</code></td>
             <td class="text-muted-foreground">{{index . "step"}}</td>
-            <td class="whitespace-normal text-sm">{{if index . "summary"}}{{index . "summary"}}{{else}}{{index . "reason"}}{{end}}</td>
+            <td class="text-sm">{{if index . "summary"}}{{index . "summary"}}{{else}}{{index . "reason"}}{{end}}</td>
           </tr>
         {{end}}
         </tbody>

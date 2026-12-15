@@ -27,7 +27,6 @@ import (
 
 const batchSize = 200
 const serverDialTimeout = 500 * time.Millisecond
-const schemaVersionKey = "database_schema_version"
 
 type repositoryMaintainer struct {
 	RepositoryID uint `gorm:"primaryKey"`
@@ -163,7 +162,7 @@ func checkDestination(tx *gorm.DB) error {
 	for _, table := range tables {
 		query := tx.Table(pgx.Identifier{table}.Sanitize())
 		if table == "settings" {
-			query = query.Where("key <> ?", schemaVersionKey)
+			query = query.Where("key NOT IN ?", db.MigrationSettingKeys())
 		}
 		var exists bool
 		if err := tx.Raw("SELECT EXISTS (?)", query.Select("1")).Scan(&exists).Error; err != nil {
@@ -333,7 +332,7 @@ func deferConstraints(tx *gorm.DB, namespace string, tables []*schema.Schema) ([
 func copyTable(src, tx *gorm.DB, table *schema.Schema) (int64, error) {
 	query := src.Table(table.Table)
 	if table.Table == "settings" {
-		query = query.Where("key <> ?", schemaVersionKey)
+		query = query.Where("key NOT IN ?", db.MigrationSettingKeys())
 	}
 	rows, err := query.Rows()
 	if err != nil {

@@ -569,6 +569,7 @@ var findingFieldAccessors = map[string]func(*Finding) string{
 	"exploited_in_wild_evidence": func(f *Finding) string { return f.ExploitedInWildEvidence },
 	"mitigation":                 func(f *Finding) string { return f.Mitigation },
 	"mitigation_semgrep":         func(f *Finding) string { return f.MitigationSemgrep },
+	"minimized_reproducer":       func(f *Finding) string { return f.MinimizedReproducer },
 	"release_tag":                func(f *Finding) string { return f.ReleaseTag },
 	"release_url":                func(f *Finding) string { return f.ReleaseURL },
 	"last_revalidate_verdict":    func(f *Finding) string { return f.LastRevalidateVerdict },

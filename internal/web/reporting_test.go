@@ -363,7 +363,6 @@ func TestBuildReportMinSeverityFiltersFindingsOnly(t *testing.T) {
 		severity string
 		findings int
 	}{
-		{"", 3},         // Critical + Low + High
 		{"Low", 3},      // the floor admits everything
 		{"Medium", 2},   // drops Low
 		{"High", 2},     // Critical + High

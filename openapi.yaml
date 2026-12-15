@@ -159,6 +159,10 @@ paths:
     get:
       summary: List scans for a repository
       operationId: listRepositoryScans
+      description: |
+        Candidate scans (see `candidate_experiments` in docs/candidate-experiments.md)
+        are omitted. A candidate scan's own token sees an as-of view instead:
+        non-candidate scans created before its baseline, minus scans of its own skill.
       parameters:
         - $ref: '#/components/parameters/RepositoryID'
         - name: status
@@ -339,7 +343,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
         - name: skill
           in: query
           description: Only return findings produced by scans of this skill (e.g. `semgrep`, `security-deep-dive`).
@@ -399,9 +403,9 @@ paths:
         scrutineer knows about and returns the live findings on the matched
         library repositories. git-pkgs ecosystem names (gem, golang,
         composer) are normalised to packages.ecosyste.ms names (rubygems,
-        go, packagist) before matching. Findings already marked fixed,
-        rejected or duplicate are excluded. Consumed by the reachability
-        skill.
+        go, packagist) before matching. Only findings already reported,
+        acknowledged, fixed or published are returned. Consumed by the
+        reachability skill.
       operationId: listRepositoryDependencyFindings
       parameters:
         - $ref: '#/components/parameters/RepositoryID'
@@ -531,7 +535,8 @@ paths:
         Finding-scoped skills write with source=model_suggested; browser
         form edits use separate routes and write with source=analyst.
         suggested_fix and suggested_fix_commit are written by the host-side
-        patch applicability gate. Scan-token writes to either field return 403.
+        patch applicability gate, and minimized_reproducer only by the minimize
+        skill's parser. Scan-token writes to any of these fields return 403.
         Unknown field names are rejected.
       requestBody:
         required: true
@@ -992,7 +997,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '412':
-          description: A re-attack was requested but the finding has no reproducible gated patch attempt.
+          description: A re-attack was requested but the finding has no reproducible gated patch attempt, or an external reporting skill (disclose, report-upstream or public-issue) was requested for a finding whose latest critic assessment is NON_VIABLE.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1006,6 +1011,9 @@ paths:
     get:
       summary: Fetch a scan with its report (if complete)
       operationId: getScan
+      description: |
+        Returns 404 for a candidate scan, and for a candidate scan's token on any
+        scan outside its as-of view (see listRepositoryScans).
       parameters:
         - name: id
           in: path
@@ -1271,7 +1279,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
       responses:
         '200':
           description: |
@@ -1323,7 +1331,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate]
+            enum: [new, enriched, triaged, ready, reported, acknowledged, fixed, published, rejected, duplicate, not_security]
         - name: sub_path
           in: query
           description: |
@@ -1732,6 +1740,7 @@ components:
         posture_summary: { type: string }
         baseline_level: { type: integer, description: 'Highest OpenSSF Baseline level (1-3) whose applicable controls all passed on the latest compliance run. 0 when none did or when compliance has not run.' }
         health:            { type: string, enum: [active, stale, abandoned, zombie], description: 'Evidence-based maintenance classification. Empty when evidence is incomplete.' }
+        origin:         { type: string, enum: [user, dependency], description: 'How the repository was added. dependency means SBOM resolution added it without queueing a scan.' }
 
     RepositoryExport:
       description: |
@@ -1747,6 +1756,7 @@ components:
         owner:          { type: string }
         languages:      { type: string, description: Comma-joined language names. }
         stars:          { type: integer }
+        origin:         { type: string, enum: [user, dependency], description: 'How the repository was added. dependency means SBOM resolution added it without queueing a scan.' }
         findings_count: { type: integer, description: Curated open findings count matching the Repositories tab. }
         created_at:     { type: string, format: date-time }
         updated_at:     { type: string, format: date-time }
@@ -2028,6 +2038,7 @@ components:
             exploited_in_wild_evidence: { type: string, description: "Evidence supporting the analyst's exploitation status." }
             mitigation:    { type: string, description: "Markdown body of operational mitigation guidance from the mitigate skill: workarounds, detection, optionally a semgrep rule (see mitigation_semgrep)." }
             mitigation_semgrep: { type: string, description: "Optional YAML semgrep rule from the mitigate skill. Empty when no rule was warranted." }
+            minimized_reproducer: { type: string, description: "Smaller reproduction from the minimize skill, as Markdown with each file in a fence named `language filename=path`. Kept beside validation, which it never replaces. Empty until a minimize run confirms one." }
             subsumed_by: { type: integer, format: int64, description: "Finding that currently subsumes this one, resolved from finding-dedup notes through later duplicate merges. Absent when none does." }
             verification:
               allOf:
@@ -2300,6 +2311,7 @@ components:
               cvss_v4_vector:             { type: string, description: "v4.0 base vector; score recomputed on import." }
               mitigation:                 { type: string }
               mitigation_semgrep:         { type: string }
+              minimized_reproducer:       { type: string, description: "The minimize skill's confirmed smaller reproduction. Dropped on import unless it passes the PoC fence rules." }
               breaking_change:            { type: string, enum: [breaking, non_breaking, unknown] }
               breaking_change_rationale:  { type: string }
               dup_check:                  { type: string }
@@ -2445,6 +2457,20 @@ components:
             findings_count:     { type: integer }
             created_at:         { type: string, format: date-time }
             updated_at:         { type: string, format: date-time }
+            candidate_experiment:
+              type: string
+              description: Name of the operator's `candidate_experiments` entry this scan trials. Empty for a production scan.
+            candidate_of_scan_id:
+              type: integer
+              format: int64
+              nullable: true
+              description: Production scan this candidate is compared against. Null for a production scan.
+            candidate_config_sha256:
+              type: string
+              description: Fingerprint of the experiment configuration at enqueue. Empty for a production scan.
+            staged_threat_model_sha256:
+              type: string
+              description: SHA-256 of the threat_model.json bytes staged for the agent, after promotion filtering. Empty when none was staged.
 
     FindingNote:
       type: object

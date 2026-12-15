@@ -44,6 +44,12 @@ type Options struct {
 	DSN     string
 }
 
+// Repository origins record how a row was added.
+const (
+	RepositoryOriginUser       = "user"
+	RepositoryOriginDependency = "dependency"
+)
+
 type Repository struct {
 	ID   uint   `gorm:"primarykey"`
 	URL  string `gorm:"uniqueIndex;not null"`
@@ -161,6 +167,8 @@ type Repository struct {
 	// cron expression. Empty inherits the global scan_schedule setting;
 	// "off" disables scheduling even when a global default is set.
 	ScanSchedule string
+	// Origin is user for a repository a person added and dependency for one SBOM resolution added.
+	Origin string `gorm:"index;not null;default:user"`
 	// UpstreamURL, when set, names the upstream this repository is a
 	// pushed staging copy of (no forge fork relationship). The scheduler
 	// force-syncs the repository from it (a mirror push that overwrites
@@ -326,6 +334,24 @@ type Scan struct {
 	ExplorationMode string
 	ExplorationPath string
 
+	// CandidateExperiment names the candidate_experiments entry this row
+	// trials. Written once at INSERT by enqueueSkillWith, never from a request
+	// body, form value, context.json or report.
+	CandidateExperiment string `gorm:"<-:create;uniqueIndex:idx_scans_candidate_root,priority:2"`
+	// CandidateOfScanID is the production scan this candidate is compared
+	// against. Non-nil marks a candidate, and every production write path
+	// refuses the row. Distinct from BaselineScanID (fix-validation anchor)
+	// and from the API's baseline_scan_id (DiffBaseScanID). The unique index
+	// allows one root candidate per baseline and experiment, while retries
+	// carry a ParentScanID and fall outside it.
+	CandidateOfScanID *uint `gorm:"<-:create;index;uniqueIndex:idx_scans_candidate_root,priority:1,where:candidate_of_scan_id IS NOT NULL AND parent_scan_id IS NULL"`
+	// CandidateConfigSHA256 is the experiment fingerprint at enqueue. Dispatch
+	// cancels the row when the live config no longer matches.
+	CandidateConfigSHA256 string `gorm:"<-:create"`
+	// StagedThreatModelSHA256 digests the threat_model.json bytes actually
+	// staged (after promotion filtering). Empty when none was staged.
+	StagedThreatModelSHA256 string
+
 	// RescanMode records the actual coverage mode for this scan. Empty and
 	// "full" mean ordinary full coverage. "diff" means the worker staged a
 	// baseline diff and skills should not claim coverage over untouched code.
@@ -368,9 +394,13 @@ type Scan struct {
 	// pass one harness's session/thread id to another's resume command.
 	// Empty on rows that predate the column or never reached the runner.
 	Backend string `gorm:"index"`
+	// BackendVersion is the version the agent CLI reported for this run.
+	// Empty when it could not be read or the row predates the column.
+	BackendVersion string
 	// Provider is the model id prefix selected by OpenCode. RunnerImage is the
-	// provider base image, and RunnerImageDigest is its resolved content digest
-	// or local image id. They make runs reproducible when an image tag moves.
+	// base image the scan ran on, before any language profile, and
+	// RunnerImageDigest is its resolved content digest or local image id. They
+	// make runs reproducible when an image tag moves.
 	Provider          string `gorm:"index"`
 	RunnerImage       string
 	RunnerImageDigest string
@@ -596,6 +626,9 @@ const (
 	FindingPublished    FindingLifecycle = "published"
 	FindingRejected     FindingLifecycle = "rejected"
 	FindingDuplicate    FindingLifecycle = "duplicate"
+	// FindingNotSecurity is a real bug an analyst ruled out as a security
+	// issue: it is kept for a public fix instead of a disclosure.
+	FindingNotSecurity FindingLifecycle = "not_security"
 )
 
 type FindingNovelty string
@@ -612,17 +645,18 @@ const (
 var FindingLifecycles = []FindingLifecycle{
 	FindingNew, FindingEnriched, FindingTriaged, FindingReady, FindingReported,
 	FindingAcknowledged, FindingFixed, FindingPublished, FindingRejected, FindingDuplicate,
+	FindingNotSecurity,
 }
 
 // ClosedFindingLifecycles are terminal or hidden-by-default findings.
 var ClosedFindingLifecycles = []FindingLifecycle{
-	FindingFixed, FindingPublished, FindingRejected, FindingDuplicate,
+	FindingFixed, FindingPublished, FindingRejected, FindingDuplicate, FindingNotSecurity,
 }
 
 // Closed reports whether the lifecycle is terminal or hidden-by-default
-// (fixed, published, rejected, duplicate) — a finding no longer in the
-// active triage funnel. The in-memory counterpart to the "status NOT IN
-// ClosedFindingLifecycles" filter used in queries.
+// (fixed, published, rejected, duplicate, not_security) — a finding no
+// longer in the active triage funnel. The in-memory counterpart to the
+// "status NOT IN ClosedFindingLifecycles" filter used in queries.
 func (s FindingLifecycle) Closed() bool {
 	return slices.Contains(ClosedFindingLifecycles, s)
 }
@@ -1053,6 +1087,9 @@ type Finding struct {
 	// enough to flag reliably; YAML, empty when no rule was warranted.
 	Mitigation        string `gorm:"type:text"`
 	MitigationSemgrep string `gorm:"type:text"`
+
+	// MinimizedReproducer is the minimize skill's confirmed smaller reproduction, kept beside Validation.
+	MinimizedReproducer string `gorm:"type:text"`
 
 	// Per-step prose from the six-step audit checklist.
 	Trace      string `gorm:"type:text"`
@@ -1743,6 +1780,11 @@ func OpenBackend(opts Options) (*gorm.DB, error) {
 const postgresMigrationLock int64 = 0x736372757469
 const postgresSchemaVersionKey = "database_schema_version"
 
+// MigrationSettingKeys lists the settings rows migrate writes, which a database copy skips.
+func MigrationSettingKeys() []string {
+	return []string{postgresSchemaVersionKey, repositoryOriginBackfillKey}
+}
+
 // Models lists every GORM model the schema migrates.
 func Models() []any {
 	return []any{
@@ -1753,7 +1795,7 @@ func Models() []any {
 		&Dependency{}, &ExpectedFinding{}, &Package{}, &PackageAlternative{}, &Dependent{}, &FindingDependent{}, &Advisory{}, &AdvisoryAudit{},
 		&Maintainer{}, &MaintainerActivity{}, &Skill{}, &Subproject{}, &ComplianceControl{},
 		&SBOMUpload{}, &SBOMPackage{}, &CNA{}, &Setting{},
-		&Conversation{}, &ChatMessage{}, &InterchangeRecord{},
+		&Conversation{}, &ChatMessage{}, &InterchangeRecord{}, &CandidateAssessment{}, &CandidateDecision{},
 	}
 }
 
@@ -1776,6 +1818,9 @@ func migrate(gdb *gorm.DB) error {
 	}
 	if err := gdb.AutoMigrate(Models()...); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
+	}
+	if err := ensureRepositoryOriginBackfill(gdb); err != nil {
+		return fmt.Errorf("repository origin backfill: %w", err)
 	}
 	if err := gdb.Exec(`CREATE INDEX IF NOT EXISTS idx_scans_priority_id ON scans (status_priority, id DESC)`).Error; err != nil {
 		return err
@@ -1856,6 +1901,42 @@ func preMigrate(gdb *gorm.DB) error {
 		if err := mergeAndIndexFindingReferences(gdb, findingRefMergeBatch); err != nil {
 			return fmt.Errorf("merge duplicate finding references: %w", err)
 		}
+	}
+	return nil
+}
+
+const repositoryOriginBackfillKey = "repository_origin_backfilled"
+
+// ensureRepositoryOriginBackfill runs the origin backfill once. The settings
+// marker, not the column, records completion so a failed backfill is retried
+// on the next start.
+func ensureRepositoryOriginBackfill(gdb *gorm.DB) error {
+	var n int64
+	if err := gdb.Model(&Setting{}).Where("key = ?", repositoryOriginBackfillKey).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return gdb.Transaction(func(tx *gorm.DB) error {
+		if err := backfillRepositoryOrigin(tx); err != nil {
+			return err
+		}
+		return SetSetting(tx, repositoryOriginBackfillKey, "1")
+	})
+}
+
+func backfillRepositoryOrigin(gdb *gorm.DB) error {
+	err := gdb.Exec(`UPDATE repositories SET origin = 'dependency'
+WHERE NOT EXISTS (SELECT 1 FROM scans WHERE scans.repository_id = repositories.id)
+AND NOT EXISTS (SELECT 1 FROM findings WHERE findings.repository_id = repositories.id)
+AND EXISTS (
+  SELECT 1 FROM sbom_packages
+  JOIN sbom_uploads ON sbom_uploads.id = sbom_packages.sbom_upload_id
+  WHERE sbom_packages.source_repository_id = repositories.id
+  AND (sbom_uploads.origin = 'generated' OR sbom_packages.scope = 'transitive'))`).Error
+	if err != nil {
+		return fmt.Errorf("backfill repository origin: %w", err)
 	}
 	return nil
 }

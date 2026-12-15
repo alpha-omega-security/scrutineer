@@ -178,6 +178,40 @@ includes first-party native C, C++ or unsafe Rust that reads untrusted input.
 A WebView or JavaScript bridge does not add `audit-web` on that evidence alone
 because `audit-mobile` covers it.
 
+## cryptography
+
+Select this mode when first-party source implements or composes cryptography:
+a cipher, hash, KEM or signature primitive; a handshake, key exchange or
+secure channel protocol; an encryption, token or signature format in which the
+project chooses the algorithms, nonces or IVs and key derivation itself; a
+first-party implementation of signature or certificate chain verification;
+password hashing or key derivation written in the project; or a hybrid of a
+classical and a post-quantum algorithm. Trace a public API, CLI command, network handler or
+processing entry point into the code that handles keys, nonces, ciphertexts,
+signatures or negotiated algorithm choices. A web application that defines its
+own token or cookie encryption may match this mode alongside `web-api`.
+
+A project that opens TLS connections through a library, computes and checks a
+MAC, digest or password with library calls, issues random session identifiers
+that it looks up on the server, hashes data for cache keys or checksums, calls
+a framework's password or session helper or a platform keystore wrapper, or
+depends on a cryptographic library does not qualify on that evidence alone. Neither do documentation, test vectors, test-only
+harnesses or keywords such as "encrypt", "sign" or "secure". The use of a
+classical public-key algorithm does not activate this mode either;
+`crypto-inventory` records it on demand. Trace the cryptographic code in the
+current scan scope; do not borrow it from another monorepo subproject. Keep
+uncertain classifications gated and record the missing evidence.
+
+Enqueue `audit-crypto` for a match. Also add `audit-memory` when the scoped
+cryptographic code includes first-party C, C++ or unsafe Rust that reads
+attacker-supplied keys, ciphertexts or signatures. Artifact integrity checks
+in a package manager, the update and boot chain of device firmware and
+platform keystore use in a mobile app are covered by `audit-package-manager`,
+`audit-embedded` and `audit-mobile`, so when they verify through a library
+call they do not add `audit-crypto` on that evidence alone. A package manager
+or firmware that implements the signature or certificate chain verification
+itself matches this mode as well.
+
 ## unsafe-rust
 
 Select this mode when first-party Rust in the scan's scope contains unsafe
@@ -238,5 +272,5 @@ An `extern "C" fn` definition counts, as does an `extern` block; `extern crate`
 does not. Record the FFI hits as evidence; a status 1 exit from either command
 just means no FFI evidence. `audit-memory` then traces memory
 corruption from untrusted input across the native and FFI boundary. When
-`embedded-iot`, `file-parser` or `mobile` also match and add `audit-memory`, it
-is still enqueued once.
+`embedded-iot`, `file-parser`, `mobile` or `cryptography` also match and add
+`audit-memory`, it is still enqueued once.

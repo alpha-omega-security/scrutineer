@@ -16,7 +16,7 @@
 <div class="flex flex-wrap gap-2 mb-6">
   <form method="post" action="/repositories/{{.Repo.ID}}/scan" hx-post="/repositories/{{.Repo.ID}}/scan" hx-swap="none">
     <input type="hidden" name="sub_path" value="{{.Sub.ScanSubPath}}">
-    <button type="submit" class="btn-sm-outline"><i data-lucide="play"></i> Scan this project</button>
+    <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan this project {{template "model_job_marker"}}</button>
   </form>
   <a class="btn-sm-outline" href="/api/v1/repositories/{{.Repo.ID}}/findings?sub_path={{.Sub.Path}}"><i data-lucide="download"></i> Export findings</a>
 </div>

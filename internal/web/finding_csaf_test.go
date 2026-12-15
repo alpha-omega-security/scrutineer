@@ -227,28 +227,52 @@ func toStringSlice(v any) []string {
 }
 
 func TestFindingCSAF_rejectedMapsToNotAffected(t *testing.T) {
-	s, done := newTestServer(t)
-	defer done()
+	for status, wantLabel := range map[db.FindingLifecycle]string{
+		db.FindingRejected:    "vulnerable_code_not_present",
+		db.FindingNotSecurity: "vulnerable_code_cannot_be_controlled_by_adversary",
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
 
-	f := seedCSAFFinding(t, s, func(f *db.Finding) {
-		f.Status = db.FindingRejected
-	})
-	w := getCSAF(t, s, f.ID)
-	if w.Code != 200 {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
+			f := seedCSAFFinding(t, s, func(f *db.Finding) {
+				f.Status = status
+			})
+			w := getCSAF(t, s, f.ID)
+			if w.Code != 200 {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			doc := decodeCSAF(t, w.Body.Bytes())
+			v := doc["vulnerabilities"].([]any)[0].(map[string]any)
+			if _, ok := v["product_status"].(map[string]any)["known_not_affected"]; !ok {
+				t.Fatalf("known_not_affected expected: %+v", v["product_status"])
+			}
+			flags, ok := v["flags"].([]any)
+			if !ok || len(flags) != 1 {
+				t.Fatalf("expected one flag, got %+v", v["flags"])
+			}
+			flag := flags[0].(map[string]any)
+			if flag["label"] != wantLabel {
+				t.Errorf("flag label = %v, want %s", flag["label"], wantLabel)
+			}
+		})
 	}
-	doc := decodeCSAF(t, w.Body.Bytes())
-	v := doc["vulnerabilities"].([]any)[0].(map[string]any)
-	if _, ok := v["product_status"].(map[string]any)["known_not_affected"]; !ok {
-		t.Fatalf("known_not_affected expected: %+v", v["product_status"])
-	}
-	flags, ok := v["flags"].([]any)
-	if !ok || len(flags) != 1 {
-		t.Fatalf("expected one flag, got %+v", v["flags"])
-	}
-	flag := flags[0].(map[string]any)
-	if flag["label"] != "vulnerable_code_not_present" {
-		t.Errorf("flag label = %v, want vulnerable_code_not_present", flag["label"])
+}
+
+// Pins that a recorded fix maps a finding to fixed unless it is not_security.
+func TestMapProductStatus_notSecurityIgnoresRecordedFix(t *testing.T) {
+	for _, tc := range []struct {
+		status db.FindingLifecycle
+		fix    string
+		want   string
+	}{
+		{db.FindingNotSecurity, "", csafStatusKnownNotAffected},
+		{db.FindingNotSecurity, "abc123", csafStatusKnownNotAffected},
+		{db.FindingTriaged, "abc123", csafStatusFixed},
+	} {
+		if got := mapProductStatus(db.Finding{Status: tc.status, FixCommit: tc.fix}); got != tc.want {
+			t.Errorf("%s with fix %q = %q, want %q", tc.status, tc.fix, got, tc.want)
+		}
 	}
 }
 

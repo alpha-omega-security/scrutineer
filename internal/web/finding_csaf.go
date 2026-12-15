@@ -497,10 +497,12 @@ func buildProductTree(productName, productVersion, baseProductID string, pkgs []
 func buildFlags(f db.Finding, productIDs []string, fdRows []db.FindingDependent, deps map[uint]db.Dependent) []csafFlag {
 	var flags []csafFlag
 	if mapProductStatus(f) == csafStatusKnownNotAffected {
-		flags = append(flags, csafFlag{
-			Label:      "vulnerable_code_not_present",
-			ProductIDs: productIDs,
-		})
+		label := "vulnerable_code_not_present"
+		// A not_security bug is still in the code, it just is not exploitable.
+		if f.Status == db.FindingNotSecurity {
+			label = db.JustifVulnerableCodeNotReachable
+		}
+		flags = append(flags, csafFlag{Label: label, ProductIDs: productIDs})
 	}
 	byLabel := make(map[string][]string)
 	for _, r := range fdRows {
@@ -618,6 +620,11 @@ func csafProductSuffix(f db.Finding) string {
 // means the advisory went out, not that the bug is fixed; only emit "fixed"
 // when a fix is actually pinned via FixVersion/FixCommit.
 func mapProductStatus(f db.Finding) string {
+	// A not_security finding is fixed in public, so a recorded fix does not
+	// make it a vulnerability that was fixed.
+	if f.Status == db.FindingNotSecurity {
+		return csafStatusKnownNotAffected
+	}
 	if f.FixVersion != "" || f.FixCommit != "" {
 		return csafStatusFixed
 	}

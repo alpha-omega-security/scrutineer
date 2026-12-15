@@ -7,8 +7,10 @@
     <input type="hidden" name="queue" value="{{.Queue}}">
     <input type="hidden" name="sort" value="{{.Sort}}">
     <input type="hidden" name="language" value="{{.Language}}">
+    <input type="hidden" name="origin" value="{{.Origin}}">
   </form>
-  {{if .Language}}<a class="btn-sm-outline" href="/?view=priorities&q={{.Q}}&queue={{.Queue}}&sort={{.Sort}}" aria-label="Clear language filter: {{.Language}}">{{.Language}} <i data-lucide="x"></i></a>{{end}}
+  {{if .Language}}<a class="btn-sm-outline" href="/?view=priorities&q={{.Q}}&queue={{.Queue}}&sort={{.Sort}}&origin={{.Origin}}" aria-label="Clear language filter: {{.Language}}">{{.Language}} <i data-lucide="x"></i></a>{{end}}
+  {{if .Origin}}<a class="btn-sm-outline" href="/?view=priorities&q={{.Q}}&queue={{.Queue}}&sort={{.Sort}}&language={{.Language}}" aria-label="Clear origin filter: {{.Origin}}">{{if eq .Origin "user"}}Added by you{{else}}Dependencies{{end}} <i data-lucide="x"></i></a>{{end}}
   <div class="dropdown-menu">
     <button type="button" class="btn-outline" aria-haspopup="menu" aria-expanded="false">
       <i data-lucide="filter"></i>
@@ -16,10 +18,10 @@
       <i data-lucide="chevron-down"></i>
     </button>
     <div data-popover aria-hidden="true" data-align="end"><div role="menu">
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}" {{if not .Queue}}aria-current="true"{{end}}>All repositories</a>
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&queue=new" {{if eq .Queue "new"}}aria-current="true"{{end}}>Needs inventory</a>
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&queue=refresh" {{if eq .Queue "refresh"}}aria-current="true"{{end}}>Refresh inventory</a>
-      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&queue=review" {{if eq .Queue "review"}}aria-current="true"{{end}}>Review signals</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&origin={{.Origin}}" {{if not .Queue}}aria-current="true"{{end}}>All repositories</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&origin={{.Origin}}&queue=new" {{if eq .Queue "new"}}aria-current="true"{{end}}>Needs inventory</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&origin={{.Origin}}&queue=refresh" {{if eq .Queue "refresh"}}aria-current="true"{{end}}>Refresh inventory</a>
+      <a role="menuitem" href="/?view=priorities&q={{.Q}}&sort={{.Sort}}&language={{.Language}}&origin={{.Origin}}&queue=review" {{if eq .Queue "review"}}aria-current="true"{{end}}>Review signals</a>
     </div></div>
   </div>
   {{template "repo-sort-menu" .}}
@@ -36,7 +38,7 @@
     <th>Signals</th><th class="w-10"></th><th></th>
   </tr></thead>
   <tbody>{{range .Rows}}<tr id="repo-{{.ID}}">
-    <td><a href="/repositories/{{.ID}}">{{trimscheme .URL}}</a></td>
+    <td><a href="/repositories/{{.ID}}">{{trimscheme .URL}}</a>{{if eq .Origin "dependency"}}<span class="badge-outline ml-1" data-tooltip="Added automatically from a dependency SBOM">dependency</span>{{end}}</td>
     <td class="text-muted-foreground">{{if .Languages}}{{.Languages}}{{else}}-{{end}}</td>
     <td class="text-right text-muted-foreground">
       {{if .Consumers}}<div class="dropdown-menu">
@@ -51,12 +53,12 @@
       {{if .Refresh}}<span class="badge-outline ml-1" data-tooltip="{{range .Refresh}}{{.}}. {{end}}">stale</span>{{end}}
     </td>
     <td class="text-muted-foreground">{{if .LastScanAt}}<a href="/scans/{{.LastScanID}}" title="{{.LastScanAt.Format "2006-01-02 15:04:05 MST"}}">{{.LastScanAt.Format "2006-01-02"}}</a>{{else}}never{{end}}</td>
-    <td class="whitespace-normal">{{range .Signals}}{{if .ScanID}}<a class="badge-outline" href="/scans/{{.ScanID}}" data-tooltip="{{.Evidence}}">{{.Label}}</a>{{else}}<span class="badge-outline" data-tooltip="{{.Evidence}}">{{.Label}}</span>{{end}} {{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
+    <td>{{range .Signals}}{{if .ScanID}}<a class="badge-outline" href="/scans/{{.ScanID}}" data-tooltip="{{.Evidence}}">{{.Label}}</a>{{else}}<span class="badge-outline" data-tooltip="{{.Evidence}}">{{.Label}}</span>{{end}} {{else}}<span class="text-muted-foreground">-</span>{{end}}</td>
     <td>{{if .Gaps}}<span class="text-muted-foreground" role="img" aria-label="Missing evidence" data-tooltip="{{range .Gaps}}{{.}}. {{end}}"><i data-lucide="info"></i></span>{{end}}</td>
     <td>{{if $.InventorySkillID}}
       <form method="post" action="/repositories/{{.ID}}/skill-scan">
         <input type="hidden" name="skill_id" value="{{$.InventorySkillID}}">
-        <button type="submit" class="btn-sm-outline">{{if .Inventory}}<i data-lucide="refresh-cw"></i> Refresh{{else}}<i data-lucide="play"></i> Inventory{{end}}</button>
+        <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">{{if .Inventory}}<i data-lucide="refresh-cw"></i> Refresh{{else}}<i data-lucide="play"></i> Inventory{{end}} {{template "model_job_marker"}}</button>
       </form>
     {{end}}</td>
   </tr>{{end}}</tbody>

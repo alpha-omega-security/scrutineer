@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "crypto-inventory report",
+  "type": "object",
+  "required": ["status", "summary", "libraries", "uses", "agility_blockers"],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["no-cryptography", "dependency-only", "symmetric-only", "classical-only", "partial", "post-quantum"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One or two sentences for a list view."
+    },
+    "libraries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "relation", "pq_support"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "ecosystem": { "type": "string" },
+          "version": { "type": "string" },
+          "manifest": { "type": "string", "description": "Manifest or lockfile path the version was read from." },
+          "relation": { "type": "string", "enum": ["direct", "transitive", "system", "first-party"] },
+          "features": { "type": "string", "description": "Enabled features, providers or build options that affect algorithm support." },
+          "pq_support": { "$ref": "#/$defs/pq_path" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "uses": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/use" }
+    },
+    "agility_blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["location", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "location": { "$ref": "#/$defs/location" },
+          "description": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "notes": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "no-cryptography" } } },
+      "then": {
+        "properties": {
+          "libraries": { "maxItems": 0 },
+          "uses": { "maxItems": 0 },
+          "agility_blockers": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "dependency-only" } } },
+      "then": {
+        "properties": {
+          "libraries": { "minItems": 1 },
+          "uses": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "symmetric-only" } } },
+      "then": {
+        "properties": {
+          "uses": {
+            "minItems": 1,
+            "items": { "properties": { "pq_path": { "const": "not-applicable" } } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "classical-only" } } },
+      "then": {
+        "properties": {
+          "uses": {
+            "contains": { "$ref": "#/$defs/unmigrated_use" },
+            "not": { "contains": { "$ref": "#/$defs/pq_use" } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "partial" } } },
+      "then": {
+        "properties": {
+          "uses": {
+            "allOf": [
+              { "contains": { "$ref": "#/$defs/unmigrated_use" } },
+              { "contains": { "$ref": "#/$defs/pq_use" } }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "post-quantum" } } },
+      "then": {
+        "properties": {
+          "uses": {
+            "contains": { "$ref": "#/$defs/pq_use" },
+            "not": { "contains": { "$ref": "#/$defs/unmigrated_use" } }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "pq_path": {
+      "type": "string",
+      "enum": ["in-use", "available", "needs-config", "needs-upgrade", "none", "not-applicable", "unknown"]
+    },
+    "location": { "type": "string", "pattern": "^.+:[1-9][0-9]*$" },
+    "unmigrated_use": {
+      "type": "object",
+      "anyOf": [
+        { "required": ["quantum_vulnerable"], "properties": { "quantum_vulnerable": { "const": true } } },
+        { "required": ["pre_standard"], "properties": { "pre_standard": { "const": true } } }
+      ]
+    },
+    "pq_use": {
+      "type": "object",
+      "required": ["pq_path"],
+      "properties": { "pq_path": { "const": "in-use" } }
+    },
+    "use": {
+      "type": "object",
+      "required": ["id", "purpose", "algorithm", "quantum_vulnerable", "provider", "role", "location", "pq_path"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^U[0-9]+$" },
+        "purpose": {
+          "type": "string",
+          "enum": ["key-exchange", "public-key-encryption", "signature", "certificate", "symmetric-encryption", "hash", "mac", "kdf", "password-hash", "random"]
+        },
+        "algorithm": { "type": "string", "minLength": 1 },
+        "quantum_vulnerable": { "type": "boolean" },
+        "provider": { "type": "string", "minLength": 1, "description": "Library that provides the algorithm, or first-party." },
+        "provider_version": { "type": "string" },
+        "role": {
+          "type": "string",
+          "enum": ["first-party-implementation", "direct-call", "configuration", "runtime-default", "build-or-release"]
+        },
+        "pre_standard": {
+          "type": "boolean",
+          "description": "True for draft Kyber, Dilithium or SPHINCS+ and for hybrid groups built on them. Not set for post-quantum algorithms outside the NIST standards such as sntrup761, FrodoKEM, Classic McEliece or HQC."
+        },
+        "control": {
+          "type": "string",
+          "enum": ["project", "dependency", "platform", "counterparty", "unknown"],
+          "description": "Who has to act to change the algorithm."
+        },
+        "on_by_default": {
+          "type": "string",
+          "enum": ["yes", "no", "unknown"],
+          "description": "Whether the provider as built here selects a post-quantum or hybrid algorithm with no setting from this project."
+        },
+        "chain_role": {
+          "type": "string",
+          "enum": ["root", "intermediate", "leaf", "unknown"],
+          "description": "For a certificate use, which element of the chain holds the key."
+        },
+        "key_lifetime": { "type": "string", "enum": ["ephemeral", "rotated", "long-term", "unknown"] },
+        "location": { "$ref": "#/$defs/location" },
+        "locations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/location" }
+        },
+        "data_lifetime": { "type": "string", "enum": ["long-lived", "transient", "unknown"] },
+        "pq_path": { "$ref": "#/$defs/pq_path" },
+        "evidence": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["chain_role"] },
+          "then": { "properties": { "purpose": { "const": "certificate" } } }
+        },
+        {
+          "if": { "properties": { "purpose": { "const": "certificate" } } },
+          "then": { "required": ["chain_role"] }
+        },
+        {
+          "if": { "properties": { "algorithm": { "pattern": "[Kk]yber|KYBER|[Dd]ilithium|DILITHIUM|SPHINCS|[Ss]phincs" } } },
+          "then": { "required": ["pre_standard"], "properties": { "pre_standard": { "const": true } } }
+        },
+        {
+          "if": {
+            "properties": { "purpose": { "enum": ["symmetric-encryption", "hash", "mac", "kdf", "password-hash", "random"] } }
+          },
+          "then": {
+            "properties": {
+              "quantum_vulnerable": { "const": false },
+              "pre_standard": { "const": false },
+              "pq_path": { "const": "not-applicable" }
+            }
+          },
+          "else": {
+            "if": { "properties": { "quantum_vulnerable": { "const": true } } },
+            "then": {
+              "required": ["data_lifetime", "control"],
+              "properties": {
+                "pre_standard": { "const": false },
+                "pq_path": { "enum": ["available", "needs-config", "needs-upgrade", "none", "unknown"] }
+              }
+            },
+            "else": {
+              "if": { "required": ["pre_standard"], "properties": { "pre_standard": { "const": true } } },
+              "then": {
+                "required": ["control"],
+                "properties": { "pq_path": { "enum": ["needs-config", "needs-upgrade"] } }
+              },
+              "else": {
+                "properties": { "pq_path": { "const": "in-use" } }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

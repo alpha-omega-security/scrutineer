@@ -193,16 +193,26 @@ func collectEvents() (func(Event), func() []Event) {
 }
 
 func TestApplyEgressPolicy_noPolicyIsUntouched(t *testing.T) {
-	d := policyTestRunner(true, map[string][]EgressGrant{"other": {{Host: "a.example.com", Ports: []string{"443"}}}})
-	d.ProxyURL = "http://x"
-	emit, events := collectEvents()
-	got, cleanup, err := d.applyEgressPolicy(SkillJob{Name: "plain"}, emit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	if !reflect.DeepEqual(got, d) || len(events()) != 0 {
-		t.Errorf("skill without a policy changed the runner or emitted events: %+v %v", got, events())
+	for _, tc := range []struct {
+		name string
+		d    ContainerRunner
+	}{
+		{"skill without a policy", policyTestRunner(true, map[string][]EgressGrant{"other": {{Host: "a.example.com", Ports: []string{"443"}}}})},
+		{"scan without a policy", scanPolicyTestRunner(true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := tc.d
+			d.ProxyURL = "http://x"
+			emit, events := collectEvents()
+			got, cleanup, err := d.applyEgressPolicy(SkillJob{Name: "plain"}, emit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanup()
+			if !reflect.DeepEqual(got, d) || len(events()) != 0 {
+				t.Errorf("%s changed the runner or emitted events: %+v %v", tc.name, got, events())
+			}
+		})
 	}
 }
 
@@ -503,20 +513,6 @@ func TestApplyEgressPolicy_scanPolicyHostProxyNeedsContainerHost(t *testing.T) {
 	_, _, err := d.applyEgressPolicy(SkillJob{Name: "plain", EgressPolicy: "net"}, emit)
 	if err == nil || !strings.Contains(err.Error(), `scan policy "net"`) {
 		t.Fatalf("err = %v, want a scoped proxy error naming the scan policy", err)
-	}
-}
-
-func TestApplyEgressPolicy_scanPolicyDoesNotTouchOtherScans(t *testing.T) {
-	d := scanPolicyTestRunner(true)
-	d.ProxyURL = "http://x"
-	emit, events := collectEvents()
-	got, cleanup, err := d.applyEgressPolicy(SkillJob{Name: "plain"}, emit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	if !reflect.DeepEqual(got, d) || len(events()) != 0 {
-		t.Errorf("scan without a policy changed the runner or emitted events: %+v %v", got, events())
 	}
 }
 

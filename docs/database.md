@@ -66,7 +66,7 @@ The central entity. One row per git URL.
 | ecosystems_packages_data | text | Cached raw `packages.ecosyste.ms` lookup payload. |
 | ecosystems_packages_fetched_at | datetime | When `ecosystems_packages_data` was last refreshed. TTL 30 days. |
 | ecosystems_advisories_data | text | Cached `advisories.ecosyste.ms` payload, paginated and concatenated. |
-| ecosystems_advisories_fetched_at | datetime | When `ecosystems_advisories_data` was last refreshed. TTL 7 days. |
+| ecosystems_advisories_fetched_at | datetime | When `ecosystems_advisories_data` was last refreshed. TTL 24 hours. |
 | ecosystems_commits_data | text | Cached raw `commits.ecosyste.ms` lookup payload. |
 | ecosystems_commits_fetched_at | datetime | When `ecosystems_commits_data` was last refreshed. TTL 7 days. |
 | ecosystems_issues_data | text | Cached raw `issues.ecosyste.ms` lookup payload. |
@@ -86,7 +86,8 @@ The central entity. One row per git URL.
 | disk_bytes | integer | Cached on-disk size of the persistent clone cache, so the repo list renders the disk badge from a column instead of walking each repo's cache per row. Refreshed by the worker after each scan and backfilled once at startup; 0 for local repos and remote repos not scanned since the column was added. |
 | threat_model | text | Operator's working-copy threat-model JSON. When set, the worker writes it to `./threat_model.json` in every skill workspace and `security-deep-dive` loads it instead of fetching the latest `threat-model` scan. Edited via the threat-model workbench tab. Empty = no override. Saves from the workbench and updates from a threat-model scan are rejected when an `entry_points` row has `attacker_controllable: "conditional"` without a non-empty `condition`. A model already stored is left as is until it is next saved. |
 | scan_config | text | Analyst-authored YAML with `focus_areas`, `known_bugs`, `attack_surface`, and `skip` patterns. Validated by the repository editor, staged as `scrutineer.scan_config` in every skill workspace, and its `skip` patterns layer onto each skill's path-filter deny list. Empty = no repository-specific guidance. |
-| scan_schedule | text | Recurring-scan schedule: `daily`, `weekly`, or a cron expression. Empty inherits the global `scan_schedule` setting; `off` disables scheduling even when a global default is set. |
+| scan_schedule | text | Recurring-scan schedule: `daily`, `weekly`, or a cron expression. Empty inherits the global `scan_schedule` setting; `off` disables scheduling even when a global default is set. The global setting does not apply to `dependency` repositories. |
+| origin | text | How the repository was added: `user` for a person (add form, bulk add, org import, audit, import) or `dependency` when SBOM resolution added it without queueing a scan. Adding the URL by hand or using the New scan or Scan all button on its page upgrades `dependency` to `user`. Running a single skill does not. A promoted repository with no scans is triaged. Defaults to `user`. |
 | upstream_url | text | Upstream this repository is a pushed staging copy of (no forge fork relationship). When set, the scheduler force-syncs the repository from it (a mirror push that overwrites local-only commits) before the new-commit check. Empty for ordinary repos. |
 | next_scheduled_scan_at | datetime | Scheduler bookkeeping: when the next scheduled run is due. Null means "recompute on the next tick"; schedule edits reset it instead of computing inline. |
 | created_at | datetime | |
@@ -183,12 +184,17 @@ One row per skill execution or external import. `skill_name` / `skill_version` p
 | fallback_from_scan_id | integer | Nullable ID of the failed threat-model scan that triggered an unscoped audit. Preserved in retries and the scan recipe. A matching failed parent in the same group, repository, ref and subpath permits the audit to proceed past failed prerequisites; in-flight prerequisites still block. |
 | exploration_mode | text | Empty for ordinary scans; `random-dig` for an independent source audit or `adversarial-sweep` for an audit that challenges one threat-model exclusion. Its callback token only permits validating its own report. Exploratory scans cannot serve as diff baselines. |
 | exploration_path | text | Repository-relative source directory selected for an exploratory audit, or `.` for root-level random source. Persisted before the agent starts and preserved on retries. |
+| candidate_experiment | text | Name of the `candidate_experiments` entry a candidate scan trials. Empty on every production scan. Written once at insert by the enqueue path, from the operator config for a new candidate or from the parent row for a retry, and never updated afterwards. See [candidate-experiments.md](candidate-experiments.md). |
+| candidate_of_scan_id | integer | Nullable ID of the production scan a candidate trials. Non-null marks the row as a candidate: the worker refuses to write findings or repository state from it other than the remeasured `disk_bytes`, and the scheduler, the diff baseline pick, prerequisites, the repository's latest-scan rows, the repository report's deep dive and the skill API leave it out. Written once at insert like `candidate_experiment`. Distinct from `baseline_scan_id` (fix validation) and `diff_base_scan_id` (diff rescan). The partial unique index `idx_scans_candidate_root` on `(candidate_of_scan_id, candidate_experiment)`, limited to rows with `candidate_of_scan_id` set and `parent_scan_id` null, allows one root candidate per baseline and experiment while leaving retries free. |
+| candidate_config_sha256 | text | Fingerprint of the experiment's skill, model, effort, cost cap and prompt digest at enqueue, written once at insert. Dispatch cancels a queued candidate, and a retry is refused, when the live experiment no longer matches it. Empty on production scans. |
+| staged_threat_model_sha256 | text | SHA-256 of the `threat_model.json` bytes the worker staged into the workspace, after promotion filtering. Written by the worker for production and candidate scans alike. Empty when nothing was staged, including every sub_path scan and random digs. |
 | profile | text | Runner profile that ran the scan (e.g. `php`). Empty = the default runner image. Set explicitly via `?profile=` or auto-detected from the clone by `brief` before launch; persisted so retries reuse the choice. |
 | egress_policy | text | Name of the `scan_egress_policies` entry the operator picked for this scan in the Run skill menu. Empty when the scan has none. Set only from the operator UI and carried on retry; the skill API and automatic follow-up scans never set it. |
 | backend | text | Agent CLI (`-backend`) that ran the scan: `claude`, `codex`, `opencode`, or `copilot`. Stamped by the worker so a retry after switching `-backend` starts fresh instead of passing one harness's session id to another's resume command. Empty on rows predating the column or that never reached the runner. |
+| backend_version | text | Version the agent CLI reported for the run: `<binary> --version` inside the image the scan ran, the language profile's when one applies, probed once per image digest. Empty under `--no-container`, when it could not be read, when the scan failed before its profile was resolved, or on rows predating the column. The benchmark comparison lists it per configuration. |
 | provider | text | Provider prefix selected from an OpenCode model id, such as `groq` or `kiro`. Empty for other backends. |
-| runner_image | text | Provider base image selected for the scan, before the language profile is layered on it. |
-| runner_image_digest | text | Locally resolved registry digest, or immutable local image id when the provider image has no registry digest. |
+| runner_image | text | Base image the scan ran on, the OpenCode provider image or the runner image, before the language profile is layered on it. Empty under `--no-container`. |
+| runner_image_digest | text | Locally resolved registry digest, or immutable local image id when the image has no registry digest. The benchmark comparison lists it per configuration. |
 | commit | text | Git HEAD at scan time. |
 | started_at | datetime | |
 | finished_at | datetime | |
@@ -206,8 +212,8 @@ One row per skill execution or external import. `skill_name` / `skill_version` p
 | report | text | The skill's primary output. JSON for parsed kinds, freeform for everything else. On a fix-validation anchor (`baseline_scan_id` set) it is replaced, once the scan finalises, by the JSON validation report: the resolved/surviving/new fingerprint diff against the baseline plus the finding-scoped verify verdicts. |
 | refusal_audit | text | Structured post-report `security-deep-dive` follow-up listing analysis the agent declined or skipped. Kept separate from the primary report. |
 | refusal_audit_warning | boolean | Denormalized flag set when `refusal_audit` reports a refusal or one or more skipped paths; used to flag incomplete coverage in scan lists. |
-| log | text | Line-by-line transcript of the scan. Streamed to the UI via SSE. |
-| error | text | Error message if the scan failed. |
+| log | text | Line-by-line transcript of the scan. Streamed to the UI via SSE. The scan's API token and model proxy tokens are replaced with `[redacted]`. So are environment values of at least 16 bytes in variables whose names end in `_API_KEY`, `_TOKEN`, `_AUTH_CONTENT`, `_SECRET`, `_ACCESS_KEY` or `_PASSWORD`. Other variables are not redacted. |
+| error | text | Error message if the scan failed. Redacted like `log`. |
 | findings_count | integer | Denormalised count of findings parsed from the report. |
 | created_at | datetime | |
 | updated_at | datetime | |
@@ -241,7 +247,7 @@ Append-only runtime extensions of the immutable claim-time scan recipe. Created 
 
 ## expected_findings
 
-Operator-supplied benchmark targets for a repository. Each row is a known file/CWE pair that model-backed scans should rediscover. Matching ignores line numbers, treats CWE case-insensitively, and currently compares Medium+ findings for benchmark metrics.
+Operator-supplied benchmark targets for a repository. Each row is a known file/CWE pair that model-backed scans should rediscover. Matching ignores line numbers, treats CWE case-insensitively, and currently compares Medium+ findings for benchmark metrics. Each scan is scored on its own `finding_observations` rows, so a rediscovery deduplicated into an earlier finding still counts for the later scan. A finding row its scan recorded no observation for, because the scan predates that table or the observation write failed, is scored from the row itself, on its primary location alone once a later scan has rewritten its locations.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -314,7 +320,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | severity_caps | text | Newline-delimited deterministic reasons that cap the current severity. Written from host-reconciled verification controls and typed, evidence-backed attacker prerequisites. |
 | severity_calibration_incomplete | boolean | True when an unknown severity, unknown or not-attempted prerequisite, unresolved control assessment, or unavailable control resolution prevented complete calibration. Unknown inputs never lower severity. |
 | confidence | text | `high`, `medium`, `low`; how certain the audit is. |
-| status | text | Lifecycle state: `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`, `published`, `rejected`, `duplicate`. |
+| status | text | Lifecycle state: `new`, `enriched`, `triaged`, `ready`, `reported`, `acknowledged`, `fixed`, `published`, `rejected`, `duplicate`, `not_security`. |
 | cwe | text | e.g. `CWE-352`. Tooltips come from the embedded MITRE catalogue. |
 | location | text | Primary `file:line` or `file:start-end`. |
 | locations | text | Newline-joined set of every `file:line` that hit the same fingerprint in this scan. `location` is the first; the rest render as a `+N` badge and an expandable list on the finding page. Empty on rows that predate the column until the next rescan. |
@@ -352,6 +358,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | exploited_in_wild_evidence | text | Free-text source note: researcher, ticket link, traffic observation. |
 | mitigation | text | Markdown body from the `mitigate` skill: workarounds consumers can apply before the fix ships, plus detection guidance. |
 | mitigation_semgrep | text | Optional YAML semgrep rule from the same skill that flags the vulnerable pattern. Empty when no rule was warranted. |
+| minimized_reproducer | text | Reduced reproduction from the `minimize` skill, as Markdown with each file in a fence named `language filename=path`. Stored beside `validation` and the captured PoC, which it never replaces. Empty until a minimize run confirms one. |
 | production_viability | text | Cached latest critic verdict: `VIABLE`, `NON_VIABLE`, `SAMPLE_OR_TEST`, or `CONDITIONAL_VIABLE`. Indexed for finding-list filters. Empty before the first critic assessment; the immutable source record lives in `finding_attack_paths`. |
 | last_revalidate_verdict | text | Cached latest verdict from the `revalidate` skill (`true_positive`, `false_positive`, `already_fixed`, `uncertain`). Indexed so the audit queue can filter without scanning `finding_notes`. Empty when revalidate has not run on this finding. |
 | novelty | text | Upstream novelty state from the bounded host-side history check and revalidate classification: `unfixed`, `fixed`, `unclear`, or `not_checked`. Indexed; empty before a novelty check has run. |
@@ -452,7 +459,7 @@ Stores the first successful PoC capture for each finding. Captures survive scan 
 | files | blob | JSON array of files, each with `path`, base64-encoded `data`, `sha256`, and optional `executable`. |
 | created_at | datetime | Capture time. |
 
-Each capture holds at most 64 regular files, with limits of 1 MiB per file and 2 MiB total. Capture rejects links, special files, unsafe paths, filename conflicts, and files whose path or contents include the capturing scan's API token, a model proxy token, or a host credential from an environment variable ending in `_API_KEY`, `_TOKEN`, `_AUTH_CONTENT` or `_SECRET`. Disclosure bundles and verification workspaces receive the captured bytes with a provenance and checksum manifest.
+Each capture holds at most 64 regular files, with limits of 1 MiB per file and 2 MiB total. Capture rejects links, special files, unsafe paths and filename conflicts, plus files whose path or contents include the capturing scan's API token, a model proxy token, or a host credential of at least 16 bytes from an environment variable ending in `_API_KEY`, `_TOKEN`, `_AUTH_CONTENT`, `_SECRET`, `_ACCESS_KEY` or `_PASSWORD`. Disclosure bundles and verification workspaces receive the captured bytes with a provenance and checksum manifest.
 
 ## import_artifacts
 
@@ -914,6 +921,35 @@ Federation records imported from peer feeds by the import sync, stored verbatim 
 | applied_at | datetime | When the import last acted on this record, or established there was nothing local to act on. Null re-opens it on the next pass, and a changed `record` clears it, so a peer's correction is re-applied and an `optout` published before its repository was imported here still lands once that repository exists. An unchanged record keeps its stamp, which is what stops the hourly pass reinstating what an operator deliberately cleared. |
 | applied_repository_id | integer | The `repositories` row `applied_at` was written against, 0 for the kinds that act on nothing local (`certificate`, `claim`). Deleting that repository clears both columns, so a still-standing `optout` lands again on the row a re-added repository gets instead of staying closed against a row that no longer exists. |
 | received_at | datetime | When the import sync last read this record. |
+
+## candidate_assessments
+
+Operator verdicts, recorded from the comparison on a candidate scan's page (`POST /experiments/assessments`), on fingerprints a candidate scan reported that match no finding row of the repository, so a candidate-only result can count as confirmed or as a false positive when candidates are compared with their baselines. A fingerprint that matches a finding takes its verdict from that finding's `finding_reviews` and `finding_verifications` instead. Rows are unique per `(repository_id, fingerprint)`, so a later candidate or retry reporting the same fingerprint reuses the verdict. They never become `finding_reviews` rows and never feed skill feedback or its promotion into the threat model. Deleting the repository deletes them. See [candidate-experiments.md](candidate-experiments.md).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | integer PK | |
+| repository_id | integer | Repository the fingerprint belongs to, part of the unique key. |
+| fingerprint | text | Finding fingerprint parsed from the candidate's report, part of the unique key. |
+| verdict | text | `true_positive`, `false_positive` or `uncertain`. Only the first two count in comparisons. |
+| note | text | Optional free-text justification. |
+| by | text | Optional free-text operator label, not an authenticated identity. |
+| scan_id | integer | Candidate scan the verdict was made from. Informational only. |
+| created_at | datetime | |
+| updated_at | datetime | When the verdict was last replaced. |
+
+## candidate_decisions
+
+Append-only operator decisions on an experiment's configuration, recorded from the Experiments page (`POST /experiments/decisions`), so the latest row per configuration is the standing decision. Only the experiment's current configuration can be decided. Adopting an experiment that changed only the model sets that model on its skill (`skills.model`, bumping `skills.version`) in the same transaction as the row, and any other adopt changes nothing and records what is left to the operator. Rejecting changes nothing. They are not tied to a repository, so deleting one leaves them. See [candidate-experiments.md](candidate-experiments.md#adopting-a-configuration).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | integer PK | |
+| experiment | text | Name of the `candidate_experiments` entry. |
+| config_sha256 | text | The experiment fingerprint decided on, as on the candidates' `candidate_config_sha256`. |
+| decision | text | `adopt` or `reject`. |
+| applied | text | What an adopt changed or left to the operator, e.g. `sets the security-deep-dive model to claude-opus-5`. Empty on a reject. |
+| created_at | datetime | |
 
 ## goqite
 

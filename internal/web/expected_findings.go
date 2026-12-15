@@ -164,23 +164,76 @@ func loadRepoExpectedView(gdb *gorm.DB, repoID uint, latest *db.Scan, rf repoFin
 		visibleFindings = append(visibleFindings, latest.Findings...)
 	}
 	return repoExpectedView{
-		Matches:       expectedMatchesForRows(gdb, repoID, latestScanID, expected),
+		Matches:       expectedMatchesForRows(gdb, latestScanID, expected),
 		FindingStatus: expectedStatusForFindings(visibleFindings, expected),
 	}
 }
 
-func expectedMatchesForRows(gdb *gorm.DB, repoID, scanID uint, expected []db.ExpectedFinding) expectedMatchSet {
+func expectedMatchesForRows(gdb *gorm.DB, scanID uint, expected []db.ExpectedFinding) expectedMatchSet {
+	if scanID == 0 || len(expected) == 0 {
+		return matchExpected(expected, nil)
+	}
+	findings, _ := scanFindings(gdb, []uint{scanID})
+	return matchExpected(expected, findings[scanID])
+}
+
+// scanFindings returns what each scan reported, keyed by scan id. A findings
+// row keeps the scan that first reported it, so a rediscovery is only visible
+// in finding_observations. A row its scan recorded no observation for, because
+// the scan predates that table or the observation write failed, is read from
+// the row itself. A later rediscovery rewrites the row's locations, so a row
+// another scan saw since is scored on its primary location alone, whose file
+// the fingerprint holds fixed.
+func scanFindings(gdb *gorm.DB, scanIDs []uint) (map[uint][]db.Finding, error) {
+	var findings []db.Finding
+	if err := gdb.Select("id, scan_id, last_seen_scan_id, severity, cwe, location, locations").
+		Where("scan_id IN ? AND NOT EXISTS (SELECT 1 FROM finding_observations fo WHERE fo.finding_id = findings.id AND fo.scan_id = findings.scan_id)", scanIDs).
+		Order("id").Find(&findings).Error; err != nil {
+		return nil, err
+	}
+	for i, f := range findings {
+		if f.LastSeenScanID != 0 && f.LastSeenScanID != f.ScanID {
+			findings[i].Locations = ""
+		}
+	}
+	var observations []db.FindingObservation
+	if err := gdb.Select("finding_id, scan_id, severity, cwe, location, evidence").
+		Where("scan_id IN ?", scanIDs).Order("finding_id").Find(&observations).Error; err != nil {
+		return nil, err
+	}
+	// A finding streamed between the two reads can show up in both.
+	type seenKey struct{ scan, finding uint }
+	seen := make(map[seenKey]bool, len(findings))
+	for _, f := range findings {
+		seen[seenKey{f.ScanID, f.ID}] = true
+	}
+	for _, o := range observations {
+		if seen[seenKey{o.ScanID, o.FindingID}] {
+			continue
+		}
+		var evidence struct {
+			Locations string `json:"locations"`
+		}
+		_ = json.Unmarshal([]byte(o.Evidence), &evidence)
+		findings = append(findings, db.Finding{ID: o.FindingID, ScanID: o.ScanID, Severity: o.Severity, CWE: o.CWE, Location: o.Location, Locations: evidence.Locations})
+	}
+	out := map[uint][]db.Finding{}
+	for _, f := range findings {
+		out[f.ScanID] = append(out[f.ScanID], f)
+	}
+	return out, nil
+}
+
+func matchExpected(expected []db.ExpectedFinding, findings []db.Finding) expectedMatchSet {
 	out := expectedMatchSet{
 		Expected: make([]expectedFindingStatus, 0, len(expected)),
 	}
 	for _, row := range expected {
 		out.Expected = append(out.Expected, expectedFindingStatus{Expected: row})
 	}
-	if scanID == 0 || len(expected) == 0 {
+	if len(expected) == 0 {
 		return out
 	}
-	var findings []db.Finding
-	gdb.Where("repository_id = ? AND scan_id = ?", repoID, scanID).Find(&findings)
 	for _, f := range findings {
 		if !db.SeverityAtLeast(f.Severity, "Medium") {
 			continue

@@ -104,7 +104,7 @@
         {{$repo := index $repos .RepositoryID}}
         <tr id="finding-{{.ID}}">
           <td>{{template "severity-badge" .Severity}}</td>
-          <td class="min-w-0 whitespace-normal">
+          <td class="min-w-0">
             <a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a>
             {{template "finding-summary" (dict "Text" .Summary "Class" "text-xs text-muted-foreground line-clamp-1")}}
           </td>

@@ -37,15 +37,16 @@ To check a research lead, choose **Investigate a report** in the sidebar, enter 
 Every index page has a search box plus filter and sort dropdowns; the specifics vary by page. The sidebar groups its pages under Work, Inventory, Insights and Configuration, in this order:
 
 - **Findings** -- every vulnerability across all repos. A finding page shows where the finding stands on its lifecycle, its scoring fields and the next step, then groups the rest into Analysis (the six-step analysis: trace, boundary, validation, prior art, reach, rating, plus observations and verification history), Remediation, Disclosure (draft, fields, communications log, references) and Activity (notes, reviews, labels, change history, chat) tabs.
-- **Scans** -- every scan that has run. Queued scans can be paused/resumed, running or queued scans can be cancelled and failed ones retried.
+- **Scans** -- every scan that has run. Queued scans can be paused/resumed, running or queued scans can be cancelled and failed ones retried. A Candidate badge marks a [candidate scan](candidate-experiments.md), whose page links its baseline scan, and Retry failed production scans skips candidates, which are retried one at a time.
 - **Audit** -- random sample of recent low and false-positive verdicts for spot-checking the cheap-classifier output. Each row records the analyst's agreement-or-overturn verdict, and a small dashboard shows the running overturn rate.
 - **Repositories** -- your scanned repos with language, last-scan status, and finding counts. Choose Priority in the sort menu to rank dependencies by local consumer counts, with Needs inventory, Refresh inventory and Review signals queues. Click into one for tabs covering Summary, Findings, Threat Model, Compliance, Packages, Dependencies, Dependents, Advisories, Maintainers, Data, Scans, and Chat, plus "Export report" in the header's More menu for a markdown rollup.
 - **Organizations** -- repos, findings, and maintainers grouped by owning org, with per-org markdown exports.
 - **Packages** -- registry entries discovered across all repos.
-- **SBOMs** -- uploaded CycloneDX/SPDX documents. Each component is resolved to a source repository and can be imported for scanning.
+- **SBOMs** -- uploaded CycloneDX/SPDX documents. Each component is resolved to a source repository and can be imported for scanning. Repositories resolved from an SBOM without a queued scan are marked `dependency`: they show a badge and can be filtered in the repository list. The global `scan_schedule` skips them unless the repository has its own schedule. Adding the URL by hand or using the New scan or Scan all button on its page marks it as added by you. Running a single skill does not. A promoted repository with no scans is triaged.
 - **Advisories** -- known CVEs and security advisories pulled for any scanned package.
 - **Maintainers** -- people identified as maintainers, with their linked repos and findings.
 - **Reporting** -- corpus-wide activity over a rolling window (24 hours, 7 days, 30 days, or all time) with a minimum-severity floor on findings: repositories scanned, runs started and completed, findings, a per-day breakdown, and the per-scan cost and token averages beside their all-time figures. Downloadable as CSV or JSON; JSON exports pulled from several discrete scanner instances can be combined into one corpus-wide report with `go run ./scripts/merge-reports a/report.json b/report.json`; see [docs/reporting.md](reporting.md).
+- **Experiments** -- each [candidate experiment](candidate-experiments.md), configured or still on scan rows or decisions, with its totals for each of its latest 5 configurations, its latest candidates against their baselines, Adopt and Reject on its current configuration and the decisions recorded so far. An experiment no longer in the config is labelled removed.
 - **Usage** -- token and cost totals across all scans, broken down by skill.
 - **Skills** -- installed skills from disk and from the UI; view, edit, or run any of them.
 - **Settings** -- theme, colour scheme, model tiers, runner concurrency (restarts the runner to apply, cancelling in-flight scans) and default turn cap (applied to the next scan), plus system stats (record counts, DB size, paths). The chat pool is sized at half the concurrency the server started with and is not resized here, so a change only takes effect for chat after a restart.
@@ -65,11 +66,51 @@ Each finding from the `security-deep-dive` skill starts at **new** and moves thr
 7. **fixed** -- patch available. Click "Mark published" to issue the advisory
 8. **published** -- done
 
+```mermaid
+stateDiagram-v2
+    [*] --> new
+    new --> enriched: verify or revalidate confirms (model job)
+    new --> triaged: Mark triaged (manual)
+    enriched --> triaged: Mark triaged (manual)
+    triaged --> ready: Mark ready with a saved draft (manual)
+    ready --> reported: Mark as reported (manual)
+    ready --> reported: VINCE submission (automatic)
+    reported --> acknowledged: Acknowledged (manual)
+    acknowledged --> fixed: Mark fixed (manual)
+    fixed --> published: Mark published (manual)
+    published --> [*]
+
+    new --> rejected: Reject (manual)
+    enriched --> rejected: Reject (manual)
+    triaged --> rejected: Reject (manual)
+    new --> rejected: missed-count limit (automatic)
+    new --> rejected: verification cannot attempt a stub (automatic)
+    new --> duplicate: finding-dedup (automatic)
+    new --> not_security: Not a security bug (manual)
+    enriched --> not_security: Not a security bug (manual)
+    triaged --> not_security: Not a security bug (manual)
+    not_security --> new: Reopen (manual)
+
+    new --> fixed: Fixed upstream (manual)
+    enriched --> fixed: Fixed upstream (manual)
+    triaged --> fixed: Fixed upstream (manual)
+    ready --> fixed: Fixed upstream (manual)
+    reported --> fixed: Fixed upstream (manual)
+    new --> fixed: default-branch verification or revalidation (automatic)
+```
+
+The automatic moves are drawn from **new** only. The missed-count limit also rejects **enriched**, **triaged** and never-reported **ready** findings, stub rejection also applies to **enriched** and **triaged**, and `finding-dedup` and the automatic move to **fixed** apply to any finding that is not already fixed, published, rejected, duplicate or not_security.
+
+The app shows the same diagram at `/findings/lifecycle`. Buttons marked with the sparkles icon start a model scan and use tokens.
+
 When upstream has already fixed the issue, click "Fixed upstream" from any status before **acknowledged** to jump straight to **fixed** without generating or sending a report.
+
+When a finding is a real bug but not a security issue, click "Not a security bug" from **new**, **enriched** or **triaged**. The finding moves to **not_security**, which keeps it out of the disclosure path and the default Open view, so it can be fixed with an ordinary public issue or pull request. Pick "not_security" from the status menu on the Findings page, or open `/findings?status=not_security`, to list them, and click "Reopen" to put one back at **new**. Exports treat it like a rejected finding: SARIF suppresses it, CSAF marks it `known_not_affected`, OSV marks it withdrawn, VINCE and Akrites refuse it, and the federation claim-check does not match it.
 
 - **Exploited-in-the-wild flag** -- analyst-only `yes`/`no` field on findings with free-text evidence, surfaced on the finding page, in the OSV `database_specific` block, in CSAF audit notes, and in markdown report exports
 - **Breaking-change classifier** -- the `breaking-change` skill runs over a suggested-fix diff plus the top dependents, recording `breaking` / `non_breaking` / `unknown` with a rationale and the list of affected dependents
 - **Mitigation guidance** -- the `mitigate` skill drafts short-term workarounds and an optional semgrep rule per finding, separate from the code fix
+- **Minimized reproducer** -- the `minimize` skill (Minimize reproducer on a triaged finding) shrinks a finding's reproduction to the smallest one that still triggers the same failure at the same place, shown beside the original, which is never changed
 - **CVSS v3.1 and v4.0** -- both vectors stored side by side with derived scores; analyst form, OSV/CSAF exports, and the `disclose` skill all carry both forward, with the v4 metric set kept distinct from v3
 - **Release watch** -- the `release-watch` skill closes the gap between fix-landed and fix-shipped: once a finding reaches `fixed`, the skill polls upstream releases and records the release tag, URL, and timestamp when it appears
 - **CNA matching** -- identify the CVE Numbering Authority whose scope covers a repo so disclosures go to the right contact
@@ -98,7 +139,7 @@ The same applies to the Dependents tab -- you can import any dependent's reposit
 
 ## Imports and exports
 
-- **SBOM import** -- upload a CycloneDX or SPDX document, resolve each component to a source repository, and queue scans automatically
+- **SBOM import** -- upload a CycloneDX or SPDX document, resolve each component to a source repository, and queue scans automatically. Repositories added from generated or transitive SBOM entries are marked `dependency` (badge plus an origin filter in the repository list) and are not scheduled by the global `scan_schedule`.
 - **Finding import** -- POST SARIF, CSV, markdown, or minimal-JSON findings from external scanners and pentest reports into the same workflow as native scans, with fingerprint dedup against re-imports
 - **OSS-CRS import** -- POST an `oss-crs archive` tarball to import a run's SARIF bug candidates into one scan and retain its PoV inputs, patches and report bundles as downloadable evidence, attached to a finding only when the candidate names them, with an attached PoV found at the finding's revision becoming its captured PoC. See [docs/import.md](import.md#oss-crs-runs)
 - **Free-form ingest** -- when the format sniffer in `/api/v1/import` cannot place a payload, the `ingest` skill normalises it against the source checkout (resolving locations) before it enters the findings table

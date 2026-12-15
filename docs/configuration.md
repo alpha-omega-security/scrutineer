@@ -49,4 +49,4 @@ Skills resolve to a model through a tier: `high` by default, unless the skill's 
 | `-identity-file` | - | Age identity file or SSH private key for decrypting imports and encrypted federation feeds |
 | `-identity-plugin` | - | Data-less age identity plugin name (`age -j`) for decrypting imports and encrypted federation feeds (repeatable; replaces `identity_plugins` from config when set) |
 
-See [running.md](running.md#container-runner) for runner images, profiles and hardening, and [egress-policies.md](egress-policies.md) for per-skill egress policies. Backend-specific setup is in [codex.md](codex.md), [opencode.md](opencode.md), and [copilot.md](copilot.md).
+See [running.md](running.md#container-runner) for runner images, profiles and hardening, and [egress-policies.md](egress-policies.md) for per-skill egress policies. Opt-in candidate experiments, which trial a model, effort or prompt on sampled production scans, are set in the config file only and described in [candidate-experiments.md](candidate-experiments.md). Backend-specific setup is in [codex.md](codex.md), [opencode.md](opencode.md), and [copilot.md](copilot.md).

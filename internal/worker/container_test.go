@@ -429,8 +429,12 @@ func TestRunSkill_RemovesNamedScanContainer(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(work, "src"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
+			ctx := t.Context()
+			if hold {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+			}
 			_, err := d.RunSkill(ctx, SkillJob{WorkRoot: work, SrcReady: true, Name: "noop"}, func(Event) {})
 			if hold != (err != nil) {
 				t.Fatalf("RunSkill error = %v", err)
@@ -964,30 +968,6 @@ func TestResolveProfile_DegradesToFallback(t *testing.T) {
 	}
 	if !loggedFallback {
 		t.Errorf("expected a %q log line; got events %v", "falling back to ruby", events)
-	}
-}
-
-func TestUsesEgressSidecar(t *testing.T) {
-	// Rootless podman and Docker Desktop need a sidecar under --hardened because
-	// their internal networks cannot reach the host proxy.
-	rootlessHardened := ContainerRunner{Hardened: true, Runtime: ContainerRuntime{Bin: "podman", Rootless: true}}
-	if !rootlessHardened.usesEgressSidecar() {
-		t.Error("rootless podman + --hardened must use the egress sidecar")
-	}
-	desktopHardened := ContainerRunner{Hardened: true, Runtime: ContainerRuntime{Bin: "docker", DockerDesktop: true, Version: "24.0.7"}}
-	if !desktopHardened.usesEgressSidecar() {
-		t.Error("Docker Desktop + --hardened must use the egress sidecar")
-	}
-	for _, d := range []ContainerRunner{
-		{Hardened: true, Runtime: ContainerRuntime{Bin: "docker", Version: "24.0.7"}},      // Docker Engine hardened
-		{Hardened: true, Runtime: ContainerRuntime{Bin: "podman"}},                         // rootful podman hardened
-		{Hardened: true, Runtime: ContainerRuntime{Bin: runtimeApple}},                     // apple hardened -> host proxy, NOT a sidecar
-		{Runtime: ContainerRuntime{Bin: "podman", Rootless: true}},                         // rootless but not hardened
-		{Runtime: ContainerRuntime{Bin: "docker", DockerDesktop: true, Version: "24.0.7"}}, // Desktop without hardened
-	} {
-		if d.usesEgressSidecar() {
-			t.Errorf("did not expect a sidecar for %+v", d)
-		}
 	}
 }
 

@@ -76,6 +76,18 @@ type ScanRecipe struct {
 	ThreatModelSHA256     string `json:"threat_model_sha256,omitempty"`
 	ScanConfigSHA256      string `json:"scan_config_sha256,omitempty"`
 	ReflectionInputSHA256 string `json:"reflection_input_sha256,omitempty"`
+
+	Candidate *RecipeCandidate `json:"candidate,omitempty"`
+}
+
+// RecipeCandidate names the experiment a candidate scan trialled.
+// PromptSHA256 is empty when the experiment keeps the Skill row's SKILL.md
+// body.
+type RecipeCandidate struct {
+	Experiment   string `json:"experiment"`
+	OfScanID     uint   `json:"of_scan_id"`
+	ConfigSHA256 string `json:"config_sha256"`
+	PromptSHA256 string `json:"prompt_sha256,omitempty"`
 }
 
 // textDigest returns the hex SHA-256 of s, or "" when s is empty, so an
@@ -93,7 +105,9 @@ func textDigest(s string) string {
 // separately because the worker resolves it during the claim and the value on
 // scan may still be the one recorded at enqueue. threatModel and scanConfig
 // are the repository's text as read inside the claiming transaction.
-func buildScanRecipe(scan *db.Scan, backend, threatModel, scanConfig string) (string, error) {
+// candidatePromptSHA256 is the experiment's prompt digest, ignored for a
+// production scan.
+func buildScanRecipe(scan *db.Scan, backend, threatModel, scanConfig, candidatePromptSHA256 string) (string, error) {
 	r := ScanRecipe{
 		Kind:                 scan.Kind,
 		Ref:                  scan.Ref,
@@ -127,6 +141,14 @@ func buildScanRecipe(scan *db.Scan, backend, threatModel, scanConfig string) (st
 	}
 	if scan.ExplorationMode == ExplorationRandomDig {
 		r.ThreatModelSHA256 = ""
+	}
+	if scan.IsCandidate() {
+		r.Candidate = &RecipeCandidate{
+			Experiment:   scan.CandidateExperiment,
+			OfScanID:     *scan.CandidateOfScanID,
+			ConfigSHA256: scan.CandidateConfigSHA256,
+			PromptSHA256: candidatePromptSHA256,
+		}
 	}
 	b, err := json.Marshal(r)
 	if err != nil {

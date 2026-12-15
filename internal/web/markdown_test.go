@@ -78,3 +78,42 @@ func TestUnmark(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderPoCMarkdown_captions(t *testing.T) {
+	cases := []struct {
+		name, src string
+		want      []string
+	}{
+		{"named fences", "```c filename=poc.c\nint main(){}\n```\n\n```sh filename=run.sh\ncc poc.c\n```\n", []string{"poc.c", "run.sh"}},
+		{"unnamed fence", "```text\nERROR: overflow\n```\n", nil},
+		{"fence inside a longer fence", "````md filename=doc.md\n```sh filename=inner.sh\n```\n````\n", []string{"doc.md"}},
+		{"tilde fence", "~~~py filename=probe.py\nprint(1)\n~~~\n", []string{"probe.py"}},
+		{"invalid path", "```sh filename=../escape.sh\nrm -rf /\n```\n", nil},
+		{"indented code, not a fence", "    ```sh filename=run.sh\n", nil},
+		{"no-break space does not close", "~~~txt filename=a.txt\n~~~\u00a0\n~~~sh filename=inner.sh\n~~~\n", []string{"a.txt"}},
+		{"fence in a list item", "- step\n\n  ```sh filename=run.sh\n  ./a\n  ```\n", []string{"run.sh"}},
+	}
+	for _, tc := range cases {
+		got := string(renderPoCMarkdown(tc.src))
+		if n := strings.Count(got, "<p><code>"); n != len(tc.want) {
+			t.Errorf("%s: %d captions, want %d:\n%s", tc.name, n, len(tc.want), got)
+		}
+		for _, name := range tc.want {
+			if !strings.Contains(got, "<p><code>"+name+"</code></p>") {
+				t.Errorf("%s: no caption for %s:\n%s", tc.name, name, got)
+			}
+		}
+		if plain := string(renderMarkdown(tc.src)); strings.Count(got, "<pre>") != strings.Count(plain, "<pre>") {
+			t.Errorf("%s: code blocks differ from renderMarkdown:\n%s\nvs\n%s", tc.name, got, plain)
+		}
+	}
+}
+
+func TestRenderPoCMarkdown_showsFileNames(t *testing.T) {
+	got := string(renderPoCMarkdown("Run it:\n```sh filename=run.sh\n./parse < tiny.bin\n```\n"))
+	for _, want := range []string{"<p>Run it:</p>", "<code>run.sh</code>", `<code class="language-sh">`, "./parse &lt; tiny.bin"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered PoC missing %q:\n%s", want, got)
+		}
+	}
+}

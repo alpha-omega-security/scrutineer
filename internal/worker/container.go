@@ -352,6 +352,9 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 		return result, err
 	}
 	defer cleanupExecution()
+	h := d.harness()
+	result.RunnerImage = d.image()
+	result.RunnerImageDigest = runnerImageContentDigest(ctx, d.Runtime, d.image())
 
 	var src string
 	if sj.SrcReady {
@@ -376,6 +379,13 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	if err != nil {
 		return result, err
 	}
+	// A profile build pulls the registry runner, so its CLI can be newer than
+	// the local base image's.
+	digest := result.RunnerImageDigest
+	if image != d.image() {
+		digest = runnerImageContentDigest(ctx, d.Runtime, image)
+	}
+	result.BackendVersion = backendVersion(ctx, d.Runtime, image, digest, h.Binary())
 	d.injectProfileGuide(profile, absWork, emit)
 
 	hnet, cleanupNetwork, err := d.setupHardenedNetwork(sj, image)
@@ -398,13 +408,11 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 		sj.clearStaleOutput(outPath)
 	}
 
-	absConfig, digest, err := d.prepareHarnessState(ctx, sj.StateDir, provider, absWork, image, hnet)
-	result.RunnerImageDigest = digest
+	absConfig, err := d.prepareHarnessState(ctx, sj.StateDir, provider, absWork, image, hnet)
 	if err != nil {
 		return result, err
 	}
 	runBase := d.buildRunArgsForProvider(absWork, image, hnet, absConfig, provider, "/work")
-	h := d.harness()
 	unlockCodexAuth := func() {}
 	if HarnessName(h) == "codex" {
 		unlockCodexAuth, err = d.CodexAccountAuth.acquire(ctx)

@@ -148,6 +148,9 @@ type Worker struct {
 	// skill's schema.json fail the scan. When false the validator output
 	// is emitted to the log and the kind-specific parser still runs.
 	SchemaStrict bool
+	// CandidateExperiments are the validated candidate_experiments entries,
+	// keyed by name. The web layer reads them through its Worker.
+	CandidateExperiments map[string]CandidateExperiment
 
 	mu      sync.Mutex
 	running map[uint]*runningScan
@@ -570,6 +573,8 @@ func (w *Worker) applyResume(scan *db.Scan, sj *SkillJob, emit func(Event)) {
 func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 	interval := w.logFlushInterval()
 	lastFlush := w.now()
+	// Captured now because the scan token is cleared when the scan finishes.
+	credentials := scanCredentials(scan)
 	var logBuilder strings.Builder
 	logBuilder.Grow(len(scan.Log))
 	logBuilder.WriteString(scan.Log)
@@ -593,6 +598,9 @@ func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 		if e.Kind == KindResult {
 			e = w.recordScanResult(scan, e)
 		}
+		// Redact before FormatEvent, which cuts tool text to 300 bytes and can
+		// leave part of a credential that no longer matches in full.
+		e.Text = redactText(e.Text, credentials)
 		line := FormatEvent(e)
 		logBuilder.WriteString(line)
 		logBuilder.WriteByte('\n')
@@ -777,7 +785,7 @@ func (w *Worker) wrap(h handler) func(context.Context, []byte) error {
 		// queued for its whole run.
 		w.publish(scan.ID, scan.RepositoryID, "scan-status", string(scan.Status))
 
-		if w.RefreshEcosystemsCache != nil && !scan.Repository.IsLocal() {
+		if w.RefreshEcosystemsCache != nil && !scan.Repository.IsLocal() && !scan.IsCandidate() {
 			if err := w.RefreshEcosystemsCache(ctx, scan.RepositoryID); err != nil {
 				w.Log.Warn("ecosystems refresh failed", "scan", scan.ID, "repo", scan.RepositoryID, "err", err)
 			}
@@ -799,8 +807,12 @@ func (w *Worker) wrap(h handler) func(context.Context, []byte) error {
 // admitScan takes the group hold then runs the checks a queued scan passes before its claim.
 func (w *Worker) admitScan(ctx context.Context, scan *db.Scan, attempt int) (release func(saved bool), proceed bool, err error) {
 	if scan.Repository.FederationOptedOut() {
-		w.cancelOptedOut(scan)
-		return nil, false, nil
+		return nil, false, w.cancelOptedOut(scan)
+	}
+	if scan.IsCandidate() {
+		if exp, ok := w.CandidateExperiments[scan.CandidateExperiment]; !ok || exp.ConfigSHA256 != scan.CandidateConfigSHA256 {
+			return nil, false, w.cancelQueuedScan(scan, CandidateConfigCancelReason)
+		}
 	}
 	release, err = w.holdGroupSpend(scan)
 	if capped, ok := errors.AsType[*groupCapError](err); ok {
@@ -830,16 +842,27 @@ func (w *Worker) admitScan(ctx context.Context, scan *db.Scan, attempt int) (rel
 // opt-out itself or this gate flipped the row.
 const OptOutCancelReason = "cancelled: maintainer opted out of federated scanning"
 
+// CandidateConfigCancelReason is the error text left on a queued candidate
+// whose experiment was removed from the config or changed since enqueue.
+const CandidateConfigCancelReason = "cancelled: candidate experiment removed or changed"
+
 // cancelOptedOut drops a job whose repository opted out between enqueue and
 // dispatch. The enqueue gate refuses new scans, but a row already on the
 // queue still reaches the worker, and running it is exactly what the opt-out
 // forbids; the web sweep cannot close that window on its own because a scan
 // can be claimed from the queue while it runs.
-func (w *Worker) cancelOptedOut(scan *db.Scan) {
+func (w *Worker) cancelOptedOut(scan *db.Scan) error {
+	return w.cancelQueuedScan(scan, OptOutCancelReason)
+}
+
+// cancelQueuedScan drops a job the dispatch gate refused, leaving reason on
+// the row. A failed write is returned so goqite redelivers the job instead of
+// acknowledging it and stranding the row in `queued`.
+func (w *Worker) cancelQueuedScan(scan *db.Scan, reason string) error {
 	now := time.Now()
 	scan.Status = db.ScanCancelled
 	scan.StatusPriority = db.StatusPriorityFor(db.ScanCancelled)
-	scan.Error = OptOutCancelReason
+	scan.Error = reason
 	scan.FinishedAt = &now
 	scan.APIToken = ""
 	// A pause and repository deletion may have won since dispatch loaded
@@ -850,15 +873,14 @@ func (w *Worker) cancelOptedOut(scan *db.Scan) {
 			errorColumn: scan.Error, "finished_at": scan.FinishedAt, "api_token": "",
 		})
 	if res.Error != nil {
-		w.Log.Error("save opted-out scan", "scan", scan.ID, "err", res.Error)
-		return
+		return fmt.Errorf("cancel queued scan %d: %w", scan.ID, res.Error)
 	}
 	if res.RowsAffected == 0 {
-		return
+		return nil
 	}
 	w.publish(scan.ID, scan.RepositoryID, "scan-status", string(scan.Status))
-	w.Log.Warn("dropping job: maintainer opted out of federated scanning",
-		"scan", scan.ID, "repo", scan.RepositoryID)
+	w.Log.Warn("dropping job", "scan", scan.ID, "repo", scan.RepositoryID, "reason", reason)
+	return nil
 }
 
 // errScanClaimLost means the row left `queued` between the dispatch gate
@@ -878,8 +900,7 @@ var (
 func (w *Worker) dropUnclaimedScan(scan *db.Scan, err error) error {
 	switch {
 	case errors.Is(err, errRepoOptedOut):
-		w.cancelOptedOut(scan)
-		return nil
+		return w.cancelOptedOut(scan)
 	case errors.Is(err, errScanClaimLost):
 		w.Log.Info("dropping job: scan left the queue during pickup", "scan", scan.ID)
 		return nil
@@ -939,7 +960,8 @@ func (w *Worker) startScan(scan *db.Scan) error {
 		// standing example: it is re-resolved on every claim, so a scan
 		// paused before a -backend switch and resumed after would have its
 		// recipe silently restamped with the new one.
-		recipe, err := buildScanRecipe(scan, backend, repo.ThreatModel, repo.ScanConfig)
+		recipe, err := buildScanRecipe(scan, backend, repo.ThreatModel, repo.ScanConfig,
+			w.CandidateExperiments[scan.CandidateExperiment].PromptSHA256)
 		if err != nil {
 			return err
 		}
@@ -1028,7 +1050,7 @@ func (w *Worker) finalizeScan(ctx context.Context, scan *db.Scan, report string,
 	// cached size so the repo list reads it from the row instead of walking
 	// the filesystem per render (#126).
 	if !scan.Repository.IsLocal() {
-		w.refreshRepoDiskUsage(scan.RepositoryID)
+		w.refreshRepoDiskUsage(scan.RepositoryID, scan.IsCandidate())
 	}
 	if scan.Status.Terminal() {
 		if rmErr := os.RemoveAll(w.scanWorkRoot(scan)); rmErr != nil {
@@ -1076,7 +1098,7 @@ func (w *Worker) maybeFireScanFinalized(scan *db.Scan, runErr error) bool {
 	if scan.Status != db.ScanDone && !failOnThreshold {
 		return false
 	}
-	if w.OnScanFinalized != nil {
+	if w.OnScanFinalized != nil && !scan.IsCandidate() {
 		w.OnScanFinalized(scan)
 	}
 	return true
@@ -1089,7 +1111,7 @@ func (w *Worker) maybeFireScanFinalized(scan *db.Scan, runErr error) bool {
 // leaves every earlier sibling already suppressed on its account and nothing
 // left to re-trigger the work — the cohort silently gets no pass at all.
 func (w *Worker) maybeFireScanGroupSettled(scan *db.Scan) {
-	if w.OnScanGroupSettled == nil || scan.ScanGroup == "" || !scan.Status.Terminal() {
+	if w.OnScanGroupSettled == nil || scan.ScanGroup == "" || !scan.Status.Terminal() || scan.IsCandidate() {
 		return
 	}
 	w.OnScanGroupSettled(scan)
@@ -1109,7 +1131,7 @@ func (w *Worker) SettleScanGroup(scan *db.Scan) {
 }
 
 func (w *Worker) maybeFireScanFailed(scan *db.Scan) {
-	if w.OnScanFailed != nil && scan.Status == db.ScanFailed {
+	if w.OnScanFailed != nil && scan.Status == db.ScanFailed && !scan.IsCandidate() {
 		w.OnScanFailed(scan)
 	}
 }
@@ -1140,7 +1162,7 @@ func finishScan(ctx context.Context, scan *db.Scan, report string, err error, ti
 
 func finishErroredScan(scan *db.Scan, report string, err error, emit func(Event)) {
 	scan.Status = db.ScanFailed
-	scan.Error = err.Error()
+	scan.Error = redactText(err.Error(), scanCredentials(scan))
 	_, maxTurns := errors.AsType[*MaxTurnsReachedError](err)
 	_, failOnThreshold := errors.AsType[*FailOnThresholdError](err)
 	_, schemaValidation := errors.AsType[*SchemaValidationError](err)

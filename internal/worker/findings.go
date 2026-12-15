@@ -143,6 +143,10 @@ func (w *Worker) PersistStreamedFinding(scan *db.Scan, raw []byte) (*db.Finding,
 	}
 	f := sf.toFinding(scan.ID, scan.RepositoryID, scan.Commit, scan.SubPath, scan.Model)
 	f.Fingerprint = db.FingerprintFinding(scan.SkillName, f.SubPath, f.CWE, f.Location, f.Title)
+	// A candidate's report is the only record of what it found.
+	if scan.IsCandidate() {
+		return &f, nil
+	}
 
 	srcDir := filepath.Join(w.scanWorkRoot(scan), "src")
 	f.VID = w.computeVID(srcDir, f.Locations)

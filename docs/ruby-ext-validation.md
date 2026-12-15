@@ -31,7 +31,8 @@ The image build itself is a partial gate: it fails if the configure flags are wr
 docker run --rm scrutineer-profile-ruby-ext sh -c '
   ruby -v &&
   ldd /usr/local/ruby-asan/bin/ruby | grep libasan &&
-  /usr/bin/ruby -v && valgrind --version && cargo --version && ruby-build --version'
+  /usr/bin/ruby -v && valgrind --version && cargo --version && ruby-build --version &&
+  valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp /usr/local/ruby-plain/bin/ruby -e "puts 1" 2>&1 | grep "ERROR SUMMARY: 0 errors from 0 contexts"'
 ```
 
 ## 3. Seed a buggy gem
@@ -149,16 +150,18 @@ docker run --rm scrutineer-profile-ruby-ext sh -c '
 
 ## 6. (optional) valgrind fallback + suppressions
 
-Stock interpreter, separate uninstrumented build:
+Plain 3.4 interpreter, separate uninstrumented build (repeat with `ruby-plain-40` for 4.0):
 
 ```bash
 docker run --rm --user root -v /tmp/boom:/src:z -w /src scrutineer-profile-ruby-ext sh -c '
-  cd ext/boom && rm -f *.o *.so Makefile && /usr/bin/ruby extconf.rb && make && cd /src &&
-  valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp --error-exitcode=99 /usr/bin/ruby poc.rb'
+  export PATH=/usr/local/ruby-plain/shims:$PATH &&
+  cd ext/boom && rm -f *.o *.so Makefile && ruby extconf.rb && make && cd /src &&
+  valgrind --suppressions=/usr/local/share/ruby-ext/ruby.supp --redzone-size=128 /usr/local/ruby-plain/bin/ruby poc.rb'
 ```
 
-**Pass:** `Invalid write of size …` in `boom_copy`, exit 99, with no GC-noise errors leaking past
-the suppressions.
+**Pass:** `Invalid write of size …` in `boom_copy`, and every report in the `ERROR SUMMARY` has a
+`boom_copy` frame. The last §2 smoke line is the interpreter-quiet control and must print
+`0 errors from 0 contexts`.
 
 ## 7. Brakeman (Rails SAST)
 

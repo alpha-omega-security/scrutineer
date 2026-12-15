@@ -374,8 +374,10 @@ pre.log { background: var(--muted); padding: 1rem; border-radius: var(--radius);
 .lucide:not([class*="size-"]) { width: 1em; height: 1em; vertical-align: -0.15em; }
 .table tbody tr:has(a) { cursor: pointer; }
 /* basecoat pins td to middle and nowrap, which defeats align-* on a row and
-   leaves a table nested in a cell unable to wrap. */
+   lets one long cell push the table wider than the page. The wrap override
+   sits in basecoat's layer so whitespace-* utilities still win. */
 .table td { vertical-align: inherit; }
+@layer components { .table td { white-space: normal; } }
 .table table :is(th, td) { white-space: normal; }
 .table th a.th-sort { display: inline-flex; align-items: center; gap: 0.15rem;
                       white-space: nowrap; color: inherit; }
@@ -512,3 +514,17 @@ pre.skill-src code { background: none; padding: 0; }
 /* A status past intake is filled but quiet, so severity and the primary
    action stay the loudest things on the row. */
 .status-active { background: color-mix(in oklch, var(--foreground) 10%, transparent); color: var(--foreground); border-color: transparent; }
+
+/* Marks a button that starts a model scan and uses tokens. Kept subtle so it
+   reads as a cue next to the label rather than a second icon competing with it. */
+.model-job { opacity: 0.75; flex-shrink: 0; display: inline-block; vertical-align: -0.125em; }
+
+/* Model job tooltips carry the token warning. Let long ones wrap instead of
+   being cut off at one line. Show them on keyboard focus too. */
+[data-model-job][data-tooltip]::before { white-space: normal; text-overflow: clip; width: max-content; }
+[data-model-job][data-tooltip]:focus-visible:not(:hover)::before {
+  display: block; visibility: visible; opacity: 1;
+  --tw-scale-x: 100%; --tw-scale-y: 100%; --tw-translate-y: 0;
+  scale: var(--tw-scale-x) var(--tw-scale-y);
+  translate: var(--tw-translate-x) var(--tw-translate-y);
+}

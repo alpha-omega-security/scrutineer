@@ -6,6 +6,7 @@
     <h2 class="text-2xl font-semibold mt-1 flex items-center gap-2">
       <i data-lucide="folder-git-2"></i> {{.Repo.Name}}
       <span class="text-muted-foreground font-normal text-lg">#{{.Repo.ID}}</span>
+      {{if eq .Repo.Origin "dependency"}}<span class="badge-outline" data-tooltip="Added automatically from a dependency SBOM.">dependency</span>{{end}}
     </h2>
     {{if .Repo.IsLocal}}
     <span class="text-sm text-muted-foreground inline-flex items-center gap-1">
@@ -37,8 +38,8 @@
           <div role="menu" id="skill-menu">
             {{range .Skills}}
               <button type="submit" role="menuitem" name="skill_id" value="{{.ID}}"
-                      data-tooltip="{{.Description}}">
-                {{.Name}}
+                      data-model-job data-tooltip="{{.Description}} Starts a model scan and uses tokens.">
+                {{.Name}} {{template "model_job_marker"}}
                 {{if .OutputKind}}<span class="text-muted-foreground ml-auto text-xs">{{.OutputKind}}</span>{{end}}
               </button>
             {{end}}
@@ -50,15 +51,15 @@
     <form method="post" action="/repositories/{{.Repo.ID}}/scan"
           hx-post="/repositories/{{.Repo.ID}}/scan" hx-swap="none" class="flex items-center gap-2">
       <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-      <button class="btn" type="submit"><i data-lucide="play"></i> New scan</button>
+      <button class="btn" type="submit" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> New scan {{template "model_job_marker"}}</button>
     </form>
     <form method="post" action="/repositories/{{.Repo.ID}}/scan"
           hx-post="/repositories/{{.Repo.ID}}/scan" hx-swap="none" class="flex items-center gap-2">
       <input type="hidden" name="rescan_mode" value="diff">
       <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-      <button class="btn-outline" type="submit"
-              data-tooltip="Scan changes since each scan's latest compatible baseline. Asks for confirmation first when a scan would run as a full scan instead: no usable baseline, no new commits, or a diff over the size limits.">
-        <i data-lucide="git-compare-arrows"></i> Diff rescan
+      <button class="btn-outline" type="submit" data-model-job
+              data-tooltip="Scan changes since each scan's latest compatible baseline. Asks for confirmation first when a scan would run as a full scan instead: no usable baseline, no new commits, or a diff over the size limits. Starts a model scan and uses tokens.">
+        <i data-lucide="git-compare-arrows"></i> Diff rescan {{template "model_job_marker"}}
       </button>
     </form>
     <div class="dropdown-menu">
@@ -75,6 +76,13 @@
              data-tooltip="Trimmed report for an upstream maintainer: summary, threat model, findings and fixes only — no internal notes, communications, labels, or repo-wide inventory." data-side="left">
             <i data-lucide="share-2"></i> Export for upstream
           </a>
+          {{if .EcosystemsRefresh}}
+          <form method="post" action="/repositories/{{.Repo.ID}}/ecosystems/refresh"
+                hx-post="/repositories/{{.Repo.ID}}/ecosystems/refresh" hx-swap="none">
+            <button type="submit" role="menuitem" class="w-full"
+                    data-tooltip="Refetch packages, advisories, dependents and other ecosyste.ms data now instead of waiting for the cache to expire." data-side="left"><i data-lucide="refresh-cw"></i> Refresh ecosyste.ms data</button>
+          </form>
+          {{end}}
           <hr role="separator">
           <form method="post" action="/repositories/{{.Repo.ID}}/delete"
                 hx-post="/repositories/{{.Repo.ID}}/delete" hx-swap="none"
@@ -241,7 +249,7 @@
           <dt class="text-sm text-muted-foreground font-semibold flex items-center gap-2 self-start"><i data-lucide="calendar-clock"></i> Scheduled scans</dt>
           <dd class="text-sm min-w-0">
           {{$sched := .Repo.ScanSchedule}}
-          {{$effective := $sched}}{{if not $effective}}{{$effective = .GlobalScanSchedule}}{{end}}
+          {{$effective := $sched}}{{if and (not $effective) (ne .Repo.Origin "dependency")}}{{$effective = .GlobalScanSchedule}}{{end}}
           {{if and $effective (ne $effective "off")}}
             <p>
               <code>{{$effective}}</code>{{if not $sched}} <span class="text-muted-foreground">(global default)</span>{{end}}
@@ -255,7 +263,7 @@
             {{$isCron := and $sched (ne $sched "off") (ne $sched "daily") (ne $sched "weekly")}}
             <form method="post" action="/repositories/{{.Repo.ID}}/schedule" class="form grid grid-cols-[auto_1fr_auto] gap-2 mt-2 items-center">
               <select class="select text-xs" name="scan_schedule">
-                <option value="" {{if not $sched}}selected{{end}}>Global default{{if .GlobalScanSchedule}} ({{.GlobalScanSchedule}}){{else}} (off){{end}}</option>
+                <option value="" {{if not $sched}}selected{{end}}>{{if eq .Repo.Origin "dependency"}}Not scheduled{{else}}Global default{{if .GlobalScanSchedule}} ({{.GlobalScanSchedule}}){{else}} (off){{end}}{{end}}</option>
                 <option value="off" {{if eq $sched "off"}}selected{{end}}>Off</option>
                 <option value="daily" {{if eq $sched "daily"}}selected{{end}}>Daily</option>
                 <option value="weekly" {{if eq $sched "weekly"}}selected{{end}}>Weekly</option>
@@ -282,7 +290,7 @@
               hx-post="/repositories/{{.Repo.ID}}/scan-all" hx-swap="none"
               hx-confirm="Enqueue a deep-dive scan for all {{len .Subprojects}} subproject(s)?" class="flex items-center gap-2">
           <input type="number" name="group_max_cost_usd" min="0" step="0.01" inputmode="decimal" class="input text-xs w-40" placeholder="Group cost cap (USD)" aria-label="Group cost cap in USD">
-          <button type="submit" class="btn-sm-outline"><i data-lucide="play"></i> Scan all</button>
+          <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan all {{template "model_job_marker"}}</button>
         </form>
       </div>
       <p class="text-sm text-muted-foreground mb-2">Detected packages in this repository, including any root package with code outside its subprojects. Root scans retain the whole repository and its build configuration.</p>
@@ -301,12 +309,12 @@
           <tr>
             <td><a class="hover:underline" href="/repositories/{{$repoID}}/subprojects/{{.ID}}"><code class="text-xs">{{if eq .Path "."}}root{{else}}{{.Path}}{{end}}</code></a>{{if and .Name (ne .Name .Path)}}<div class="text-xs text-muted-foreground">{{.Name}}</div>{{end}}</td>
             <td>{{if .Kind}}<span class="badge-outline text-xs">{{.Kind}}</span>{{end}}</td>
-            <td class="whitespace-normal text-sm text-muted-foreground">{{.Description}}</td>
+            <td class="text-sm text-muted-foreground">{{.Description}}</td>
             <td class="text-right text-sm text-muted-foreground">{{index $counts .ScanSubPath}}</td>
             <td>
               <form method="post" action="/repositories/{{$repoID}}/scan" hx-post="/repositories/{{$repoID}}/scan" hx-swap="none">
                 <input type="hidden" name="sub_path" value="{{.ScanSubPath}}">
-                <button type="submit" class="btn-sm-outline"><i data-lucide="play"></i> Scan</button>
+                <button type="submit" class="btn-sm-outline" data-model-job data-tooltip="Starts a model scan and uses tokens."><i data-lucide="play"></i> Scan {{template "model_job_marker"}}</button>
               </form>
             </td>
           </tr>
@@ -341,14 +349,14 @@
           {{range .Latest.Findings}}
             <tr id="finding-{{.ID}}">
               <td>{{template "severity-badge" .Severity}}</td>
-              <td class="min-w-0 whitespace-normal"><a href="/findings/{{.ID}}">{{.Title}}</a></td>
+              <td class="min-w-0"><a href="/findings/{{.ID}}">{{.Title}}</a></td>
               <td>
                 {{template "finding-status" (fstatus .Status)}}
                 {{if $.ExpectedFindings}}
                   {{if index $.ExpectedFindingStatus .ID}}<span class="badge-outline text-xs mt-1">expected</span>{{else}}<span class="badge-outline text-xs mt-1">unexpected</span>{{end}}
                 {{end}}
               </td>
-              <td class="whitespace-normal">
+              <td>
                 {{template "loc-link" (dict "RepoID" $.Repo.ID "Commit" $.Latest.Commit "Location" .Location "Extra" .ExtraLocationCount)}}
               </td>
             </tr>
@@ -366,7 +374,7 @@
     <div class="flex items-center justify-between mb-4 gap-2">
       <p class="text-sm text-muted-foreground">
         Open findings from the security-deep-dive audit.
-        Fixed, published, rejected, and duplicate findings are hidden.{{if .ScannerFindings}} See the
+        Fixed, published, rejected, duplicate, and not-security findings are hidden.{{if .ScannerFindings}} See the
         Scanners tab for zizmor/semgrep output.{{end}}
       </p>
       <div class="flex items-center gap-2 shrink-0">
@@ -376,8 +384,8 @@
               hx-post="/repositories/{{.Repo.ID}}/verify-all{{if .Category}}?category={{.Category}}{{end}}"
               hx-swap="none"
               hx-confirm="Enqueue a verification scan for {{.NewFindingCount}} finding(s) awaiting verification?">
-          <button type="submit" class="btn-outline">
-            <i data-lucide="shield-check"></i> Verify all new ({{.NewFindingCount}})
+          <button type="submit" class="btn-outline" data-model-job data-tooltip="Starts a model scan and uses tokens.">
+            <i data-lucide="shield-check"></i> Verify all new ({{.NewFindingCount}}) {{template "model_job_marker"}}
           </button>
         </form>
       {{end}}
@@ -481,7 +489,7 @@
       <tbody>
       {{range .Pkgs}}
         <tr id="package-{{.ID}}">
-          <td class="whitespace-normal"><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
+          <td><a href="/packages/{{.ID}}" class="font-medium">{{.Name}}</a></td>
           <td><span class="badge-outline">{{.Ecosystem}}</span></td>
           <td class="text-muted-foreground">{{if .RegistryURL}}{{domain .RegistryURL}}{{end}}</td>
           <td class="text-muted-foreground">{{.LatestVersion}}</td>
@@ -508,9 +516,9 @@
           <tbody>
           {{range .Alternatives}}
             <tr>
-              <td class="whitespace-normal"><code class="text-sm break-all">{{.PURL}}</code></td>
+              <td><code class="text-sm break-all">{{.PURL}}</code></td>
               <td><span class="badge-outline">{{.Kind}}</span></td>
-              <td class="text-muted-foreground whitespace-normal">{{.Note}}</td>
+              <td class="text-muted-foreground">{{.Note}}</td>
               <td>
                 <form method="post" action="/repositories/{{$.Repo.ID}}/alternatives/{{.ID}}/delete"
                       hx-post="/repositories/{{$.Repo.ID}}/alternatives/{{.ID}}/delete" hx-swap="none"
@@ -579,12 +587,12 @@
         <tbody>
         {{range .Deps}}
           <tr>
-            <td class="whitespace-normal font-medium"><code class="text-sm break-all">{{.Name}}</code></td>
+            <td class="font-medium"><code class="text-sm break-all">{{.Name}}</code></td>
             <td><span class="badge-outline">{{.Ecosystem}}</span></td>
-            <td class="text-muted-foreground whitespace-normal break-all">{{if .Requirement}}{{.Requirement}}{{else}}-{{end}}{{if .RequirementUnresolved}} <span class="badge-outline" data-tooltip="{{if .RequirementResolution}}{{.RequirementResolution}}{{else}}Requirement contains an unresolved manifest expression{{end}}">unresolved</span>{{end}}</td>
+            <td class="text-muted-foregroundbreak-all">{{if .Requirement}}{{.Requirement}}{{else}}-{{end}}{{if .RequirementUnresolved}} <span class="badge-outline" data-tooltip="{{if .RequirementResolution}}{{.RequirementResolution}}{{else}}Requirement contains an unresolved manifest expression{{end}}">unresolved</span>{{end}}</td>
             <td class="text-muted-foreground">{{.DependencyType}}</td>
-            <td class="whitespace-normal text-muted-foreground text-xs">{{range $i, $m := .Manifests}}{{if $i}}, {{end}}{{$u := locurl $.Repo.ID $.DepsCommit $m}}{{if $u}}<a href="{{$u}}" class="hover:underline break-all">{{$m}}</a>{{else}}{{$m}}{{end}}{{end}}</td>
-            <td>{{if .PURL}}{{$rid := lookup $.KnownPURLs .PURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependencies/{{.ID}}/scan" hx-post="/dependencies/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository" data-tooltip="Import repository"><i data-lucide="import"></i></button></form>{{end}}{{end}}</td>
+            <td class="text-muted-foreground text-xs">{{range $i, $m := .Manifests}}{{if $i}}, {{end}}{{$u := locurl $.Repo.ID $.DepsCommit $m}}{{if $u}}<a href="{{$u}}" class="hover:underline break-all">{{$m}}</a>{{else}}{{$m}}{{end}}{{end}}</td>
+            <td>{{if .PURL}}{{$rid := lookup $.KnownPURLs .PURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependencies/{{.ID}}/scan" hx-post="/dependencies/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository (uses model tokens)" data-model-job data-tooltip="Import repository. Starts a model scan and uses tokens."><i data-lucide="import"></i>{{template "model_job_marker"}}</button></form>{{end}}{{end}}</td>
           </tr>
         {{end}}
         </tbody>
@@ -620,7 +628,7 @@
           <td class="font-medium"><code>{{.ControlID}}</code></td>
           <td>{{.Level}}</td>
           <td>{{if eq .Status "PASS"}}<span class="badge-secondary">PASS</span>{{else if eq .Status "FAIL"}}<span class="badge-destructive">FAIL</span>{{else}}<span class="badge-outline">{{.Status}}</span>{{end}}</td>
-          <td class="whitespace-normal text-sm">{{.Details}}</td>
+          <td class="text-sm">{{.Details}}</td>
           <td class="text-xs text-muted-foreground">{{.Source}}</td>
         </tr>
       {{end}}
@@ -669,10 +677,10 @@
               <td>
                 {{if .Matched}}<span class="badge-outline">matched</span>{{else}}<span class="badge-destructive">missed</span>{{end}}
               </td>
-              <td class="whitespace-normal"><code class="text-xs break-all">{{.Expected.File}}</code></td>
+              <td><code class="text-xs break-all">{{.Expected.File}}</code></td>
               <td><span class="badge-outline">{{.Expected.CWE}}</span></td>
               <td class="text-muted-foreground">{{.Expected.CVE}}</td>
-              <td class="whitespace-normal text-sm text-muted-foreground">{{.Expected.Note}}</td>
+              <td class="text-sm text-muted-foreground">{{.Expected.Note}}</td>
               <td class="text-right">
                 {{if .FindingID}}<a href="/findings/{{.FindingID}}" class="btn-sm-ghost" aria-label="View matched finding" data-tooltip="View matched finding"><i data-lucide="external-link"></i></a>{{end}}
                 <form method="post" action="/repositories/{{$.Repo.ID}}/expected/{{.Expected.ID}}/delete" class="inline">
@@ -700,7 +708,7 @@
         <tr>
           <td>{{template "severity-badge" .Severity}}</td>
           <td class="text-muted-foreground">{{if .CVSSScore}}{{printf "%.1f" .CVSSScore}}{{end}}</td>
-          <td class="whitespace-normal">
+          <td>
             <div class="font-medium">{{.Title}}</div>
             {{if .WithdrawnAt}}<span class="badge-outline text-xs">withdrawn</span>{{end}}
             {{$a := .}}{{with index $.AdvisoryAudits .ID}}
@@ -709,7 +717,7 @@
               {{else}}<span class="badge-outline text-xs">fix audit: {{.}}</span>{{end}}
             {{end}}
           </td>
-          <td class="whitespace-normal text-muted-foreground text-xs">{{.Packages}}</td>
+          <td class="text-muted-foreground text-xs">{{.Packages}}</td>
           <td class="text-muted-foreground">{{if .PublishedAt}}{{since .PublishedAt}}{{end}}</td>
           <td>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener" class="btn-sm-ghost"
               aria-label="View advisory" data-tooltip="View advisory"><i data-lucide="external-link"></i></a>{{end}}</td>
@@ -731,12 +739,12 @@
       <tbody>
       {{range .Dependents}}
         <tr>
-          <td class="whitespace-normal font-medium">{{.Name}}</td>
+          <td class="font-medium">{{.Name}}</td>
           <td><span class="badge-outline">{{.Ecosystem}}</span></td>
           <td class="text-muted-foreground">{{.LatestVersion}}</td>
           <td class="text-muted-foreground">{{bignum .Downloads}}</td>
           <td class="text-muted-foreground">{{bignum .DependentRepos}} repos</td>
-          <td>{{if .RepositoryURL}}{{$rid := lookup $.KnownURLs .RepositoryURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependents/{{.ID}}/scan" hx-post="/dependents/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository" data-tooltip="Import repository"><i data-lucide="import"></i></button></form>{{end}}{{end}}</td>
+          <td>{{if .RepositoryURL}}{{$rid := lookup $.KnownURLs .RepositoryURL}}{{if $rid}}<a href="/repositories/{{$rid}}" class="btn-sm-ghost" aria-label="View repository" data-tooltip="View repository"><i data-lucide="external-link"></i></a>{{else}}<form method="post" action="/dependents/{{.ID}}/scan" hx-post="/dependents/{{.ID}}/scan" hx-swap="none"><button type="submit" class="btn-sm-ghost" aria-label="Import repository (uses model tokens)" data-model-job data-tooltip="Import repository. Starts a model scan and uses tokens."><i data-lucide="import"></i>{{template "model_job_marker"}}</button></form>{{end}}{{end}}</td>
         </tr>
       {{end}}
       </tbody>

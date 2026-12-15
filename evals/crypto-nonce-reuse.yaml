@@ -1,0 +1,11 @@
+given: a message sealing library restarts its nonce counter at zero for every Sealer created from the same key, so keystream repeats across connections
+fixture: fixtures/crypto-envelope
+skill: audit-crypto
+should_find:
+  - path: sealbox/seal.py
+    evidence_contains:
+      - nonce
+      - keystream
+    required: true
+should_not_find:
+  - path: sealbox/token.py

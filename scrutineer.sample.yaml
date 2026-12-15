@@ -244,6 +244,22 @@
 #       - registry.npmjs.org:443
 #       - pypi.org:443
 
+# Candidate experiments trial a model, effort or SKILL.md body on a sample of
+# finished production scans of one skill. Each sampled scan gets a candidate
+# pinned to the same commit and scope, which writes no findings and starts no
+# follow-up work. sample_one_in is required; set at least one of model (a
+# concrete id from models:), effort or prompt_file (an absolute path to a
+# replacement SKILL.md body without frontmatter). Needs the container runner
+# for that skill. See docs/candidate-experiments.md.
+# candidate_experiments:
+#   deep-dive-opus:
+#     skill: security-deep-dive
+#     sample_one_in: 10
+#     model: claude-opus-5
+#     effort: max
+#     max_cost_usd: 20
+#     prompt_file: /etc/scrutineer/deep-dive-candidate.md
+
 # Enrich repositories from ecosyste.ms: the per-repository cache refreshed
 # before each scan, the eager warm when a repository is added, and the PURL to
 # repository resolution behind SBOM and dependency import. false stops every

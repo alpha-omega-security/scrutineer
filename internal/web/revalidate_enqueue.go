@@ -84,7 +84,7 @@ func (s *Server) hasOpenFindingScopedScan(findingID, skillID uint) bool {
 // every one of these guards wants to treat it as still open.
 func (s *Server) hasOpenScan(scope string, args ...any) bool {
 	var n int64
-	if err := s.DB.Model(&db.Scan{}).
+	if err := db.ProductionScans(s.DB.Model(&db.Scan{})).
 		Where("status IN ?", inFlightScanStatuses()).
 		Where(scope, args...).
 		Count(&n).Error; err != nil {

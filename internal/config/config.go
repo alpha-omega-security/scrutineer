@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,6 +118,10 @@ type Config struct {
 	// one scan from the repository page. Like EgressPolicies they are
 	// config-file-only and need --hardened. The name is what a scan records.
 	ScanEgressPolicies map[string]EgressPolicy `yaml:"scan_egress_policies"`
+	// CandidateExperiments trial a model, effort or prompt against sampled
+	// production scans of one skill. Config-file-only: nothing a scan, a skill
+	// file or the UI says can create, select or change one.
+	CandidateExperiments map[string]CandidateExperiment `yaml:"candidate_experiments"`
 	// Concurrency controls how many scans the worker runs in parallel.
 	// 0 or negative leaves the built-in default (see queue.DefaultWorkerConcurrency).
 	Concurrency int `yaml:"concurrency"`
@@ -313,6 +319,18 @@ type EgressPolicy struct {
 	Allow []string `yaml:"allow"`
 }
 
+// CandidateExperiment is one candidate_experiments entry. There is no backend,
+// profile, egress or permission key: the backend is process-wide and egress is
+// copied from the baseline scan.
+type CandidateExperiment struct {
+	Skill       string  `yaml:"skill"`
+	SampleOneIn int     `yaml:"sample_one_in"`
+	Model       string  `yaml:"model"`
+	Effort      string  `yaml:"effort"`
+	MaxCostUSD  float64 `yaml:"max_cost_usd"`
+	PromptFile  string  `yaml:"prompt_file"`
+}
+
 const maxTCPPort = 65535
 
 var (
@@ -341,7 +359,9 @@ var reservedOpencodePassEnv = map[string]bool{
 	"OPENCODE_DISABLE_SHARE":        true,
 	"OPENCODE_LOG_LEVEL":            true,
 	"OPENCODE_PRINT_LOGS":           true,
-	"XDG_DATA_HOME":                 true,
+	// worker.OpencodeAPIKeyVar, which carries the api_key_env credential.
+	"SCRUTINEER_OPENCODE_API_KEY": true,
+	"XDG_DATA_HOME":               true,
 }
 
 // ValidateOpencode checks the provider map before any scan can use it. The
@@ -407,6 +427,35 @@ func ValidateScanEgressPolicies(policies map[string]EgressPolicy) error {
 		}
 		return nil
 	})
+}
+
+// ValidateCandidateExperiments checks the shape of each entry. Whether the
+// skill and model exist is checked at startup, once skills are loaded.
+func ValidateCandidateExperiments(experiments map[string]CandidateExperiment) error {
+	for name, e := range experiments {
+		if !scanEgressPolicyName.MatchString(name) {
+			return fmt.Errorf("candidate_experiments: experiment name %q must be 1 to 64 lowercase letters, digits, '.', '_' or '-' and start with a letter or digit", name)
+		}
+		if e.Skill == "" {
+			return fmt.Errorf("candidate_experiments.%s.skill: required", name)
+		}
+		if e.SampleOneIn < 1 {
+			return fmt.Errorf("candidate_experiments.%s.sample_one_in: must be at least 1, got %d", name, e.SampleOneIn)
+		}
+		if err := ValidateEffort(e.Effort); err != nil {
+			return fmt.Errorf("candidate_experiments.%s.%w", name, err)
+		}
+		if math.IsNaN(e.MaxCostUSD) || math.IsInf(e.MaxCostUSD, 0) || e.MaxCostUSD < 0 {
+			return fmt.Errorf("candidate_experiments.%s.max_cost_usd: must be a finite non-negative number, got %v", name, e.MaxCostUSD)
+		}
+		if e.PromptFile != "" && !filepath.IsAbs(e.PromptFile) {
+			return fmt.Errorf("candidate_experiments.%s.prompt_file: %q must be an absolute path", name, e.PromptFile)
+		}
+		if e.Model == "" && e.Effort == "" && e.PromptFile == "" {
+			return fmt.Errorf("candidate_experiments.%s.model: at least one of model, effort or prompt_file must be set", name)
+		}
+	}
+	return nil
 }
 
 func validateEgressPolicySet(key, noun string, policies map[string]EgressPolicy, checkName func(string) error) error {
@@ -682,6 +731,9 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if err := ValidateScanEgressPolicies(c.ScanEgressPolicies); err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if err := ValidateCandidateExperiments(c.CandidateExperiments); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if err := ValidatePackageRepositories(c.PackageRepositories); err != nil {

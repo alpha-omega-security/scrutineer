@@ -870,8 +870,15 @@ func TestWorker_scanLoadDatabaseErrorIsRetryable(t *testing.T) {
 }
 
 func TestWorker_staleDispatchCannotRestoreDeletedScan(t *testing.T) {
-	for _, action := range []string{"failed prerequisites", "opted out"} {
-		t.Run(action, func(t *testing.T) {
+	actions := map[string]func(*Worker, *db.Scan) error{
+		"failed prerequisites": func(w *Worker, scan *db.Scan) error {
+			w.failScanPrereqs(scan, "verify", "prereqs failed", []string{"deep-dive"})
+			return nil
+		},
+		"opted out": (*Worker).cancelOptedOut,
+	}
+	for name, action := range actions {
+		t.Run(name, func(t *testing.T) {
 			gdb := dbtest.Open(t)
 			repo := db.Repository{URL: "https://example.com/stale", Name: "stale"}
 			if err := gdb.Create(&repo).Error; err != nil {
@@ -893,11 +900,8 @@ func TestWorker_staleDispatchCannotRestoreDeletedScan(t *testing.T) {
 			if err := gdb.Delete(&repo).Error; err != nil {
 				t.Fatal(err)
 			}
-			switch action {
-			case "failed prerequisites":
-				w.failScanPrereqs(&scan, "verify", "prereqs failed", []string{"deep-dive"})
-			case "opted out":
-				w.cancelOptedOut(&scan)
+			if err := action(w, &scan); err != nil {
+				t.Fatal(err)
 			}
 			for _, model := range []any{&db.Scan{}, &db.Repository{}} {
 				var n int64

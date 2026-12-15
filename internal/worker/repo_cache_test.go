@@ -39,7 +39,7 @@ func TestRefreshRepoDiskUsage_storesComputedSize(t *testing.T) {
 	seedCacheFile(t, dataDir, repo.URL, 2048)
 
 	w := &Worker{DB: gdb, DataDir: dataDir, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	w.refreshRepoDiskUsage(repo.ID)
+	w.refreshRepoDiskUsage(repo.ID, false)
 
 	var got db.Repository
 	gdb.First(&got, repo.ID)

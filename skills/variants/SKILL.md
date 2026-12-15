@@ -43,7 +43,7 @@ Then fetch the repository's existing findings:
     Authorization: Bearer {token}
 
 If either request fails, write an empty report rather than guessing. If the
-source finding is rejected, duplicate, fixed, or published, write
+source finding is rejected, duplicate, not_security, fixed, or published, write
 {"findings":[]} and exit successfully.
 
 ## Define the variant hypothesis

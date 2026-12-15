@@ -84,7 +84,7 @@ ANTHROPIC_API_KEY=unused uv run oss-crs run --compose-file ./crs-compose.yaml --
 
 ## Outputs
 
-- `bug-candidates/scrutineer.sarif` is submitted with `libCRS submit bug-candidate`. It holds every finding except those a reviewer or the dedup pass suppressed, so rejected and duplicate findings are left out. It is written only when at least one finding remains.
+- `bug-candidates/scrutineer.sarif` is submitted with `libCRS submit bug-candidate`. It holds every finding except those a reviewer or the dedup pass suppressed, so rejected, duplicate and not_security findings are left out. It is written only when at least one finding remains.
 - `scrutineer-audit/` is submitted with `libCRS submit report` and arrives as `scrutineer-audit.tar.gz`. It holds `audit.json` (the manifest), `scrutineer.sarif` (the full export including suppressed results), `findings.jsonl` and `scans.jsonl`.
 
 `audit.json` carries `tool`, `version`, `status`, `reason`, `source`, `revision` (the `git rev-parse HEAD` of the source, empty when it is not a git checkout), `repository_id`, `started_at`, `finished_at`, `scans` (id, skill, status and error per scan), `findings` and `bug_candidates`.

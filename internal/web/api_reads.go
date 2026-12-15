@@ -311,6 +311,9 @@ func (s *Server) apiListFindings(w http.ResponseWriter, r *http.Request) {
 		}
 		q = s.DB.Where("scan_id IN (?)", scans)
 	}
+	if caller := scanFromRequest(r); caller.IsCandidate() {
+		q = q.Where("scan_id IN (?)", tokenVisibleScans(s.DB.Model(&db.Scan{}).Select("id").Where("repository_id = ?", id), caller))
+	}
 	q = q.Order("id desc")
 	if sev := r.URL.Query().Get("severity"); sev != "" {
 		q = q.Where("severity = ?", sev)
@@ -388,6 +391,7 @@ func (s *Server) apiGetFinding(w http.ResponseWriter, r *http.Request) {
 	summary["exploited_in_wild_evidence"] = f.ExploitedInWildEvidence
 	summary["mitigation"] = f.Mitigation
 	summary["mitigation_semgrep"] = f.MitigationSemgrep
+	summary["minimized_reproducer"] = f.MinimizedReproducer
 	var notes []db.FindingNote
 	if err := s.DB.Where("finding_id = ?", f.ID).Order("created_at desc").Find(&notes).Error; err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "load finding notes")

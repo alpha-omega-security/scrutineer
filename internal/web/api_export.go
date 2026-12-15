@@ -141,6 +141,7 @@ type repositoryExportRow struct {
 	Owner              string
 	Languages          string
 	Stars              int
+	Origin             string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	LastScanID         *uint
@@ -211,6 +212,7 @@ func (s *Server) repositoryExportQuery() *gorm.DB {
 			repositories.owner,
 			repositories.languages,
 			repositories.stars,
+			repositories.origin,
 			repositories.created_at,
 			repositories.updated_at,
 			last_scans.id AS last_scan_id,
@@ -223,7 +225,7 @@ func (s *Server) repositoryExportQuery() *gorm.DB {
 			(` + deepDiveFindingsCountSQL + `) AS findings_count`).
 		Joins(`LEFT JOIN scans AS last_scans ON last_scans.id = (
 			SELECT id FROM scans
-			WHERE repository_id = repositories.id
+			WHERE repository_id = repositories.id AND candidate_of_scan_id IS NULL
 			ORDER BY id DESC
 			LIMIT 1
 		)`)
@@ -368,6 +370,7 @@ type sharingFinding struct {
 	CVSSv4Vector            string `json:"cvss_v4_vector,omitempty"`
 	Mitigation              string `json:"mitigation,omitempty"`
 	MitigationSemgrep       string `json:"mitigation_semgrep,omitempty"`
+	MinimizedReproducer     string `json:"minimized_reproducer,omitempty"`
 	BreakingChange          string `json:"breaking_change,omitempty"`
 	BreakingChangeRationale string `json:"breaking_change_rationale,omitempty"`
 	DupCheck                string `json:"dup_check,omitempty"`
@@ -486,6 +489,7 @@ func (s *Server) apiExportRepoBundle(w http.ResponseWriter, r *http.Request, rep
 			sf.CVSSv4Vector = f.CVSSv4Vector
 			sf.Mitigation = f.Mitigation
 			sf.MitigationSemgrep = f.MitigationSemgrep
+			sf.MinimizedReproducer = f.MinimizedReproducer
 			sf.BreakingChange = f.BreakingChange
 			sf.BreakingChangeRationale = f.BreakingChangeRationale
 			sf.DupCheck = f.DupCheck
@@ -771,6 +775,7 @@ func repositoryExport(row repositoryExportRow) map[string]any {
 		"owner":          row.Owner,
 		"languages":      row.Languages,
 		"stars":          row.Stars,
+		"origin":         row.Origin,
 		"findings_count": row.FindingsCount,
 		"created_at":     row.CreatedAt,
 		"updated_at":     row.UpdatedAt,
@@ -991,6 +996,7 @@ func findingExport(f db.Finding) map[string]any {
 		"exploited_in_wild_evidence":      f.ExploitedInWildEvidence,
 		"mitigation":                      f.Mitigation,
 		"mitigation_semgrep":              f.MitigationSemgrep,
+		"minimized_reproducer":            f.MinimizedReproducer,
 		"trace":                           f.Trace,
 		"boundary":                        f.Boundary,
 		"validation":                      f.Validation,
@@ -1044,5 +1050,9 @@ func scanExport(sc db.Scan) map[string]any {
 	out["exploration_mode"] = sc.ExplorationMode
 	out["exploration_path"] = sc.ExplorationPath
 	out["refusal_audit_warning"] = sc.RefusalAuditWarning
+	out["candidate_experiment"] = sc.CandidateExperiment
+	out["candidate_of_scan_id"] = sc.CandidateOfScanID
+	out["candidate_config_sha256"] = sc.CandidateConfigSHA256
+	out["staged_threat_model_sha256"] = sc.StagedThreatModelSHA256
 	return out
 }

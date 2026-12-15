@@ -79,8 +79,8 @@ func TestClaimCheck_noMatch(t *testing.T) {
 	}
 }
 
-func TestClaimCheck_ignoresRejectedAndDuplicate(t *testing.T) {
-	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate} {
+func TestClaimCheck_ignoresRejectedDuplicateAndNotSecurity(t *testing.T) {
+	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity} {
 		t.Run(string(status), func(t *testing.T) {
 			s, done := newTestServer(t)
 			defer done()

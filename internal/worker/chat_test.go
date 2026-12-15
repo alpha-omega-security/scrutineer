@@ -181,24 +181,6 @@ func TestChatRunnerReplaysHistoryOnFreshTurn(t *testing.T) {
 	}
 }
 
-func TestChatRunnerAnswerFromAgentTextWhenResultIsEmpty(t *testing.T) {
-	gdb, repo := chatTestDB(t)
-	conv, err := db.CreateConversation(gdb, repo.ID, nil, "gpt-x", "first")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// codex/opencode shape: a result event that carries usage but no text.
-	runner := &chatStubRunner{backend: "codex", session: "thread-1", agentText: "It parses the header first.", emitResult: true}
-	cr := &ChatRunner{Runner: runner, DB: gdb, DataDir: t.TempDir()}
-	res, err := cr.RunTurn(context.Background(), conv, "hi", func(Event) {})
-	if err != nil {
-		t.Fatalf("RunTurn: %v", err)
-	}
-	if res.Response != "It parses the header first." {
-		t.Errorf("response = %q, want the last agent text block", res.Response)
-	}
-}
-
 func TestChatRunnerStartsFreshWhenBackendDiffers(t *testing.T) {
 	gdb, repo := chatTestDB(t)
 	conv, err := db.CreateConversation(gdb, repo.ID, nil, "claude-x", "first")

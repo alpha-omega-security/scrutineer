@@ -60,7 +60,7 @@ func TestFindingLifecycleSteps(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("steps = %q, want %q", strings.Join(got, " "), want)
 	}
-	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, "bogus"} {
+	for _, status := range []db.FindingLifecycle{db.FindingRejected, db.FindingDuplicate, db.FindingNotSecurity, "bogus"} {
 		if steps := findingLifecycleSteps(status); steps != nil {
 			t.Errorf("%s: steps = %v, want none", status, steps)
 		}

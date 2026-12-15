@@ -20,7 +20,7 @@
 | `internal/worker/container.go` | ContainerRunner (ephemeral container per scan; docker or podman) |
 | `internal/worker/clone.go` | git clone/fetch helpers, URL validation |
 | `internal/worker/skill.go` | doSkill: stage skill + context, invoke claude, dispatch output to the right parser |
-| `internal/worker/skill_parsers.go` | one parser per output_kind: findings, maintainers, packages, advisories, dependencies, finding_dedup, repo_metadata, verify, revalidate, breaking_change, mitigation, release_watch, subprojects, repo_overview, posture, compliance, patch (plus `exposure` handled by `exposure.go`, `reattack` by `remediation.go`, and `threat_model` stored as-is for the threat-model tab) |
+| `internal/worker/skill_parsers.go` | one parser per output_kind: findings, maintainers, packages, advisories, dependencies, finding_dedup, repo_metadata, verify, revalidate, breaking_change, mitigation, minimize, release_watch, subprojects, repo_overview, posture, compliance, patch (plus `exposure` handled by `exposure.go`, `reattack` by `remediation.go`, and `threat_model` stored as-is for the threat-model tab) |
 | `internal/worker/stream.go` | claude stream-json line parser |
 | `internal/worker/findings.go` | structured report parser used by `output_kind=findings` |
 | `internal/worker/ecosystems.go` | ecosyste.ms cache refresh and dependent-package persistence |
@@ -86,6 +86,8 @@ Scans are claude-code skills on disk; adding one is a directory drop, no Go chan
 Tailwind, basecoat, htmx, lucide and highlight.js are vendored under `internal/web/static/vendor/` and embedded into the binary so the UI works offline. To bump a version, edit the pinned URL in `scripts/vendor-assets.sh`, re-run it, update the matching filename in `internal/web/templates/layout.html`, and commit the changed files.
 
     ./scripts/vendor-assets.sh
+
+Buttons that queue a scan must include the `model_job_marker` partial and the `data-model-job` attribute. `TestModelJobButtonsAreMarked` enforces this from a route list in `internal/web/model_job_marker_test.go`, so add any new scan-queuing route there.
 
 ## SSE architecture
 

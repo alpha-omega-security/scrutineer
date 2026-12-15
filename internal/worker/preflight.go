@@ -40,7 +40,7 @@ import (
 // queue); or fail the scan when a prereq has irrecoverably failed
 // (true, nil).
 func (w *Worker) preflightSkill(ctx context.Context, scan *db.Scan, attempt int) (bool, error) {
-	if scan.SkillID == nil || scan.ExplorationMode != "" {
+	if scan.SkillID == nil || scan.ExplorationMode != "" || scan.IsCandidate() {
 		return false, nil
 	}
 	var skill db.Skill
@@ -197,7 +197,7 @@ func (w *Worker) scopedPrereqStatus(scan *db.Scan, name string, inFlight []db.Sc
 		return state, err
 	}
 	var active int64
-	if err := w.DB.Model(&db.Scan{}).Where("repository_id = ? AND skill_name = ? AND status IN ?",
+	if err := db.ProductionScans(w.DB.Model(&db.Scan{})).Where("repository_id = ? AND skill_name = ? AND status IN ?",
 		scan.RepositoryID, name, inFlight).Count(&active).Error; err != nil {
 		return prereqAbsent, err
 	}
@@ -218,21 +218,21 @@ const (
 
 func (w *Worker) prereqStatus(where string, args []any, inFlight []db.ScanStatus) (prereqState, error) {
 	var total int64
-	if err := w.DB.Model(&db.Scan{}).Where(where, args...).Count(&total).Error; err != nil {
+	if err := db.ProductionScans(w.DB.Model(&db.Scan{})).Where(where, args...).Count(&total).Error; err != nil {
 		return prereqAbsent, err
 	}
 	if total == 0 {
 		return prereqAbsent, nil
 	}
 	var done int64
-	if err := w.DB.Model(&db.Scan{}).Where(where, args...).Where("status = ?", db.ScanDone).Count(&done).Error; err != nil {
+	if err := db.ProductionScans(w.DB.Model(&db.Scan{})).Where(where, args...).Where("status = ?", db.ScanDone).Count(&done).Error; err != nil {
 		return prereqAbsent, err
 	}
 	if done > 0 {
 		return prereqSatisfied, nil
 	}
 	var live int64
-	if err := w.DB.Model(&db.Scan{}).Where(where, args...).Where("status IN ?", inFlight).Count(&live).Error; err != nil {
+	if err := db.ProductionScans(w.DB.Model(&db.Scan{})).Where(where, args...).Where("status IN ?", inFlight).Count(&live).Error; err != nil {
 		return prereqAbsent, err
 	}
 	if live > 0 {

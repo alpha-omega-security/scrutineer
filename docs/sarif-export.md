@@ -35,7 +35,7 @@ Each distinct revision gets its own run, because SARIF records version control p
 | `locations` | Primary location, rebased onto the repository root with the finding's `sub_path`. `:line`, `:line:column` and `:start-end` suffixes become the region |
 | `relatedLocations` | The other hits of a grouped finding |
 | `fingerprints["scrutineer/v1"]` | The dedup fingerprint |
-| `suppressions` | One `external` suppression for a `rejected` or `duplicate` finding, with the status as justification |
+| `suppressions` | One `external` suppression for a `rejected`, `duplicate` or `not_security` finding, with the status as justification |
 | `properties.scrutineer` | Finding id, report id, first-seen commit, sub-path, VID, model, importer, status, severity, confidence, the full CWE list, reachability and quality tier |
 | `properties.scrutineer.evidence` | The audit's own reasoning: trace, boundary, validation, prior art, reach, rating |
 | `properties.scrutineer.verification` | Status, score and scan id (`verify_scan_id`) of the latest `verify` run, or `unverified` when none has run |
