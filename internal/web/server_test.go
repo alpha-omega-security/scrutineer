@@ -1135,6 +1135,64 @@ func TestOrgsList_countsImportedFindings(t *testing.T) {
 	}
 }
 
+// The orgs index total leaves out closed lifecycles, like the per-repo counts
+// on /orgs/{login}, so the two pages agree (#1576).
+func TestOrgsList_excludesClosedFindings(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	repo := db.Repository{URL: "https://example.com/acme/svc", Name: "svc", Owner: "acme"}
+	s.DB.Create(&repo)
+	dd := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: deepDiveSkillName}
+	s.DB.Create(&dd)
+	s.DB.Create(&db.Finding{ScanID: dd.ID, RepositoryID: repo.ID, Title: "open", Severity: "High", Status: db.FindingTriaged})
+	for _, status := range db.ClosedFindingLifecycles {
+		s.DB.Create(&db.Finding{ScanID: dd.ID, RepositoryID: repo.ID, Title: "closed " + string(status), Severity: "High", Status: status})
+	}
+
+	const oneOpen = `<span class="badge-destructive">1</span>`
+	for _, path := range []string{"/orgs", "/orgs/acme"} {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, localReq("GET", path))
+		if w.Code != 200 {
+			t.Fatalf("%s status %d: %s", path, w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), oneOpen) {
+			t.Errorf("%s: expected a findings badge of 1 (closed lifecycles excluded); body=%s", path, w.Body)
+		}
+	}
+}
+
+// Sorting /orgs by findings uses the open total, so an org whose findings are
+// all closed does not sort above one with open work.
+func TestOrgsList_sortByFindingsIgnoresClosed(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	seed := func(owner string, statuses ...db.FindingLifecycle) {
+		repo := db.Repository{URL: "https://example.com/" + owner + "/svc", Name: "svc", Owner: owner}
+		s.DB.Create(&repo)
+		scan := db.Scan{RepositoryID: repo.ID, Kind: "skill", Status: db.ScanDone, SkillName: deepDiveSkillName}
+		s.DB.Create(&scan)
+		for _, st := range statuses {
+			s.DB.Create(&db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "f", Severity: "High", Status: st})
+		}
+	}
+	seed("closedorg", db.FindingRejected, db.FindingFixed, db.FindingDuplicate)
+	seed("openorg", db.FindingTriaged)
+
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq("GET", "/orgs?sort=findings"))
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	open, closed := strings.Index(body, "/orgs/openorg"), strings.Index(body, "/orgs/closedorg")
+	if open < 0 || closed < 0 || open > closed {
+		t.Errorf("openorg at %d, closedorg at %d; want the org with open findings first", open, closed)
+	}
+}
+
 // TestIndexTotals_countVulnScanFindings pins vuln-scan's inclusion in the
 // maintainers/orgs index aggregates: aliasedFindingsScanFilter was widened to
 // s.skill_name IN (?, ?) so vuln-scan findings count toward the cross-repo
