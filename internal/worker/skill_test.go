@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -528,7 +527,11 @@ func TestDoSkill_cloneErrorFlagsRepo(t *testing.T) {
 
 func TestDoSkill_missingRefFailsScanWithoutFlaggingRepo(t *testing.T) {
 	gdb := dbtest.Open(t)
-	repo := db.Repository{URL: "https://example.com/here", Name: "here"}
+	origin := t.TempDir()
+	url := newRefOrigin(t, origin)
+	testGit(t, origin, "init", "--quiet", "-b", "main")
+	testGit(t, origin, "commit", "--quiet", "--allow-empty", "-m", "init")
+	repo := db.Repository{URL: url, Name: "ref-origin"}
 	gdb.Create(&repo)
 	skill := db.Skill{
 		Name: "metadata", Description: "d", Body: "b",
@@ -547,9 +550,6 @@ func TestDoSkill_missingRefFailsScanWithoutFlaggingRepo(t *testing.T) {
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DataDir: t.TempDir(),
 		Runner:  fakeRunner{},
-		PrepareRepoSrc: func(_ context.Context, url, ref, _ string, _ func(Event)) (string, error) {
-			return "", &RefNotFoundError{URL: url, Ref: ref, Err: errors.New("upload-pack: not our ref " + ref)}
-		},
 	}
 
 	body, _ := json.Marshal(queue.Payload{ScanID: scan.ID})
@@ -565,7 +565,9 @@ func TestDoSkill_missingRefFailsScanWithoutFlaggingRepo(t *testing.T) {
 	}
 
 	var fresh db.Repository
-	gdb.First(&fresh, repo.ID)
+	if err := gdb.First(&fresh, repo.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	if fresh.CloneError != "" {
 		t.Errorf("CloneError = %q, want empty for a missing ref", fresh.CloneError)
 	}
