@@ -224,3 +224,32 @@ func TestScanEmitter_redactsAgentInputParsedByHarness(t *testing.T) {
 		}
 	}
 }
+
+// TestScanEmitter_redactsSubagentDescription covers Event.Agent, which harness
+// v0.1.22 fills from a subagent's task description and FormatEvent prints as
+// an "[agent:...]" prefix on every event that subagent produces.
+func TestScanEmitter_redactsSubagentDescription(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	stream := strings.Join([]string{
+		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_fg","description":"probe with ` + redactTestToken + `","task_type":"local_agent","is_backgrounded":false}`,
+		`{"type":"assistant","parent_tool_use_id":"toolu_fg","message":{"content":[{"type":"tool_use","id":"toolu_ls","name":"Bash","input":{"command":"ls"}}]}}`,
+	}, "\n")
+
+	ClaudeHarness{}.ParseStream(strings.NewReader(stream), emit)
+	snapshot()
+
+	if !strings.Contains(scan.Log, "[agent:") {
+		t.Fatalf("no subagent event reached the log: %q", scan.Log)
+	}
+	if strings.Contains(scan.Log, redactTestToken) || !strings.Contains(scan.Log, "[redacted]") {
+		t.Errorf("scan.Log leaks the token in a subagent description: %q", scan.Log)
+	}
+	if len(*published) == 0 {
+		t.Fatal("nothing was published")
+	}
+	for _, line := range *published {
+		if strings.Contains(line, redactTestToken) {
+			t.Errorf("published line leaks the token in a subagent description: %q", line)
+		}
+	}
+}

@@ -521,3 +521,25 @@ func TestLocalClaude_KeepsRestoredReportOnResume(t *testing.T) {
 		})
 	}
 }
+
+// TestAccountErrorSource_ignoresToolInput keeps agent-authored tool input,
+// such as a subagent prompt quoting a limit message, from pausing the account.
+func TestAccountErrorSource_ignoresToolInput(t *testing.T) {
+	const limit = "Claude usage limit reached. Your limit will reset later."
+	if got := claudeAccountErrorText(accountErrorSource(Event{Kind: KindTool, Tool: "Agent", Text: limit})); got != "" {
+		t.Errorf("tool input classified as an account error: %q", got)
+	}
+	if got := claudeAccountErrorText(accountErrorSource(Event{Kind: KindError, Text: limit})); got == "" {
+		t.Error("an error event with a limit message was not classified")
+	}
+
+	var state containerRunErrorState
+	state.observe(Event{Kind: KindTool, Tool: "Agent", Text: limit}, ClaudeHarness{}, "")
+	if state.accountText != "" {
+		t.Errorf("container observe classified tool input: %q", state.accountText)
+	}
+	state.observe(Event{Kind: KindError, Text: limit}, ClaudeHarness{}, "")
+	if state.accountText == "" {
+		t.Error("container observe missed an error event with a limit message")
+	}
+}

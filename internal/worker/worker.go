@@ -599,8 +599,10 @@ func (w *Worker) scanEmitter(scan *db.Scan) (func(Event), func()) {
 			e = w.recordScanResult(scan, e)
 		}
 		// Redact before FormatEvent, which cuts tool text to 300 bytes and can
-		// leave part of a credential that no longer matches in full.
+		// leave part of a credential that no longer matches in full. Agent is a
+		// subagent's task description, which FormatEvent prints as a prefix.
 		e.Text = redactText(e.Text, credentials)
+		e.Agent = redactText(e.Agent, credentials)
 		line := FormatEvent(e)
 		logBuilder.WriteString(line)
 		logBuilder.WriteByte('\n')

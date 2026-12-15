@@ -41,6 +41,16 @@ func preferAccountErrText(current, candidate string) string {
 	return harness.PreferAccountErrorText(current, candidate)
 }
 
+// accountErrorSource is the event text an account-error classifier may read.
+// Tool events carry the agent's own input, such as a subagent prompt that
+// quotes "credit balance too low", so they never signal an account error.
+func accountErrorSource(e Event) string {
+	if e.Kind == KindTool {
+		return ""
+	}
+	return e.Text
+}
+
 func preferRateLimitReset(current, candidate *RateLimitInfo) *RateLimitInfo {
 	return harness.PreferRateLimitReset(current, candidate)
 }
