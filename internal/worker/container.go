@@ -284,7 +284,7 @@ type containerRunErrorState struct {
 }
 
 func (s *containerRunErrorState) observe(event Event, h Harness, opencodeProviderID string) {
-	s.accountText = preferAccountErrText(s.accountText, h.AccountErrorText(event.Text))
+	s.accountText = preferAccountErrText(s.accountText, h.AccountErrorText(accountErrorSource(event)))
 	if opencodeProviderID != "" && event.Kind == KindError && event.Text != "hit max turns" {
 		s.providerText = event.Text
 	}

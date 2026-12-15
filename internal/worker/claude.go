@@ -256,7 +256,7 @@ func (l LocalClaude) RunSkill(ctx context.Context, sj SkillJob, emit func(Event)
 	accountErrText := ""
 	var rateLimitReset *RateLimitInfo
 	wrappedEmit := func(e Event) {
-		accountErrText = preferAccountErrText(accountErrText, ClaudeHarness{}.AccountErrorText(e.Text))
+		accountErrText = preferAccountErrText(accountErrText, ClaudeHarness{}.AccountErrorText(accountErrorSource(e)))
 		if e.Kind == KindRateLimit && e.RateLimit != nil {
 			rateLimitReset = preferRateLimitReset(rateLimitReset, e.RateLimit)
 		}

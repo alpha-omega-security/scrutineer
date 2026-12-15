@@ -191,3 +191,60 @@ func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
 		}
 	}
 }
+
+// Runs through the harness parser so a token past byte 300 of tool input is covered.
+func TestScanEmitter_redactsAgentInputParsedByHarness(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	// Place the token at byte 280 of the raw input JSON, across the old cut.
+	prefix := `{"prompt":"`
+	command := "curl -H 'Authorization: Bearer "
+	prompt := strings.Repeat("x", 280-len(prefix)-len(command)) + command + redactTestToken + "' http://host.docker.internal:8081/api"
+	input, err := json.Marshal(map[string]string{"prompt": prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":` + string(input) + `}]}}`
+
+	ClaudeHarness{}.ParseStream(strings.NewReader(line), emit)
+	snapshot()
+
+	leak := redactTestToken[:16]
+	if !strings.Contains(scan.Log, "[agent]") {
+		t.Fatalf("the Agent tool event did not reach the log: %q", scan.Log)
+	}
+	if strings.Contains(scan.Log, leak) {
+		t.Errorf("scan.Log leaks part of the scan token: %q", scan.Log)
+	}
+	for _, line := range *published {
+		if strings.Contains(line, leak) {
+			t.Errorf("published line leaks part of the scan token: %q", line)
+		}
+	}
+}
+
+// Event.Agent is a subagent's task description, printed as an "[agent:...]" prefix.
+func TestScanEmitter_redactsSubagentDescription(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	stream := strings.Join([]string{
+		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_fg","description":"probe with ` + redactTestToken + `","task_type":"local_agent","is_backgrounded":false}`,
+		`{"type":"assistant","parent_tool_use_id":"toolu_fg","message":{"content":[{"type":"tool_use","id":"toolu_ls","name":"Bash","input":{"command":"ls"}}]}}`,
+	}, "\n")
+
+	ClaudeHarness{}.ParseStream(strings.NewReader(stream), emit)
+	snapshot()
+
+	if !strings.Contains(scan.Log, "[agent:") {
+		t.Fatalf("no subagent event reached the log: %q", scan.Log)
+	}
+	if strings.Contains(scan.Log, redactTestToken) || !strings.Contains(scan.Log, "[redacted]") {
+		t.Errorf("scan.Log leaks the token in a subagent description: %q", scan.Log)
+	}
+	if len(*published) == 0 {
+		t.Fatal("nothing was published")
+	}
+	for _, line := range *published {
+		if strings.Contains(line, redactTestToken) {
+			t.Errorf("published line leaks the token in a subagent description: %q", line)
+		}
+	}
+}

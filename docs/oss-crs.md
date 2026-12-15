@@ -32,7 +32,7 @@ llm_config:
       config_path: ./litellm-config.yaml
 ```
 
-`litellm-config.yaml` must list every model Scrutineer asks for. `SCRUTINEER_MODEL` becomes the only model the audit knows, so every skill runs on it whatever model tier it declares. Claude Code's background model also defaults to `SCRUTINEER_MODEL`, so with it set the one entry below is enough. Without `SCRUTINEER_MODEL`, skills use the harness's model for each tier (`claude-opus-4-6` for high, `claude-sonnet-4-6` for mid and `claude-opus-5` for max) plus Claude Code's own background model. The list must then name all of them.
+`litellm-config.yaml` must list every model Scrutineer asks for. `SCRUTINEER_MODEL` becomes the only model the audit knows, so every skill runs on it whatever model tier it declares. Claude Code's background model also defaults to `SCRUTINEER_MODEL`, so with it set the one entry below is enough. Without `SCRUTINEER_MODEL`, skills use the harness's model for each tier (`claude-opus-5-5` for high, `claude-sonnet-5-5` for mid and `claude-fable-5-2[1m]` for max) plus Claude Code's own background model. The list must then name all of them.
 
 ```yaml
 model_list:
