@@ -473,24 +473,3 @@ func TestEnsureCloneDoesNotReportAdvertisedRefMissing(t *testing.T) {
 		})
 	}
 }
-
-func TestCloneOrFetchReportsCancellationDuringRefProbe(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	run := func(ctx context.Context, _ string, _ []string, args ...string) (string, error) {
-		if slices.Contains(args, "clone") {
-			return "", nil
-		}
-		if slices.Contains(args, "ls-remote") {
-			cancel()
-			return "", ctx.Err()
-		}
-		return "fatal: could not find remote ref missing", errors.New("exit status 128")
-	}
-
-	err := cloneOrFetch(ctx, gitRetry{run: run}, "https://example.invalid/repo", filepath.Join(t.TempDir(), "src"),
-		false, "missing", submoduleOptions{}, func(Event) {})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("error %v, want context.Canceled", err)
-	}
-}

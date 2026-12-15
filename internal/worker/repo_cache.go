@@ -192,7 +192,8 @@ func (w *Worker) prepareSkillRepoSrc(
 		err = checkWorkspaceCap(workRoot, workspaceCap)
 	}
 	if err == nil || !options.FullHistory || ctx.Err() != nil ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.As(err, new(*clone.RefNotFoundError)) {
 		return commit, err
 	}
 	emit(Event{Kind: KindText, Text: fmt.Sprintf("full history unavailable (%v); continuing with a shallow clone", err)})
