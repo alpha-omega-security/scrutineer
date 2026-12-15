@@ -74,8 +74,7 @@ func TestCostFromUsage_delegatesOtherModels(t *testing.T) {
 	}
 }
 
-// TestCostFromUsage_gpt52KeepsItsRate covers the price harness v0.1.22 dropped:
-// a configured gpt-5.2 scan must not fall back to $0.
+// A configured gpt-5.2 scan must not fall back to $0.
 func TestCostFromUsage_gpt52KeepsItsRate(t *testing.T) {
 	cases := []struct {
 		name  string

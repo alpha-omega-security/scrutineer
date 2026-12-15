@@ -192,10 +192,7 @@ func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
 	}
 }
 
-// TestScanEmitter_redactsAgentInputParsedByHarness runs a Claude stream through
-// the harness parser, so it covers summariseInput. Before harness v0.1.22 that
-// cut non-bash tool input to 300 bytes, leaving the leading part of a token
-// that straddles the cut unredactable.
+// Runs through the harness parser so a token past byte 300 of tool input is covered.
 func TestScanEmitter_redactsAgentInputParsedByHarness(t *testing.T) {
 	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
 	// Place the token at byte 280 of the raw input JSON, across the old cut.
@@ -225,9 +222,7 @@ func TestScanEmitter_redactsAgentInputParsedByHarness(t *testing.T) {
 	}
 }
 
-// TestScanEmitter_redactsSubagentDescription covers Event.Agent, which harness
-// v0.1.22 fills from a subagent's task description and FormatEvent prints as
-// an "[agent:...]" prefix on every event that subagent produces.
+// Event.Agent is a subagent's task description, printed as an "[agent:...]" prefix.
 func TestScanEmitter_redactsSubagentDescription(t *testing.T) {
 	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
 	stream := strings.Join([]string{
