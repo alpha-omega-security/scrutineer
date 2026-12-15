@@ -74,16 +74,18 @@ func (s *Server) orgsList(w http.ResponseWriter, r *http.Request) {
 		// tab shows — the LLM audits (security-deep-dive, vuln-scan) plus
 		// operator imports, via aliasedFindingsScanFilter. Tool-scanner output
 		// (zizmor, semgrep) is shown per-repo in the Scanners tab, not in
-		// cross-org totals.
+		// cross-org totals. Closed lifecycles are left out, as on /orgs/{login},
+		// so the index total matches the org page.
 		s.DB.Raw(`
 			SELECT r.owner, COUNT(f.id) AS n
 			FROM repositories r
 			LEFT JOIN findings f ON f.repository_id = r.id
 			LEFT JOIN scans s ON s.id = f.scan_id
 			WHERE r.owner != ''
-			  AND ` + aliasedFindingsScanFilter + `
+			  AND f.status NOT IN ?
+			  AND `+aliasedFindingsScanFilter+`
 			GROUP BY r.owner
-		`).Scan(&counts)
+		`, db.ClosedFindingLifecycles).Scan(&counts)
 		for _, x := range counts {
 			findingCounts[x.Owner] = x.N
 		}
