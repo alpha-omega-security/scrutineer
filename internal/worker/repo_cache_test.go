@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/git-pkgs/clone"
+
 	"scrutineer/internal/db"
 	"scrutineer/internal/db/dbtest"
 	"scrutineer/internal/testutil"
@@ -547,6 +549,19 @@ func TestPrepareSkillRepoSrcFallsBackToShallow(t *testing.T) {
 		context.Background(), "u", "", t.TempDir(), RepoSrcOptions{FullHistory: true}, 0, func(Event) {},
 	); !errors.Is(err, context.Canceled) || len(calls) != 1 {
 		t.Errorf("cancellation retried: err %v calls %d", err, len(calls))
+	}
+
+	calls = nil
+	w.PrepareRepoSrcWithOptions = func(
+		_ context.Context, url, ref, _ string, options RepoSrcOptions, _ func(Event),
+	) (string, error) {
+		calls = append(calls, options)
+		return "", &clone.RefNotFoundError{URL: url, Ref: ref, Err: errors.New("exit status 128")}
+	}
+	if _, err := w.prepareSkillRepoSrc(
+		context.Background(), "u", "gone", t.TempDir(), RepoSrcOptions{FullHistory: true}, 0, func(Event) {},
+	); !errors.As(err, new(*clone.RefNotFoundError)) || len(calls) != 1 {
+		t.Errorf("missing ref retried: err %v calls %d", err, len(calls))
 	}
 }
 

@@ -525,6 +525,54 @@ func TestDoSkill_cloneErrorFlagsRepo(t *testing.T) {
 	}
 }
 
+func TestDoSkill_missingRefFailsScanWithoutFlaggingRepo(t *testing.T) {
+	gdb := dbtest.Open(t)
+	origin := t.TempDir()
+	url := newRefOrigin(t, origin)
+	testGit(t, origin, "init", "--quiet", "-b", "main")
+	testGit(t, origin, "commit", "--quiet", "--allow-empty", "-m", "init")
+	repo := db.Repository{URL: url, Name: "ref-origin"}
+	gdb.Create(&repo)
+	skill := db.Skill{
+		Name: "metadata", Description: "d", Body: "b",
+		OutputFile: "report.json", OutputKind: "freeform",
+		Version: 1, Active: true, Source: "ui",
+	}
+	gdb.Create(&skill)
+	scan := db.Scan{
+		RepositoryID: repo.ID, Kind: JobSkill, Ref: "ffb6ecf7cc328b85d40f18dfd2faa641245a38bf",
+		Status: db.ScanQueued, Model: "fake", SkillID: &skill.ID,
+	}
+	gdb.Create(&scan)
+
+	w := &Worker{
+		DB:      gdb,
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DataDir: t.TempDir(),
+		Runner:  fakeRunner{},
+	}
+
+	body, _ := json.Marshal(queue.Payload{ScanID: scan.ID})
+	_ = w.wrap(w.doSkill)(context.Background(), body)
+
+	var got db.Scan
+	gdb.First(&got, scan.ID)
+	if got.Status != db.ScanFailed {
+		t.Errorf("status = %s, want failed", got.Status)
+	}
+	if !strings.Contains(got.Error, "ref "+scan.Ref+" not found") {
+		t.Errorf("error should name the missing ref: %q", got.Error)
+	}
+
+	var fresh db.Repository
+	if err := gdb.First(&fresh, repo.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if fresh.CloneError != "" {
+		t.Errorf("CloneError = %q, want empty for a missing ref", fresh.CloneError)
+	}
+}
+
 func TestDoSkill_successClearsCloneError(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{

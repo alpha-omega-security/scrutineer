@@ -98,11 +98,9 @@ func ensureCloneWithOptions(
 	if err := cloneOrFetch(
 		ctx, gitRetry{}, repo.URL, src, fullClone, ref, submodules, emit,
 	); err != nil {
-		// A cancelled or timed-out scan is not evidence about the repository:
-		// flagging it unreachable would record a spurious clone_error and
-		// hand the caller a fake "repository unreachable" report. Propagate
-		// the cancellation instead so the worker treats it as one.
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// A cancellation or missing ref says nothing about repository availability.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			errors.As(err, new(*clone.RefNotFoundError)) {
 			return "", err
 		}
 		return "", &RepoUnreachableError{URL: repo.URL, Err: err}

@@ -138,7 +138,8 @@ type Repository struct {
 
 	// CloneError is set when the last clone/fetch attempt failed (repo
 	// deleted, made private, wrong URL). Non-empty means the repo is
-	// currently unreachable. Cleared on next successful clone.
+	// currently unreachable. A ref missing on a remote that answers does
+	// not set it. Cleared on next successful clone.
 	CloneError string
 
 	// DiskBytes caches the on-disk size of the persistent clone cache so
