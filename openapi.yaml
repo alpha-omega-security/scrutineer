@@ -997,7 +997,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '412':
-          description: A re-attack was requested but the finding has no reproducible gated patch attempt.
+          description: A re-attack was requested but the finding has no reproducible gated patch attempt, or an external reporting skill (disclose, report-upstream or public-issue) was requested for a finding whose latest critic assessment is NON_VIABLE.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

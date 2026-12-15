@@ -129,6 +129,34 @@ func TestNonViableFindingCannotEnqueuePublicIssue(t *testing.T) {
 	}
 }
 
+// A skill chaining an external reporting skill through the skill API gets the
+// same 412 as the browser routes instead of a 500. No scan is queued.
+func TestAPINonViableFindingCannotRunExternalReportingSkill(t *testing.T) {
+	for _, name := range []string{discloseSkillName, reportUpstreamSkillName, publicIssueSkillName} {
+		t.Run(name, func(t *testing.T) {
+			s, done := newTestServer(t)
+			defer done()
+			f := seedDisclosureSkillFinding(t, s, name)
+			if err := s.DB.Model(&f).Update("production_viability", db.ProductionViabilityNonViable).Error; err != nil {
+				t.Fatal(err)
+			}
+			caller := db.Scan{RepositoryID: f.RepositoryID, Kind: "skill", Status: db.ScanRunning,
+				SkillName: "triage", APIToken: "caller-token"}
+			s.DB.Create(&caller)
+
+			w := apiReq(t, s, http.MethodPost, fmt.Sprintf("/api/findings/%d/skills/%s/run", f.ID, name), caller.APIToken, "{}")
+			if w.Code != http.StatusPreconditionFailed || !strings.Contains(w.Body.String(), "NON_VIABLE") {
+				t.Fatalf("status = %d, body=%s; want 412 NON_VIABLE", w.Code, w.Body)
+			}
+			var count int64
+			s.DB.Model(&db.Scan{}).Where("finding_id = ? AND skill_name = ?", f.ID, name).Count(&count)
+			if count != 0 {
+				t.Fatalf("%s scans = %d, want 0", name, count)
+			}
+		})
+	}
+}
+
 func TestFindingsProductionViabilityFilter(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
