@@ -56,7 +56,9 @@ func TestCallAuxiliary_recordsUsageOnMalformedResponse(t *testing.T) {
 	if got.InputTokens != 100 || got.OutputTokens != 10 || got.CacheReadTokens != 20 || got.CacheWriteTokens != 30 {
 		t.Errorf("usage = in:%d out:%d read:%d write:%d", got.InputTokens, got.OutputTokens, got.CacheReadTokens, got.CacheWriteTokens)
 	}
-	if want := 0.0005685; math.Abs(got.CostUSD-want) > 1e-12 {
+	// claude-sonnet-5 at the harness rate of $2 in, $10 out, $0.20 cache read
+	// and $2.50 cache write per million tokens.
+	if want := 0.0003790; math.Abs(got.CostUSD-want) > 1e-12 {
 		t.Errorf("cost = %.7f, want %.7f", got.CostUSD, want)
 	}
 	if scan.InputTokens != got.InputTokens || scan.CostUSD != got.CostUSD {

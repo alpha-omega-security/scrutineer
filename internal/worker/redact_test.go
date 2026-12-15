@@ -191,3 +191,36 @@ func TestScanEmitter_redactsJSONEscapedCredential(t *testing.T) {
 		}
 	}
 }
+
+// TestScanEmitter_redactsAgentInputParsedByHarness runs a Claude stream through
+// the harness parser, so it covers summariseInput. Before harness v0.1.22 that
+// cut non-bash tool input to 300 bytes, leaving the leading part of a token
+// that straddles the cut unredactable.
+func TestScanEmitter_redactsAgentInputParsedByHarness(t *testing.T) {
+	scan, published, emit, snapshot := newRedactEmitter(t, redactTestToken)
+	// Place the token at byte 280 of the raw input JSON, across the old cut.
+	prefix := `{"prompt":"`
+	command := "curl -H 'Authorization: Bearer "
+	prompt := strings.Repeat("x", 280-len(prefix)-len(command)) + command + redactTestToken + "' http://host.docker.internal:8081/api"
+	input, err := json.Marshal(map[string]string{"prompt": prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":` + string(input) + `}]}}`
+
+	ClaudeHarness{}.ParseStream(strings.NewReader(line), emit)
+	snapshot()
+
+	leak := redactTestToken[:16]
+	if !strings.Contains(scan.Log, "[agent]") {
+		t.Fatalf("the Agent tool event did not reach the log: %q", scan.Log)
+	}
+	if strings.Contains(scan.Log, leak) {
+		t.Errorf("scan.Log leaks part of the scan token: %q", scan.Log)
+	}
+	for _, line := range *published {
+		if strings.Contains(line, leak) {
+			t.Errorf("published line leaks part of the scan token: %q", line)
+		}
+	}
+}
