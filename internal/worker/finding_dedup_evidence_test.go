@@ -139,6 +139,31 @@ func TestParseFindingDedup_betterEvidenceKeepsAnalystEdits(t *testing.T) {
 	}
 }
 
+func TestParseFindingDedup_betterEvidenceClearsSummaryWithoutOne(t *testing.T) {
+	w, scan, head, member := betterEvidenceSetup(t, db.FindingNew)
+	w.DB.Model(&member).Update("summary", "")
+	runBetterEvidence(t, w, scan, head.ID, []uint{member.ID}, member.ID)
+
+	got := reloadFinding(w.DB, head.ID)
+	if got.Validation != "tiny poc" || got.Summary != "" {
+		t.Errorf("validation = %q, summary = %q, want the member's validation and no stale summary", got.Validation, got.Summary)
+	}
+}
+
+func TestParseFindingDedup_betterEvidenceKeepsSummaryWithAnalystValidation(t *testing.T) {
+	w, scan, head, member := betterEvidenceSetup(t, db.FindingNew)
+	w.DB.Create(&db.FindingHistory{FindingID: head.ID, Field: "validation", OldValue: "x", NewValue: "old poc", Source: db.SourceAnalyst, By: "me"})
+	runBetterEvidence(t, w, scan, head.ID, []uint{member.ID}, member.ID)
+
+	got := reloadFinding(w.DB, head.ID)
+	if got.Validation != "old poc" || got.Summary != "old summary" {
+		t.Errorf("validation = %q, summary = %q, want the analyst's validation and its summary", got.Validation, got.Summary)
+	}
+	if got.Trace != "clear trace" {
+		t.Errorf("trace = %q, other fields should still be promoted", got.Trace)
+	}
+}
+
 func TestParseFindingDedup_betterEvidenceSkippedFromReady(t *testing.T) {
 	for _, status := range []db.FindingLifecycle{db.FindingReady, db.FindingReported} {
 		w, scan, head, member := betterEvidenceSetup(t, status)

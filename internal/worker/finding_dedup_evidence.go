@@ -47,7 +47,7 @@ func (w *Worker) promoteDedupEvidence(head, member db.Finding, reason string) (b
 			return nil
 		}
 		// Verify replays a captured PoC in preference to validation text, so
-		// keep the validation and the summary, which describe the capture.
+		// keep the text that describes the capture.
 		capture, err := db.LoadFindingPoC(tx, cur.ID)
 		if err != nil {
 			return fmt.Errorf("load captured PoC for finding %d: %w", cur.ID, err)
@@ -63,10 +63,21 @@ func (w *Worker) promoteDedupEvidence(head, member db.Finding, reason string) (b
 			analyst[f] = true
 		}
 
+		promotes := func(name, old, nv string) bool {
+			return nv != "" && nv != old && !analyst[name] && (name != "validation" || capture == nil)
+		}
+		// The summary states the PoC result, so it moves only with the
+		// validation it describes, and is cleared when the member has none.
+		withValidation := promotes("validation", cur.Validation, member.Validation)
+
 		updates := map[string]any{}
 		for _, f := range dedupEvidenceFields {
 			old, nv := f.get(&cur), f.get(&member)
-			if nv == "" || nv == old || analyst[f.name] || (capture != nil && (f.name == "validation" || f.name == "summary")) {
+			ok := promotes(f.name, old, nv)
+			if f.name == "summary" {
+				ok = withValidation && nv != old && !analyst[f.name]
+			}
+			if !ok {
 				continue
 			}
 			updates[f.name] = nv
