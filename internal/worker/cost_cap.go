@@ -261,7 +261,13 @@ func (w *Worker) finalizeCostCapped(ctx context.Context, skill *db.Skill, scan *
 	job.MaxTurns = costCapFinalizeMaxTurns
 	finalizeCtx, cancel := context.WithTimeout(ctx, costCapFinalizeTimeout)
 	defer cancel()
-	res, err := w.Runner.RunSkill(finalizeCtx, job, emit)
+	// Finalize is not cost checked, but usage it reports before stopping
+	// without a result (the deadline or an error) must still be charged. A
+	// guard with no cap only tracks that pending spend. A result zeroes it,
+	// so folding afterwards never counts the same spend twice.
+	guard := newCostGuard(scan, 0, func(error) {})
+	res, err := w.Runner.RunSkill(finalizeCtx, job, guard.wrap(emit))
+	guard.foldPending()
 	w.applySkillResult(scan, res)
 	if res.Report != "" {
 		return res.Report

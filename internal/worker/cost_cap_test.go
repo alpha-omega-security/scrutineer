@@ -561,8 +561,9 @@ func TestDoSkill_costCapFinalizeIsTimeBounded(t *testing.T) {
 		},
 		// A finalize turn that never stops on its own, like a backend
 		// ignoring MaxTurns.
-		next: func(ctx context.Context, _ SkillJob, _ func(Event)) (SkillResult, error) {
+		next: func(ctx context.Context, _ SkillJob, emit func(Event)) (SkillResult, error) {
 			_, hadDeadline = ctx.Deadline()
+			emit(Event{Kind: KindUsage, CostUSD: 0.3})
 			<-ctx.Done()
 			return SkillResult{}, ctx.Err()
 		},
@@ -578,5 +579,30 @@ func TestDoSkill_costCapFinalizeIsTimeBounded(t *testing.T) {
 	}
 	if got.Report != `{"partial":"yes"}` {
 		t.Errorf("report %q, want the earlier partial report", got.Report)
+	}
+	// The finalize turn's usage before the deadline is charged on top of the
+	// capped run's 1.2.
+	if math.Abs(got.CostUSD-1.5) > 1e-9 {
+		t.Errorf("cost %v, want 1.5 with the finalize usage charged", got.CostUSD)
+	}
+}
+
+// TestDoSkill_costCapFinalizeResultIsNotChargedTwice checks that a finalize
+// turn which reports usage and then a result is charged once.
+func TestDoSkill_costCapFinalizeResultIsNotChargedTwice(t *testing.T) {
+	w, scan := costCapFixture(t, 1.0)
+	runner := &capRunner{
+		first: blockUntilCapped("sess-1"),
+		next: func(_ context.Context, _ SkillJob, emit func(Event)) (SkillResult, error) {
+			emit(Event{Kind: KindUsage, CostUSD: 0.3})
+			emit(Event{Kind: KindResult, CostUSD: 0.3})
+			return SkillResult{Report: `{"partial":true}`}, nil
+		},
+	}
+	w.Runner = runner
+	got := runCapScan(t, w, scan)
+
+	if math.Abs(got.CostUSD-1.5) > 1e-9 {
+		t.Errorf("cost %v, want 1.5 (the capped run's 1.2 plus one finalize charge)", got.CostUSD)
 	}
 }
