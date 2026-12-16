@@ -1,0 +1,25 @@
+GOVERNANCE.md
+  s_11ecd5023a7fcd::t_b779f07f288ff4 1-78
+CODE_OF_CONDUCT.md
+  s_11ecd5023a7fcd::t_ed14508f95af31 1-90
+CONTRIBUTING.md
+  s_11ecd5023a7fcd::t_c60d8b45a4ebaf 3-4
+README.md
+  s_11ecd5023a7fcd::t_eb47bf98871324 79-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ba915c9a24454e557637d11a3d894fa6bf6ddcb",
+  "prompts": {},
+  "sessions": {
+    "s_11ecd5023a7fcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59652f21-68b9-4f8d-a95a-ece3789423f6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mirko Swillus <mechko@mk0.eu>"
+    }
+  }
+}
