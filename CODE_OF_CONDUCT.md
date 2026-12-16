@@ -48,7 +48,7 @@ When an incident does occur, it is important to report it promptly. To report a 
 - Mirko Swillus, program manager at Alpha-Omega: [mirko@alpha-omega.dev](mailto:mirko@alpha-omega.dev)
 - Andrew Nesbitt, maintainer: [andrew@ecosyste.ms](mailto:andrew@ecosyste.ms)
 
-You can write to just one of them, for example when the report concerns the other. These two contacts are the Community Moderators named in this Code of Conduct. Reports are kept confidential.
+You can write to just one of them, for example when the report concerns the other, or use [info@alpha-omega.dev](mailto:info@alpha-omega.dev) with the subject line "scrutineer code of conduct". These two contacts are the Community Moderators named in this Code of Conduct. Reports are kept confidential.
 
 Community Moderators take reports of violations seriously and will make every effort to respond in a timely manner. They will investigate all reports of code of conduct violations, reviewing messages, logs, and recordings, or interviewing witnesses and other participants. Community Moderators will keep investigation and enforcement actions as transparent as possible while prioritizing safety and confidentiality. In order to honor these values, enforcement actions are carried out in private with the involved parties, but communicating to the whole community may be part of a mutually agreed upon resolution.
 
