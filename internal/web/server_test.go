@@ -6105,6 +6105,7 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 	s.DB.Create(&db.Dependent{RepositoryID: lib.ID, Name: "downstream", Ecosystem: "npm"})
 
 	triagedCost := "Draft disclosure, Reassess viability, Propose patch, Draft mitigation and Minimize reproducer each start a model scan and use tokens"
+	earlyDiscloseCost := "Draft disclosure also starts a model scan and writes a shorter Summary, Impact and Proof of concept to read before you decide."
 	cases := []struct {
 		name    string
 		repo    db.Repository
@@ -6113,11 +6114,11 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 		want    []string
 		gone    []string
 	}{
-		{"new", app, db.FindingNew, []string{"verify", "status"},
-			[]string{"Run verification", "Mark triaged", "starts a model scan to check this finding and uses tokens", "mark it triaged to save your review decision"},
+		{"new", app, db.FindingNew, []string{"verify", "status", "disclose"},
+			[]string{"Run verification", "Mark triaged", "starts a model scan to check this finding and uses tokens", "mark it triaged to save your review decision", earlyDiscloseCost},
 			[]string{"Skip to triage"}},
-		{"enriched", app, db.FindingEnriched, []string{"critic", "status"},
-			[]string{"Mark triaged", "Assess viability", "Mark triaged saves your review decision", "Assess viability starts a model scan and uses tokens"},
+		{"enriched", app, db.FindingEnriched, []string{"critic", "status", "disclose"},
+			[]string{"Mark triaged", "Assess viability", "Mark triaged saves your review decision", "Assess viability starts a model scan and uses tokens", earlyDiscloseCost},
 			[]string{"</i> Triage\n"}},
 		{"triaged with dependents", lib, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate", "minimize"},
 			[]string{"Draft disclosure", "Review and edit the generated draft", triagedCost},
