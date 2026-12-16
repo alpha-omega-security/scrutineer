@@ -361,7 +361,7 @@ Declaring `scrutineer.paths` replaces this skip list entirely: the skill sees on
 |---|---|
 | `freeform` or empty | Raw text on the scan row. No further parsing. |
 | `reflection` | Validated operational notes merged into `Repository.ThreatModel.reflection_notes`, with host-stamped triage, reflection scan, and source commit provenance. Reserved for the `reflect` skill. |
-| `findings` | Parsed into Finding rows with fingerprint dedupe against prior scans. An optional per-finding `dup_check` sentence (the agent's reasoning on why it is distinct from siblings filed under the same `scan_group`) is carried through for the dedup judge. |
+| `findings` | Parsed into Finding rows with fingerprint dedupe against prior scans. An optional per-finding `dup_check` sentence (the agent's reasoning on why it is distinct from siblings filed under the same `scan_group`) is carried through for the dedup judge. An optional per-finding `summary` paragraph is stored and shown under the title on the finding page. |
 | `repo_metadata` | Repository row fields (description, languages, license, stars, archived). |
 | `repo_overview` | Brief summary stored for other skills to read. |
 | `packages` | Package rows. |

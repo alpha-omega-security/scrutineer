@@ -20,6 +20,7 @@ var dedupEvidenceFields = []struct {
 }{
 	{"title", func(f *db.Finding) string { return f.Title }},
 	{"sinks", func(f *db.Finding) string { return f.Sinks }},
+	{"summary", func(f *db.Finding) string { return f.Summary }},
 	{"trace", func(f *db.Finding) string { return f.Trace }},
 	{"boundary", func(f *db.Finding) string { return f.Boundary }},
 	{"validation", func(f *db.Finding) string { return f.Validation }},

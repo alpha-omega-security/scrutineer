@@ -108,6 +108,30 @@ func TestToFindings_carriesDupCheck(t *testing.T) {
 	}
 }
 
+func TestToFindings_carriesSummary(t *testing.T) {
+	raw := []byte(`{
+	  "findings": [
+	    {"id": "F1", "title": "with summary", "severity": "Low", "location": "a.go:1",
+	     "summary": "In widget 1.2.0, Parse reads past its buffer."},
+	    {"id": "F2", "title": "without summary", "severity": "Low", "location": "b.go:1"}
+	  ]
+	}`)
+	rep, err := parseReport(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rep.toFindings(1, 1, "abc", "", "")
+	if len(got) != 2 {
+		t.Fatalf("got %d findings, want 2", len(got))
+	}
+	if got[0].Summary != "In widget 1.2.0, Parse reads past its buffer." {
+		t.Errorf("Summary = %q, want the emitted paragraph", got[0].Summary)
+	}
+	if got[1].Summary != "" {
+		t.Errorf("Summary = %q, want empty when the field is absent", got[1].Summary)
+	}
+}
+
 func TestToFindings_carriesReferences(t *testing.T) {
 	raw := []byte(`{
 	  "findings": [{

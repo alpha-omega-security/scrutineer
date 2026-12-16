@@ -377,6 +377,7 @@ func (s *Server) apiGetFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary := findingSummary(f)
+	summary["summary"] = f.Summary
 	summary["trace"] = f.Trace
 	summary["boundary"] = f.Boundary
 	summary["validation"] = f.Validation

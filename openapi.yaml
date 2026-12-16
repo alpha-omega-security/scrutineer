@@ -2026,6 +2026,7 @@ components:
         - type: object
           description: Adds the six-step narrative and the disclosure draft/routing fields.
           properties:
+            summary:          { type: string, description: "Four-sentence paragraph from security-deep-dive naming the affected package and entry point, the minimum conditions, the bug and the proof of concept result. Empty for findings from other skills and imports." }
             trace:            { type: string }
             boundary:         { type: string }
             validation:       { type: string }

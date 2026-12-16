@@ -349,7 +349,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | federation_claim_contacts | text | Peers that answered the outbound claim-check with a match when this finding was about to be reported, comma-joined as `<peer> (<contact>)`. Non-empty means the attempt was refused so the analyst coordinates first, and is itself the acknowledgement: the next attempt goes through. Cleared by any status change, so a claim never outlives the transition it was recorded for. See [interchange.md](interchange.md). |
 | federation_claim_at | datetime | When that claim-check ran. Cleared with `federation_claim_contacts`. |
 | assignee | text | Free-text. |
-| duplicate_of_id | integer, indexed | The canonical finding that `finding-dedup` merged this one into. Only meaningful while `status` is `duplicate`. Used to gather the duplicate's observations onto the canonical finding; zero for findings never merged. When the report names a `better_evidence_id` and the canonical is `new`, `enriched` or `triaged`, `finding-dedup` also copies that duplicate's report prose (title, sinks, trace, boundary, validation, reach and prior art, never the location) onto the canonical, logging each field to `finding_history` (analyst-edited fields are skipped). |
+| duplicate_of_id | integer, indexed | The canonical finding that `finding-dedup` merged this one into. Only meaningful while `status` is `duplicate`. Used to gather the duplicate's observations onto the canonical finding; zero for findings never merged. When the report names a `better_evidence_id` and the canonical is `new`, `enriched` or `triaged`, `finding-dedup` also copies that duplicate's report prose (title, sinks, summary, trace, boundary, validation, reach and prior art, never the location) onto the canonical, logging each field to `finding_history` (analyst-edited fields are skipped). |
 | suggested_fix | text | Unified diff from the `patch` skill that passed the applicability gate. Empty when no patch run or the gate rejected it. |
 | suggested_fix_commit | text | Sha the suggested_fix applies cleanly against. |
 | breaking_change | text | `breaking`, `non_breaking`, or `unknown`; verdict of the `breaking-change` skill on the suggested fix. Empty when the skill has not run. |
@@ -364,6 +364,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | novelty | text | Upstream novelty state from the bounded host-side history check and revalidate classification: `unfixed`, `fixed`, `unclear`, or `not_checked`. Indexed; empty before a novelty check has run. |
 | novelty_checked_commit | text | Repository HEAD compared with the finding's scanned commit by the latest novelty check. |
 | novelty_checked_at | datetime | When the latest novelty check ran. Null before the first check. |
+| summary | text | The audit agent's one-paragraph summary of four sentences: the affected package, version and entry point, the minimum conditions for a security bug, what the bug is, and the proof of concept result with the path it took and the operating system it ran on. Shown under the title on the finding page. Written by `security-deep-dive`, empty for findings from other skills and imports. |
 | trace | text | Step 1 prose. Markdown. |
 | boundary | text | Step 2. |
 | validation | text | Step 3: reproduction. |

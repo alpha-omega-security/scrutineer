@@ -858,6 +858,7 @@ func (w *Worker) reobserveFinding(existing, f *db.Finding, scan *db.Scan) error 
 			"rule":         f.Rule,
 			"anchor":       f.Anchor,
 			"instance":     f.Instance,
+			"summary":      f.Summary,
 			"trace":        f.Trace,
 			"boundary":     f.Boundary,
 			"validation":   f.Validation,

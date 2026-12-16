@@ -21,11 +21,11 @@ func betterEvidenceSetup(t *testing.T, headStatus db.FindingLifecycle) (*Worker,
 	scan, fs := setupDedupRepo(t, gdb, 2)
 	head, member := fs[0], fs[1]
 	gdb.Model(&head).Updates(map[string]any{
-		"status": headStatus, "title": "old title", "location": "a.c:1", "trace": "old trace",
+		"status": headStatus, "title": "old title", "location": "a.c:1", "summary": "old summary", "trace": "old trace",
 		"validation": "old poc", "prior_art": "old prior art", "severity": "Medium", "cwe": "CWE-79",
 	})
 	gdb.Model(&member).Updates(map[string]any{
-		"title": "clean title", "location": "b.c:9", "locations": "b.c:9\nb.c:10", "trace": "clear trace",
+		"title": "clean title", "location": "b.c:9", "locations": "b.c:9\nb.c:10", "summary": "clear summary", "trace": "clear trace",
 		"validation": "tiny poc", "prior_art": "matching prior art", "severity": "Critical", "cwe": "CWE-787",
 	})
 	gdb.First(&head, head.ID)
@@ -56,7 +56,7 @@ func reloadFinding(gdb *gorm.DB, id uint) db.Finding {
 func assertNotPromoted(t *testing.T, gdb *gorm.DB, head db.Finding) {
 	t.Helper()
 	got := reloadFinding(gdb, head.ID)
-	if got.Title != head.Title || got.Trace != head.Trace || got.Validation != head.Validation || got.Location != head.Location {
+	if got.Title != head.Title || got.Summary != head.Summary || got.Trace != head.Trace || got.Validation != head.Validation || got.Location != head.Location {
 		t.Errorf("head body changed: %+v", got)
 	}
 	var n int64
@@ -79,7 +79,7 @@ func TestParseFindingDedup_betterEvidencePromotesOntoCanonical(t *testing.T) {
 	if got.Status != db.FindingNew || got.Severity != "Medium" || got.CWE != "CWE-79" {
 		t.Errorf("assessment changed: status=%s severity=%s cwe=%s", got.Status, got.Severity, got.CWE)
 	}
-	if got.Title != "clean title" || got.Trace != "clear trace" || got.Validation != "tiny poc" ||
+	if got.Title != "clean title" || got.Summary != "clear summary" || got.Trace != "clear trace" || got.Validation != "tiny poc" ||
 		got.PriorArt != "matching prior art" {
 		t.Errorf("body not promoted: %+v", got)
 	}

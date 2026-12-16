@@ -192,6 +192,8 @@ type scanFinding struct {
 
 	References []scanReference `json:"references"`
 
+	Summary string `json:"summary"`
+
 	// Per-step markdown (security-deep-dive schema)
 	Trace         string `json:"trace"`
 	Boundary      string `json:"boundary"`
@@ -205,8 +207,7 @@ type scanFinding struct {
 	// distinct from the siblings already filed under the same scan_group.
 	DupCheck string `json:"dup_check"`
 
-	// Legacy fields (old schema)
-	Summary string `json:"summary"`
+	// Legacy field (old schema)
 	Details string `json:"details"`
 }
 
@@ -285,6 +286,7 @@ func (f scanFinding) toFinding(scanID, repoID uint, commit, subPath, model strin
 		Rule:         findingnorm.Rule(f.Rule),
 		Anchor:       findingnorm.Anchor(f.Anchor),
 		Instance:     findingnorm.Instance(f.Instance),
+		Summary:      f.Summary,
 		Trace:        f.Trace,
 		Boundary:     f.Boundary,
 		Validation:   f.Validation,
