@@ -24,10 +24,10 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/yuin/goldmark/v2 v2.1.16
+	github.com/yuin/goldmark/v2 v2.1.17
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	gorm.io/driver/postgres v1.6.3
