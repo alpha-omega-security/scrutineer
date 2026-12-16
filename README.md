@@ -1,6 +1,6 @@
 # scrutineer
 
-A local tool for scanning open source repositories for security vulnerabilities and managing the disclosure process. Add a repo by URL and scrutineer runs a pipeline of [agent skills](docs/skills.md) inside a container, then presents the results in a web interface for triage, maintainer identification and disclosure tracking. The default backend is Claude Code; [Codex](docs/codex.md), [OpenCode](docs/opencode.md) and [GitHub Copilot CLI](docs/copilot.md) are also supported.
+A local tool for scanning open source repositories for security vulnerabilities and managing the disclosure process. Add a repo by URL and scrutineer runs a pipeline of [agent skills](docs/skills.md) inside a container, then presents the results in a web interface for triage, maintainer identification and disclosure tracking. The default backend is Claude Code; [Codex](docs/codex.md), [OpenCode](docs/opencode.md), [GitHub Copilot CLI](docs/copilot.md) and [Antigravity CLI](docs/antigravity.md) are also supported.
 
 ## Features
 
@@ -71,6 +71,7 @@ Read [threatmodel.md](threatmodel.md) for isolation limits and [running.md](docs
 - [docs/codex.md](docs/codex.md) -- the codex backend: what differs from claude, sandbox interaction, adding another backend
 - [docs/opencode.md](docs/opencode.md) -- OpenCode provider credentials, images, auth state, readiness, and egress
 - [docs/copilot.md](docs/copilot.md) -- the copilot backend: GitHub token credential handling and egress
+- [docs/antigravity.md](docs/antigravity.md) -- the antigravity backend: Gemini API key, argv mapping, state directory and egress
 - [docs/podman.md](docs/podman.md) -- security model and known gaps for the podman / rootless runtime (sandbox isolation, hardened-mode verification)
 - [docs/egress-sidecar.md](docs/egress-sidecar.md) -- operator validation checklist for the rootless `--hardened` egress proxy sidecar
 - [docs/model-proxy.md](docs/model-proxy.md) -- keeping `ANTHROPIC_API_KEY` off scan containers with the host-side model API proxy

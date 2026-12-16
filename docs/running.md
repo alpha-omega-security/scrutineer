@@ -1,6 +1,6 @@
 # Running Scrutineer
 
-Scrutineer normally runs on the host and uses an external container runtime for scans. See the [quick start](../README.md#quick-start) for the default installation and first scan, or select the [Codex](codex.md), [OpenCode](opencode.md), or [Copilot](copilot.md) backend for its credentials and configuration.
+Scrutineer normally runs on the host and uses an external container runtime for scans. See the [quick start](../README.md#quick-start) for the default installation and first scan, or select the [Codex](codex.md), [OpenCode](opencode.md), [Copilot](copilot.md), or [Antigravity](antigravity.md) backend for its credentials and configuration.
 
 ## Installation
 
@@ -139,7 +139,7 @@ Or with a Claude Code OAuth token instead of an API key:
       -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-... \
       scrutineer
 
-For codex or opencode, pass `-e CODEX_API_KEY=...` / `-e OPENAI_API_KEY=...` (or `ANTHROPIC_API_KEY` for opencode with an Anthropic model) and add `-backend codex` / `-backend opencode` to the command. For copilot, pass `-e GH_TOKEN=...` (a fine-grained PAT or `gh auth token` value; classic `ghp_` PATs are rejected by Copilot CLI) and add `-backend copilot`.
+For codex or opencode, pass `-e CODEX_API_KEY=...` / `-e OPENAI_API_KEY=...` (or `ANTHROPIC_API_KEY` for opencode with an Anthropic model) and add `-backend codex` / `-backend opencode` to the command. For copilot, pass `-e GH_TOKEN=...` (a fine-grained PAT or `gh auth token` value; classic `ghp_` PATs are rejected by Copilot CLI) and add `-backend copilot`. For antigravity, pass `-e GEMINI_API_KEY=...` and add `-backend antigravity`.
 
 Always bind to `127.0.0.1`: the operator token is the only credential on the UI, so binding to `0.0.0.0` leaves your findings database one leaked token away from anyone on the network. The first-run login link is in `docker logs`, and `docker exec <container> cat /data/operator-token` prints the token later.
 
