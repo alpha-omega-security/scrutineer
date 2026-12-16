@@ -9,11 +9,13 @@ The complete method, path, parameter, request, and response definitions are in t
 | Surface | Intended caller | Access rule |
 |---|---|---|
 | `/api/*` | A skill running inside an active scan | Per-scan bearer token |
-| Browser UI, `/api/v1/*` | The operator, through a browser or host-side scripts | Operator token as a cookie or bearer, plus the loopback Host check |
-| `/claim-check` | A federation peer through an operator-configured reverse proxy | No bearer token; disabled by default and loopback-only without a proxy |
-| `/api/openapi.yaml` | Host-side discovery or a running skill | Loopback access without a token, otherwise a per-scan bearer token |
+| Browser UI, `/api/v1/*` | The operator, through a browser or host-side scripts | Operator token as a cookie or bearer, plus the Host check (loopback or `allowed_hosts`) |
+| `/claim-check` | A federation peer through an operator-configured reverse proxy | No bearer token; disabled by default and limited to a loopback or `allowed_hosts` Host without a proxy |
+| `/api/openapi.yaml` | Host-side discovery or a running skill | Loopback or `allowed_hosts` Host without a token, otherwise a per-scan bearer token |
 
 Scrutineer normally listens on loopback. The Host checks described below are a defence against DNS rebinding, not a replacement for authentication: any non-browser client can send `Host: 127.0.0.1`, so the operator token is what keeps the browser UI and `/api/v1/*` closed to other callers. Do not publish them directly.
+
+To reach them through a reverse proxy, list the hostname the proxy forwards in `allowed_hosts` in the config file. Entries are exact hostnames or IP literals compared with the request's `Host` without its port, and every other `Host` is still refused. There are no wildcards or CIDR ranges, because the list names what the browser may call Scrutineer, not which networks may connect: restrict client networks at the proxy or the firewall. A listed name still needs the operator token, and since the cookie is scoped to the hostname that set it, open the logged `/login?token=...` path under the proxy's hostname. The scan-token routes under `/api/*` never check the `Host`, so the list does not affect them. A proxy on the same host can keep the loopback `addr`.
 
 ## Skill API: `/api/*`
 
@@ -44,7 +46,7 @@ The skill API lets an active skill read repository context and prior scan data, 
 
 ## Operator API: `/api/v1/*`
 
-The `/api/v1` surface is for commands running on the Scrutineer host. It passes through the same security middleware as the browser UI: it rejects a request whose `Host` is not `127.0.0.1`, `localhost`, or `::1` (with or without a port), and it requires the operator token. A scan bearer token is not accepted here. Browser POST requests through this middleware also check `Sec-Fetch-Site`; non-browser clients such as `curl` do not send that header.
+The `/api/v1` surface is for commands running on the Scrutineer host. It passes through the same security middleware as the browser UI: it rejects a request whose `Host` is not `127.0.0.1`, `localhost`, `::1` or an `allowed_hosts` entry (with or without a port), and it requires the operator token. A scan bearer token is not accepted here. Browser POST requests through this middleware also check `Sec-Fetch-Site`; non-browser clients such as `curl` do not send that header.
 
 On first run Scrutineer generates the operator token, writes it to `<data>/operator-token` (mode `0600`), and logs a `/login?token=...` link. Every later start logs the same link along with the absolute path of the file, so a browser that has lost its cookie can sign in again from the latest log line, and scripts can read the file. Opening the link sets an `HttpOnly`, `SameSite=Strict` cookie for the browser UI, named `operator-` plus a short hash of the token, so two instances on `127.0.0.1` with different ports do not overwrite each other's cookie. Cookies set on `127.0.0.1` are not sent to `localhost`, so use the same hostname the link uses. Deleting the file and restarting rotates the token and signs every browser out.
 
@@ -81,7 +83,7 @@ See [Federation interchange](interchange.md#claim-check-endpoint) for the hash c
 
 The repository copy of [`openapi.yaml`](../openapi.yaml) is authoritative and is also embedded in the binary. A running server exposes that copy at `GET /api/openapi.yaml` under two access rules:
 
-- A host-side caller using a loopback Host may fetch it without credentials.
+- A host-side caller using a loopback or `allowed_hosts` Host may fetch it without credentials.
 - A skill whose container-facing API hostname is not loopback must send its active scan bearer token.
 
 This hybrid rule applies only to OpenAPI discovery. It does not make the rest of `/api/*` available without a token or the rest of `/api/v1/*` available to a container token.

@@ -12,6 +12,19 @@
 # Listen address for the web UI + skill API.
 # addr: 127.0.0.1:8080
 
+# Hostnames and IP literals accepted in the Host header alongside 127.0.0.1,
+# localhost and ::1. That check is the defence against DNS rebinding, so list
+# only names whose DNS you control, such as the one a reverse proxy forwards.
+# Entries match the Host exactly, without its port: no wildcards, no CIDR
+# ranges. A listed Host opens the browser UI, /claim-check and the /api/v1
+# export, import and delete endpoints, which still require the operator
+# token. The skill API under /api/ never checks the Host and is unaffected.
+# This does not change which interfaces listen: a proxy on this host can keep
+# the loopback addr above, while anything connecting from another machine
+# needs a non-loopback addr. Setting it silences the non-loopback addr warning.
+# allowed_hosts:
+#   - scrutineer.internal
+
 # Where scan workspaces and (for the default sqlite backend) the database
 # file live.
 # data: ./data

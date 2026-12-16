@@ -42,7 +42,7 @@ type claimCheckIndex struct {
 // contact. Non-POST requests and instances without federation_salt
 // answer a plain 404, so a non-federated instance is indistinguishable
 // from one without the endpoint. Like the rest of the UI it sits behind
-// the loopback Host check; exposing it to peers is a reverse-proxy
+// the Host check; exposing it to peers is a reverse-proxy
 // decision documented in docs/interchange.md.
 func (s *Server) claimCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.FederationSalt == "" {

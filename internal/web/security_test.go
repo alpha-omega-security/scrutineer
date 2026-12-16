@@ -12,7 +12,7 @@ func TestSecurityHeadersRejectsBadHost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := securityHeaders(inner)
+	h := (&Server{}).securityHeaders(inner)
 
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Host = "evil.example:8080"
@@ -27,7 +27,7 @@ func TestSecurityHeadersAllowsLocalhost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := securityHeaders(inner)
+	h := (&Server{}).securityHeaders(inner)
 
 	for _, host := range []string{
 		"127.0.0.1:8080", "localhost:8080", "[::1]:8080",
@@ -43,11 +43,41 @@ func TestSecurityHeadersAllowsLocalhost(t *testing.T) {
 	}
 }
 
+// allowed_hosts entries match the port-stripped Host exactly, whatever its
+// case or IPv6 notation, and leave every other non-loopback Host refused.
+func TestSecurityHeadersAllowedHosts(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	h := (&Server{AllowedHosts: []string{"scrutineer.internal", "10.0.0.5", "fd00:0:0::5"}}).securityHeaders(inner)
+
+	for host, want := range map[string]int{
+		"scrutineer.internal":              http.StatusOK,
+		"Scrutineer.Internal:443":          http.StatusOK,
+		"10.0.0.5:8080":                    http.StatusOK,
+		"[fd00::5]:8080":                   http.StatusOK,
+		"127.0.0.1:8080":                   http.StatusOK,
+		"evil.example":                     http.StatusForbidden,
+		"scrutineer.internal.evil.example": http.StatusForbidden,
+		"internal":                         http.StatusForbidden,
+		"10.0.0.6:8080":                    http.StatusForbidden,
+		"[fd00::6]:8080":                   http.StatusForbidden,
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("host %q: got %d, want %d", host, w.Code, want)
+		}
+	}
+}
+
 func TestSecurityHeadersRejectsCrossSitePost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := securityHeaders(inner)
+	h := (&Server{}).securityHeaders(inner)
 
 	r := httptest.NewRequest("POST", "/repositories", nil)
 	r.Host = testHost
@@ -63,7 +93,7 @@ func TestSecurityHeadersAllowsSameOriginPost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	h := securityHeaders(inner)
+	h := (&Server{}).securityHeaders(inner)
 
 	r := httptest.NewRequest("POST", "/repositories", nil)
 	r.Host = testHost
