@@ -22,7 +22,7 @@ Zero-cost rows are retained in the normal usage totals but excluded from correla
 
 ## Rate limits and quotas
 
-Large batches pause automatically at an account-level rate limit or quota wall. When claude-code is running on a subscription token it emits a `rate_limit_event` carrying the reset time. Scrutineer re-queues the paused batch after that reset; API-key accounts and the codex/opencode/copilot/antigravity backends report the error without a reset time, so those batches stay paused for manual resume from the `/usage` page, which also shows the most recent per-window status.
+Large batches pause automatically at an account-level rate limit or quota wall. When claude-code is running on a subscription token it emits a `rate_limit_event` carrying the reset time, and scrutineer re-queues the paused batch after that reset; API-key accounts and the codex/opencode/copilot/antigravity backends report the error without a reset time, so those batches stay paused for manual resume from the `/usage` page, which also shows the most recent per-window status.
 
 Set `downgrade_on_overage: true` to use the mid model tier for new max/high-tier scans while a Claude subscription reports paid overage. Scrutineer reports the downgrade in the log, on the Scans page and on `/usage`; the configured tiers apply again when overage clears. `pause_on_overage` takes precedence over downgrading.
 

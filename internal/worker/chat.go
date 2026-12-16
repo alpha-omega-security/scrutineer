@@ -17,9 +17,10 @@ import (
 // chatAllowedTools is the read-only tool set a chat turn asks for: the agent
 // reads and searches the clone and the staged findings snapshot but does not
 // write, edit, or run shell commands. buildClaudeArgs appends the
-// harness's own Skill tool. Only claude enforces this list; on codex and
-// opencode the same restriction is stated in the prompt and backed by the
-// container, as it is for scans.
+// harness's own Skill tool. Only claude enforces this list; on codex,
+// opencode and antigravity the same restriction is stated in the prompt and
+// backed by the container, as it is for scans. The conversation's working copy
+// stays writable on those backends (see docs/antigravity.md).
 const chatAllowedTools = "Read,Grep,Glob"
 
 // chatSnapshotFile is the workspace-relative read-only snapshot of what

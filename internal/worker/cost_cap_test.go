@@ -542,3 +542,41 @@ func TestCostGuard_unpricedWarningPrefersEventModel(t *testing.T) {
 		t.Fatalf("warning = %q, want the model the event reported", text)
 	}
 }
+
+// TestDoSkill_costCapFinalizeIsTimeBounded covers backends that ignore
+// MaxTurns: the finalize turn still ends at costCapFinalizeTimeout and the
+// scan keeps its earlier partial report.
+func TestDoSkill_costCapFinalizeIsTimeBounded(t *testing.T) {
+	orig := costCapFinalizeTimeout
+	costCapFinalizeTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { costCapFinalizeTimeout = orig })
+
+	w, scan := costCapFixture(t, 1.0)
+	first := blockUntilCapped("sess-1")
+	hadDeadline := false
+	runner := &capRunner{
+		first: func(ctx context.Context, emit func(Event)) (SkillResult, error) {
+			_, err := first(ctx, emit)
+			return SkillResult{Report: `{"partial":"yes"}`}, err
+		},
+		// A finalize turn that never stops on its own, like a backend
+		// ignoring MaxTurns.
+		next: func(ctx context.Context, _ SkillJob, _ func(Event)) (SkillResult, error) {
+			_, hadDeadline = ctx.Deadline()
+			<-ctx.Done()
+			return SkillResult{}, ctx.Err()
+		},
+	}
+	w.Runner = runner
+	got := runCapScan(t, w, scan)
+
+	if !hadDeadline {
+		t.Error("finalize turn ran without a deadline")
+	}
+	if got.Status != db.ScanDone || !got.CostCapped {
+		t.Errorf("status %s capped %v", got.Status, got.CostCapped)
+	}
+	if got.Report != `{"partial":"yes"}` {
+		t.Errorf("report %q, want the earlier partial report", got.Report)
+	}
+}

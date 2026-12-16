@@ -69,16 +69,27 @@ thinking level. Scrutineer does not rewrite the value for this backend.
 `agy` has no turn cap, so `-max-turns` is ignored, as it is for codex and
 opencode.
 
-`--conversation <id>` is appended only when a retry resumes the previous
-session. That needs a failed or cost-capped scan that captured a session and
-ran on the same backend. Other retries start fresh, including retries of
-cancelled scans and of scans that ran on a different backend.
+`--conversation <id>` is appended whenever a run continues a captured session.
+On a first scan that happens for its own follow-up turns: schema repair, the
+refusal audit and the finalize turn after a cost cap. A retry resumes only a
+failed or cost-capped scan that captured a session and ran on the same
+backend. Other retries start fresh, including retries of cancelled scans and
+of scans that ran on a different backend.
+
+`agy` ignores the turn cap, so the finalize turn after a cost cap relies on a
+10 minute wall-time bound that applies on every backend.
 
 ## State
 
 `agy` keeps its conversations under `$HOME/.gemini` and has no variable to
 relocate them. The harness therefore sets `HOME` to the per-scan state dir
 (bind-mounted at `/harness-state`), so conversations survive for resume.
+
+This moves more than conversations. The other backends run with `HOME=/tmp` on
+the 256 MiB noexec tmpfs and relocate only their own state dir. On
+antigravity the whole of `HOME` is the host bind mount, so tool caches and
+dotfiles a run writes under `~` go to host disk with no size cap. They are
+still there when a retry resumes the session.
 
 ## Egress
 
@@ -98,6 +109,14 @@ stream-json` events onto the scan log. Lines it does not recognise pass
 through as raw text so a CLI update remains visible. Each invocation is
 reported as a single turn. Cost is estimated from token usage with the
 harness price table rather than reported by the CLI.
+
+Chat asks for read-only tools (Read, Grep, Glob), but only the claude backend
+enforces that list. On antigravity, as on codex and opencode, the restriction
+is stated in the prompt and backed by the container. `agy` runs with
+`--dangerously-skip-permissions`, so content in a repository that steers the
+agent could still write to the conversation's saved working copy, which later
+turns read. Keep that in mind before using chat on untrusted repositories with
+this backend.
 
 ## See also
 

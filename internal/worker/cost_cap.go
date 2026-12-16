@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"scrutineer/internal/coverage"
 	"scrutineer/internal/db"
@@ -18,6 +19,12 @@ var errCostCapped = errors.New("cost cap reached")
 // costCapFinalizeMaxTurns bounds the short resume turn that asks the agent to
 // write its report after the cap tripped.
 const costCapFinalizeMaxTurns = 3
+
+// costCapFinalizeTimeout also bounds the finalize turn in wall time. Codex,
+// OpenCode and Antigravity ignore MaxTurns, so the turn cap alone would leave
+// their finalize spend limited only by the scan timeout. A var so tests can
+// shorten it.
+var costCapFinalizeTimeout = 10 * time.Minute
 
 // costGuard watches a run's event stream and cancels the run context once the
 // estimated spend reaches the scan cap or the group cap. scan.CostUSD only
@@ -241,7 +248,8 @@ func (w *Worker) finishCostCappedRun(ctx context.Context, skill *db.Skill, scan 
 
 // finalizeCostCapped resumes the session for a short turn so the agent writes
 // its output file, returning the report to use. The finalize turn is not cost
-// checked, its spend is bounded by costCapFinalizeMaxTurns.
+// checked. Its spend is bounded by costCapFinalizeMaxTurns where the backend
+// honours a turn cap and by costCapFinalizeTimeout everywhere.
 func (w *Worker) finalizeCostCapped(ctx context.Context, skill *db.Skill, scan *db.Scan, sj SkillJob, report string, emit func(Event)) string {
 	if scan.SessionID == "" {
 		emit(Event{Kind: KindText, Text: "cost cap: no session to resume; using the partial report as-is"})
@@ -251,7 +259,9 @@ func (w *Worker) finalizeCostCapped(ctx context.Context, skill *db.Skill, scan *
 	job.ResumeSessionID = scan.SessionID
 	job.ResumePrompt = costCapPrompt(skill)
 	job.MaxTurns = costCapFinalizeMaxTurns
-	res, err := w.Runner.RunSkill(ctx, job, emit)
+	finalizeCtx, cancel := context.WithTimeout(ctx, costCapFinalizeTimeout)
+	defer cancel()
+	res, err := w.Runner.RunSkill(finalizeCtx, job, emit)
 	w.applySkillResult(scan, res)
 	if res.Report != "" {
 		return res.Report

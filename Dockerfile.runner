@@ -205,8 +205,7 @@ RUN set -eux; \
 
 # Antigravity CLI (-backend antigravity). The glibc tarball contains a single
 # `antigravity` binary, installed as `agy` because that is the name the
-# harness execs. The release tag has no "v" prefix. The harness moves HOME to
-# the per-scan state dir, where agy keeps its conversations.
+# harness execs. The release tag has no "v" prefix.
 RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) agyarch=x64;   lock="${ANTIGRAVITY_AMD64_LOCK}" ;; \
