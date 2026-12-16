@@ -337,3 +337,37 @@ func TestThreatModelScanStagesOSSScannerThroughDoSkill(t *testing.T) {
 		t.Fatalf("runner not invoked, status=%s: %s", scan.Status, scan.Error)
 	}
 }
+
+// A verify scan whose Dockerfile cannot be built still gets the staged copy as
+// guidance. The failure is reported in the scan log and the scan goes on.
+func TestStageOSSScannerVerifyBuildFailureKeepsGuidance(t *testing.T) {
+	work := t.TempDir()
+	w := ossWorker(ossFixtureRegistry(t), nil)
+	w.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	w.DockerfileBuilder = &DockerfileBuilder{Runtime: ContainerRuntime{Bin: runtimePodman, Version: "6.2.0"}}
+	var logged []string
+	emit := func(e Event) { logged = append(logged, e.Text) }
+	got := w.stageOSSScanner(t.Context(), work, ossScan(), &db.Skill{Name: verifySkillName}, emit)
+	if got == nil || got.DockerfileFile != "oss_scanner/Dockerfile" {
+		t.Fatalf("staged = %+v, want the Dockerfile as guidance", got)
+	}
+	if !strings.Contains(strings.Join(logged, "\n"), "Dockerfile build failed, verify reads it as guidance") {
+		t.Fatalf("build failure not reported: %q", logged)
+	}
+}
+
+// Only verify builds the Dockerfile. threat-model stages it too but never
+// reaches the builder.
+func TestStageOSSScannerThreatModelDoesNotBuild(t *testing.T) {
+	work := t.TempDir()
+	w := ossWorker(ossFixtureRegistry(t), nil)
+	w.DockerfileBuilder = &DockerfileBuilder{Runtime: ContainerRuntime{Bin: runtimePodman}}
+	var logged []string
+	emit := func(e Event) { logged = append(logged, e.Text) }
+	if got := w.stageOSSScanner(t.Context(), work, ossScan(), &db.Skill{Name: threatModelSkillName}, emit); got == nil {
+		t.Fatal("nothing staged")
+	}
+	if strings.Contains(strings.Join(logged, "\n"), "Dockerfile build") {
+		t.Fatalf("threat-model reached the builder: %q", logged)
+	}
+}

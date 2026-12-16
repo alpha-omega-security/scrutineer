@@ -1996,6 +1996,31 @@ func TestOSSScannerRegistry(t *testing.T) {
 	}
 }
 
+// The Dockerfile build stays off unless oss_scanner_build is set, the lookup is
+// on and scans run in containers on a runtime that can build.
+func TestOSSScannerBuilder(t *testing.T) {
+	off, on := false, true
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	podman := worker.ContainerRunner{Runtime: worker.ContainerRuntime{Bin: "podman", Version: "6.2.0"}}
+	tests := []struct {
+		name   string
+		cfg    *config.Config
+		runner worker.SkillRunner
+	}{
+		{"nil config", nil, worker.ContainerRunner{}},
+		{"default", &config.Config{}, worker.ContainerRunner{}},
+		{"lookup off", &config.Config{OSSScanner: &off, OSSScannerBuild: &on}, worker.ContainerRunner{}},
+		{"no container", &config.Config{OSSScannerBuild: &on}, worker.LocalClaude{}},
+		{"podman", &config.Config{OSSScannerBuild: &on}, podman},
+		{"podman behind host skills", &config.Config{OSSScannerBuild: &on}, worker.HostSplitRunner{Container: podman}},
+	}
+	for _, tt := range tests {
+		if got := ossScannerBuilder(tt.cfg, tt.runner, log); got != nil {
+			t.Errorf("%s: builder = %+v, want nil", tt.name, got)
+		}
+	}
+}
+
 func TestPackageRepositorySettings_WritesUnderDataDir(t *testing.T) {
 	dataDir := t.TempDir()
 	cfg := &config.Config{PackageRepositories: config.PackageRepositories{RubyGems: "https://gems.example.org/"}}

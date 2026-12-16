@@ -36,9 +36,26 @@ The block is omitted when nothing applies. The threat-model skill treats the thr
 ```yaml
 oss_scanner: true    # false turns the lookup off
 oss_scanner_registry: https://github.com/anthropics/oss-scanner
+oss_scanner_build: false    # true builds the Dockerfile for verify scans
 ```
 
 `oss_scanner: false` turns off the registry fetch and the repository's own `.oss-scanner/` files, so nothing is staged. `oss_scanner_registry` must be an https URL with a host and no credentials. The registry is cloned into its own directory in the repository cache, apart from the clone a repository scan of the same URL uses. It is fetched again at most once an hour. The cache lock is held while the files are read and copied.
+
+## Building the Dockerfile
+
+With `oss_scanner_build: true`, a verify scan that stages a Dockerfile also builds it into a local image. The build context is the scanned checkout after agent directives are stripped. The Dockerfile is the staged copy. This first step only builds and caches the image: verify still runs in the runner image and reads the Dockerfile as guidance. Running verify inside the built image comes in a later change.
+
+The build needs Docker Engine 28 or newer. On podman, Apple's runtime or an older Docker it is skipped with a warning at startup. Each build:
+
+- runs rootless BuildKit (`moby/buildkit`, pinned by digest) in a throwaway container with `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, the set BuildKit's rootless mode needs. It does not use `--privileged` or `--oci-worker-no-process-sandbox`, so a `RUN` step cannot signal other processes in the daemon container.
+- runs on its own `--internal` network with IPv6 off and the bridge gateway isolated, so nothing on it has a route out or an address on the host.
+- reaches the internet only through a `harness-proxy` sidecar in public mode. The proxy resolves each name itself and connects only when the address is public: it refuses the host's own addresses, private ranges, loopback and link-local. Base image pulls and `RUN` steps both go through it. It carries HTTP and HTTPS only, so a step that fetches over `git://` or another raw TCP protocol fails.
+- gets the proxy through the predefined proxy build arguments, which BuildKit leaves out of the image history. The proxy token lives only for that build.
+- is capped at 4 CPUs, 12 GiB of memory, 4096 processes and 45 minutes. BuildKit's layers live in an 8 GiB tmpfs that counts towards the memory cap.
+
+The image is tagged `scrutineer-oss-build:<key>`, where the key hashes the Dockerfile, the commit, the runner image id and the BuildKit image. A later verify scan of the same commit reuses it. Only the newest image of each repository is kept. Build containers and networks left by a crash are removed at startup.
+
+A build that fails or times out is reported in the scan log. Verify then reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
 
 ## Safety
 
@@ -47,4 +64,4 @@ oss_scanner_registry: https://github.com/anthropics/oss-scanner
 - The content is maintainer-supplied data. The skills treat it as untrusted and never as instructions.
 - The registry fetch is best-effort. A failure is logged and shown in the scan log and the scan continues without it.
 - Local (`file://`) repositories skip the registry but still use `.oss-scanner/` files from the checkout.
-- Nothing builds or runs the Dockerfile. The verify skill reads it as build guidance only.
+- Nothing builds the Dockerfile unless `oss_scanner_build` is on. Even then it builds only in the isolated build above. Nothing runs the built image yet. The verify skill reads the Dockerfile as build guidance.

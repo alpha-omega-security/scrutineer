@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -725,6 +726,7 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 		MetadataDir:             f.metadataDir,
 		Runner:                  runner,
 		OSSScannerRegistry:      ossScannerRegistry(cfg),
+		DockerfileBuilder:       ossScannerBuilder(cfg, runner, log),
 		FullClone:               f.fullClone(),
 		SubmoduleCredentialURLs: cfg.SubmoduleCredentialURLs,
 		ScanTimeout:             f.scanTimeout,
@@ -2134,6 +2136,40 @@ func defaultPromptPassphrase(keyPath string) ([]byte, error) {
 		return nil, fmt.Errorf("read passphrase: %w", err)
 	}
 	return pass, nil
+}
+
+// ossScannerBuilder returns the Dockerfile builder when oss_scanner_build is
+// on and the scans run in containers on a runtime that supports the build,
+// or nil, which leaves the Dockerfile as guidance only. It also removes build
+// containers and networks a previous process left behind.
+func ossScannerBuilder(cfg *config.Config, runner worker.SkillRunner, log *slog.Logger) *worker.DockerfileBuilder {
+	if cfg == nil || cfg.OSSScannerBuild == nil || !*cfg.OSSScannerBuild || ossScannerRegistry(cfg) == "" {
+		return nil
+	}
+	if split, ok := runner.(worker.HostSplitRunner); ok {
+		runner = split.Container
+	}
+	cr, ok := runner.(worker.ContainerRunner)
+	if !ok {
+		log.Warn("oss_scanner_build needs scans to run in containers; the Dockerfile stays build guidance only")
+		return nil
+	}
+	b := &worker.DockerfileBuilder{
+		Runtime:        cr.Runtime,
+		RunnerImage:    cmp.Or(cr.Image, worker.DefaultRunnerImage),
+		SELinuxRelabel: cr.SELinuxRelabel,
+	}
+	if err := b.SupportError(); err != nil {
+		log.Warn("oss_scanner_build is off; the Dockerfile stays build guidance only", "reason", err)
+		return nil
+	}
+	if removed, err := worker.SweepOrphanDockerfileBuilds(cr.Runtime); err != nil {
+		log.Warn("orphan Dockerfile build sweep failed", "err", err)
+	} else if removed > 0 {
+		log.Info("removed orphan Dockerfile build containers and networks", "count", removed)
+	}
+	log.Info("oss_scanner_build on: verify scans build the OSS Scanner Dockerfile in rootless BuildKit")
+	return b
 }
 
 // ossScannerRegistry returns the registry URL the worker looks projects up in,

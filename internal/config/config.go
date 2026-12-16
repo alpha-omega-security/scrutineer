@@ -217,6 +217,11 @@ type Config struct {
 	// OSSScannerRegistry overrides the registry git URL. Empty uses
 	// ossscanner.DefaultRegistryURL.
 	OSSScannerRegistry string `yaml:"oss_scanner_registry"`
+	// OSSScannerBuild builds the maintainer Dockerfile a verify scan stages,
+	// in rootless BuildKit on an isolated network with public internet access
+	// through the egress proxy. Nil or false (the default) leaves the
+	// Dockerfile as build guidance only.
+	OSSScannerBuild *bool `yaml:"oss_scanner_build"`
 	// Database selects the persistence backend. When omitted, scrutineer
 	// keeps an embedded SQLite database file inside the data directory (the
 	// historical behaviour). Set driver: postgres with a dsn to point at an

@@ -1,0 +1,72 @@
+package worker
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alpha-omega-security/harness/container"
+)
+
+// The RUN steps check the isolation from inside the build: packages install
+// through the proxy, link-local is refused through it, nothing leaves without
+// it and a public host is reachable through it.
+const isolationCheckDockerfile = `FROM alpine:3.22
+RUN apk add --no-cache curl
+RUN if curl -fsS -m 5 http://169.254.169.254/; then echo "link-local reached through the proxy"; exit 1; fi
+RUN if curl -fsS -m 5 --noproxy '*' -o /dev/null https://example.com/; then echo "reached the internet without the proxy"; exit 1; fi
+RUN curl -fsS -o /fetched https://example.com/ && test -s /fetched
+COPY marker.txt /marker.txt
+`
+
+func TestIntegration_DockerfileBuild(t *testing.T) {
+	image := os.Getenv("SCRUTINEER_TEST_RUNNER_IMAGE")
+	if image == "" {
+		t.Skip("set SCRUTINEER_TEST_RUNNER_IMAGE to run the Dockerfile build integration")
+	}
+	rt, ok := container.DetectRuntime("docker")
+	if !ok {
+		t.Skip("docker is unavailable")
+	}
+	b := &DockerfileBuilder{Runtime: rt, RunnerImage: image}
+	if err := b.SupportError(); err != nil {
+		t.Skip(err)
+	}
+
+	src := t.TempDir()
+	writeOSSFile(t, src, "marker.txt", "from the checkout\n")
+	dockerfileDir := t.TempDir()
+	writeOSSFile(t, dockerfileDir, "Dockerfile", isolationCheckDockerfile)
+	req := DockerfileBuildRequest{
+		RepositoryID:  4242,
+		Commit:        "integration-" + filepath.Base(src),
+		ContextDir:    src,
+		DockerfileDir: dockerfileDir,
+		Dockerfile:    []byte(isolationCheckDockerfile),
+	}
+	var logged []string
+	emit := func(e Event) { logged = append(logged, e.Text) }
+	tag, err := b.Build(t.Context(), req, emit)
+	if err != nil {
+		t.Fatalf("build: %v\nlog: %s", err, strings.Join(logged, "\n"))
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", "--", tag).Run() })
+
+	out, err := exec.Command("docker", "run", "--rm", "--", tag, "cat", "/marker.txt").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "from the checkout" {
+		t.Fatalf("built image marker = %q, %v", out, err)
+	}
+
+	logged = nil
+	again, err := b.Build(t.Context(), req, emit)
+	if err != nil || again != tag || !strings.Contains(strings.Join(logged, "\n"), "reusing image") {
+		t.Fatalf("second build = %q, %v, log %q; want the cached image", again, err, logged)
+	}
+
+	leftovers, _ := exec.Command("docker", "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}").Output()
+	if names := buildResourceNames(leftovers); len(names) > 0 {
+		t.Fatalf("build left containers behind: %v", names)
+	}
+}

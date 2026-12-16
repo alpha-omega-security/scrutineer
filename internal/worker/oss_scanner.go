@@ -168,7 +168,37 @@ func (w *Worker) stageOSSScanner(
 		f.record(out, w.copyOSSScannerFile(workRoot, registryRoot, srcRoot, f, enrollment, emit))
 	}
 	emit(Event{Kind: KindText, Text: ossScannerSummary(enrollment, files)})
+	if skill.Name == verifySkillName && out.DockerfileFile != "" {
+		w.buildOSSScannerDockerfile(ctx, workRoot, srcRoot, out.DockerfileFile, scan, emit)
+	}
 	return out
+}
+
+// buildOSSScannerDockerfile builds the staged Dockerfile against the checkout
+// when oss_scanner_build is on. It never fails the scan: on any error verify
+// reads the Dockerfile as guidance, as it does without the build.
+func (w *Worker) buildOSSScannerDockerfile(
+	ctx context.Context, workRoot, srcRoot, rel string, scan *db.Scan, emit func(Event),
+) {
+	if w.DockerfileBuilder == nil {
+		return
+	}
+	staged := filepath.Join(workRoot, filepath.FromSlash(rel))
+	dockerfile, err := os.ReadFile(staged)
+	if err != nil {
+		w.ossScannerWarn(emit, "could not read the staged Dockerfile for the build", err)
+		return
+	}
+	_, err = w.DockerfileBuilder.Build(ctx, DockerfileBuildRequest{
+		RepositoryID:  scan.RepositoryID,
+		Commit:        scan.Commit,
+		ContextDir:    srcRoot,
+		DockerfileDir: filepath.Dir(staged),
+		Dockerfile:    dockerfile,
+	}, emit)
+	if err != nil {
+		w.ossScannerWarn(emit, "Dockerfile build failed, verify reads it as guidance", err)
+	}
 }
 
 // copyOSSScannerFile returns the workspace-relative path of the staged copy,
