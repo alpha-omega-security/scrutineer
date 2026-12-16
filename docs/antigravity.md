@@ -39,6 +39,10 @@ current examples, not fixed names: they move with the harness module. Pin ids
 and tiers in a `models:` block in `scrutineer.yaml` when a scan's cost or model
 must not move under a harness bump.
 
+A tier already mapped on the Settings page wins over a `tier:` set in
+`models:`. Adding a model with `tier: high` does not select it while the saved
+`high` model is still configured, so update the tier on the Settings page too.
+
 ## How the backend maps
 
 | Aspect | claude | antigravity |
@@ -65,8 +69,10 @@ thinking level. Scrutineer does not rewrite the value for this backend.
 `agy` has no turn cap, so `-max-turns` is ignored, as it is for codex and
 opencode.
 
-`--conversation <id>` is appended when a scan is retried, so a retry resumes
-the previous conversation.
+`--conversation <id>` is appended only when a retry resumes the previous
+session. That needs a failed or cost-capped scan that captured a session and
+ran on the same backend. Other retries start fresh, including retries of
+cancelled scans and of scans that ran on a different backend.
 
 ## State
 
