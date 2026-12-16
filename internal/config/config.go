@@ -686,6 +686,8 @@ func ValidateEffort(s string) error {
 // Load reads a YAML config from path. Returns (nil, nil) when the file
 // does not exist and the caller passed "" or DefaultPath — making config
 // fully opt-in. Explicit paths that don't exist are an error.
+//
+//nolint:gocognit // flat: one guarded validation per config key
 func Load(path string) (*Config, error) {
 	explicit := path != "" && path != DefaultPath
 	if path == "" {
