@@ -188,6 +188,9 @@ func TestParseFindingDedup_betterEvidenceKeepsValidationWithCapturedPoC(t *testi
 	if got.Validation != "old poc" {
 		t.Errorf("validation = %q, want the text describing the captured PoC", got.Validation)
 	}
+	if got.Summary != "old summary" {
+		t.Errorf("summary = %q, want the summary describing the captured PoC", got.Summary)
+	}
 	if got.Trace != "clear trace" {
 		t.Errorf("trace = %q, other fields should still be promoted", got.Trace)
 	}
