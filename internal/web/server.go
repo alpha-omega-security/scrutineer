@@ -4216,9 +4216,11 @@ func (s *Server) securityHeaders(h http.Handler) http.Handler {
 		if r.Method == http.MethodPost {
 			fetchSite := r.Header.Get("Sec-Fetch-Site")
 			// Browsers always send Sec-Fetch-Site; its absence means a non-browser
-			// client (curl, etc) which is fine. But "cross-site" means CSRF.
-			if fetchSite == "cross-site" {
-				http.Error(w, "forbidden: cross-site POST", http.StatusForbidden)
+			// client (curl, etc) which is fine. "same-site" covers another port on
+			// localhost or a sibling of an allowed_hosts name, and the SameSite=Strict
+			// operator cookie travels with it.
+			if fetchSite == "cross-site" || fetchSite == "same-site" {
+				http.Error(w, "forbidden: "+fetchSite+" POST", http.StatusForbidden)
 				return
 			}
 		}

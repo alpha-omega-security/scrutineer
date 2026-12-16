@@ -16,12 +16,15 @@
 # localhost and ::1. That check is the defence against DNS rebinding, so list
 # only names whose DNS you control, such as the one a reverse proxy forwards.
 # Entries match the Host exactly, without its port: no wildcards, no CIDR
-# ranges. A listed Host opens the browser UI, /claim-check and the /api/v1
-# export, import and delete endpoints, which still require the operator
-# token. The skill API under /api/ never checks the Host and is unaffected.
+# ranges. A listed Host opens the browser UI and the /api/v1 export, import
+# and delete endpoints, which still require the operator token, and
+# /claim-check, which takes no token and answers only once federation_salt is
+# set. The skill API under /api/ never checks the Host and is unaffected.
 # This does not change which interfaces listen: a proxy on this host can keep
 # the loopback addr above, while anything connecting from another machine
 # needs a non-loopback addr. Setting it silences the non-loopback addr warning.
+# Serve a listed name over HTTPS end to end: the /login link carries the
+# operator token and the cookie it sets is not marked Secure.
 # allowed_hosts:
 #   - scrutineer.internal
 

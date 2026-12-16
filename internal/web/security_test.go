@@ -73,19 +73,21 @@ func TestSecurityHeadersAllowedHosts(t *testing.T) {
 	}
 }
 
-func TestSecurityHeadersRejectsCrossSitePost(t *testing.T) {
+func TestSecurityHeadersRejectsCrossSiteAndSameSitePost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	h := (&Server{}).securityHeaders(inner)
 
-	r := httptest.NewRequest("POST", "/repositories", nil)
-	r.Host = testHost
-	r.Header.Set("Sec-Fetch-Site", "cross-site")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("cross-site POST: got %d, want 403", w.Code)
+	for _, site := range []string{"cross-site", "same-site"} {
+		r := httptest.NewRequest("POST", "/repositories", nil)
+		r.Host = testHost
+		r.Header.Set("Sec-Fetch-Site", site)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s POST: got %d, want 403", site, w.Code)
+		}
 	}
 }
 
