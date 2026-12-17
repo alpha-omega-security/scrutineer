@@ -23,8 +23,10 @@
 # This does not change which interfaces listen: a proxy on this host can keep
 # the loopback addr above, while anything connecting from another machine
 # needs a non-loopback addr. Setting it silences the non-loopback addr warning.
-# Serve a listed name over HTTPS end to end: the /login link carries the
-# operator token and the cookie it sets is not marked Secure.
+# Serve a listed name over HTTPS from the browser to the proxy: the /login
+# link carries the operator token and the cookie it sets is not marked Secure.
+# Scrutineer itself serves plain HTTP, so keep the hop from the proxy to it on
+# loopback or a private link.
 # allowed_hosts:
 #   - scrutineer.internal
 

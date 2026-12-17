@@ -4215,13 +4215,21 @@ func (s *Server) securityHeaders(h http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodPost {
 			fetchSite := r.Header.Get("Sec-Fetch-Site")
-			// Browsers always send Sec-Fetch-Site; its absence means a non-browser
-			// client (curl, etc) which is fine. "same-site" covers another port on
-			// localhost or a sibling of an allowed_hosts name, and the SameSite=Strict
-			// operator cookie travels with it.
+			// "same-site" covers another port on localhost or a sibling of an
+			// allowed_hosts name, and the SameSite=Strict operator cookie travels
+			// with it.
 			if fetchSite == "cross-site" || fetchSite == "same-site" {
 				http.Error(w, "forbidden: "+fetchSite+" POST", http.StatusForbidden)
 				return
+			}
+			// Browsers send Sec-Fetch-Site only to HTTPS and loopback origins, so a
+			// plain-HTTP allowed_hosts name gets a browser POST without it, while
+			// curl and bearer clients send neither header.
+			if origin := r.Header.Get("Origin"); fetchSite == "" && origin != "" {
+				if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "forbidden: cross-origin POST", http.StatusForbidden)
+					return
+				}
 			}
 		}
 		h.ServeHTTP(w, r)

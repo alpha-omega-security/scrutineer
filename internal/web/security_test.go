@@ -91,6 +91,35 @@ func TestSecurityHeadersRejectsCrossSiteAndSameSitePost(t *testing.T) {
 	}
 }
 
+// TestSecurityHeadersChecksOriginWithoutSecFetchSite pins the Origin check a
+// browser POST to a plain-HTTP allowed_hosts name goes through.
+func TestSecurityHeadersChecksOriginWithoutSecFetchSite(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	h := (&Server{AllowedHosts: []string{"10.0.0.5"}}).securityHeaders(inner)
+
+	for origin, want := range map[string]int{
+		"":                      http.StatusOK,
+		"http://10.0.0.5:8080":  http.StatusOK,
+		"http://10.0.0.5:3000":  http.StatusForbidden,
+		"http://evil.example":   http.StatusForbidden,
+		"null":                  http.StatusForbidden,
+		"http://10.0.0.5:8080%": http.StatusForbidden,
+	} {
+		r := httptest.NewRequest("POST", "/repositories", nil)
+		r.Host = "10.0.0.5:8080"
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Origin %q: got %d, want %d", origin, w.Code, want)
+		}
+	}
+}
+
 func TestSecurityHeadersAllowsSameOriginPost(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

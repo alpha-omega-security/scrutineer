@@ -119,7 +119,7 @@ Mutable fields on `Finding` (status, severity, resolution, CVE/CVSS fields, etc.
 
 See [threatmodel.md](../threatmodel.md) for the full model. Key mitigations in the code:
 
-- `securityHeaders` middleware on browser routes: host header check (loopback plus `allowed_hosts`) + `Sec-Fetch-Site` on POST
+- `securityHeaders` middleware on browser routes: host header check (loopback plus `allowed_hosts`) + `Sec-Fetch-Site`, or `Origin` without it, on POST
 - `/api/*` skips browser CSRF but requires a per-scan bearer token (random 32-byte hex)
 - `validateGitURL`: https-only, `--` separator, `GIT_PROTOCOL_FROM_USER=0`
 - `io.LimitReader` on the one remaining upstream HTTP call (10 MB cap); skills do their own fetching
