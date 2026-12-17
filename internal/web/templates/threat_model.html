@@ -109,7 +109,7 @@
       </h3>
     </summary>
     <section class="pb-4">
-      <h4 class="text-xs font-medium text-muted-foreground uppercase mb-2">Provided</h4>
+      <h4 class="text-sm font-semibold mb-2">Provided</h4>
       <table class="table w-full mb-4">
         <thead><tr><th>Property</th><th>Conditions</th><th>Violation</th><th>Tier</th><th>Evidence</th></tr></thead>
         <tbody>
@@ -125,7 +125,7 @@
         </tbody>
       </table>
       {{if index $tm "properties_not_provided"}}
-      <h4 class="text-xs font-medium text-muted-foreground uppercase mb-2">Not provided</h4>
+      <h4 class="text-sm font-semibold mb-2">Not provided</h4>
       <table class="table w-full mb-4">
         <thead><tr><th>Property</th><th>Reason</th><th></th><th>Evidence</th></tr></thead>
         <tbody>
@@ -141,7 +141,7 @@
       </table>
       {{end}}
       {{if index $tm "downstream_responsibilities"}}
-      <h4 class="text-xs font-medium text-muted-foreground uppercase mb-2">Caller responsibilities</h4>
+      <h4 class="text-sm font-semibold mb-2">Caller responsibilities</h4>
       <ul class="text-sm list-disc pl-5">
         {{range index $tm "downstream_responsibilities"}}<li>{{.}}</li>{{end}}
       </ul>
