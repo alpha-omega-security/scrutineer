@@ -200,7 +200,11 @@ heads = m.shape({"number": 1}, "issue", "## Real\n` + "```" + `\n# " + "q" * 300
 print(json.dumps({
     "trimmed": trimmed,
     "nested": nested,
-    "unterminated": m.strip_comments("a<!-- b"),
+    "unterminated": m.sanitize("a<!-- b\nc"),
+    "multiline": m.sanitize("keep\n<!-- hint\nmore -->\nafter"),
+    "fenced_comment": m.shape({"number": 1}, "issue", "## H\n` + "```" + `\n<!-- not a comment\n` + "```" + `\n## Next")["headings"],
+    "info_backtick": m.sanitize("` + "```" + `js` + "`" + `x` + "```" + `\nplain"),
+    "indented_close": m.sanitize("` + "```" + `\ncode\n    ` + "```" + `\nstill code\n` + "```" + `\nout"),
     "heads": heads,
     "repo": m.github_repo("https://github.com/Owner/Name.git"),
     "gitlab": m.github_repo("https://gitlab.com/owner/name"),
@@ -214,15 +218,19 @@ print(json.dumps({
 		t.Fatalf("python: %v\n%s", err, out)
 	}
 	var got struct {
-		Trimmed      string   `json:"trimmed"`
-		Nested       string   `json:"nested"`
-		Unterminated string   `json:"unterminated"`
-		Heads        []string `json:"heads"`
-		Repo         []string `json:"repo"`
-		GitLab       []string `json:"gitlab"`
-		Bot          bool     `json:"bot"`
-		Short        bool     `json:"short"`
-		Person       bool     `json:"person"`
+		Trimmed       string   `json:"trimmed"`
+		Nested        string   `json:"nested"`
+		Unterminated  string   `json:"unterminated"`
+		Multiline     string   `json:"multiline"`
+		FencedComment []string `json:"fenced_comment"`
+		InfoBacktick  string   `json:"info_backtick"`
+		IndentedClose string   `json:"indented_close"`
+		Heads         []string `json:"heads"`
+		Repo          []string `json:"repo"`
+		GitLab        []string `json:"gitlab"`
+		Bot           bool     `json:"bot"`
+		Short         bool     `json:"short"`
+		Person        bool     `json:"person"`
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("decode %s: %v", out, err)
@@ -236,8 +244,22 @@ print(json.dumps({
 	if got.Nested != "a\n[code block: 3 lines]\nb\n[code block: 3 lines]\ne" {
 		t.Errorf("nested fences = %q", got.Nested)
 	}
-	if got.Unterminated != "a<!-- b" {
-		t.Errorf("unterminated comment = %q", got.Unterminated)
+	if got.Unterminated != "a<!-- b\nc" {
+		t.Errorf("unterminated comment = %q, want it kept as text", got.Unterminated)
+	}
+	if strings.Contains(got.Multiline, "hint") || !strings.Contains(got.Multiline, "after") {
+		t.Errorf("multi-line comment = %q", got.Multiline)
+	}
+	// Comment-like text inside a fence is code, so it does not swallow the
+	// heading after the fence.
+	if len(got.FencedComment) != 2 || got.FencedComment[1] != "Next" {
+		t.Errorf("headings around a fenced comment = %q", got.FencedComment)
+	}
+	if strings.Contains(got.InfoBacktick, "[code block") {
+		t.Errorf("a backtick in the info string opened a fence: %q", got.InfoBacktick)
+	}
+	if got.IndentedClose != "[code block: 3 lines]\nout" {
+		t.Errorf("a fence indented four spaces closed the block: %q", got.IndentedClose)
 	}
 	// Headings come from the sanitized text, each capped.
 	if len(got.Heads) != 2 || got.Heads[0] != "Real" || len(got.Heads[1]) != 120 {

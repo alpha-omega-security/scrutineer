@@ -20,7 +20,7 @@ MIN_BODY_CHARS = 80
 MAX_HEADINGS = 12
 MAX_HEADING_CHARS = 120
 BOT = re.compile(r"(\[bot\]$|^dependabot|^renovate|^github-actions|^codecov)", re.I)
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^#{1,6}\s+(.+)$", re.M)
 
 
@@ -43,44 +43,86 @@ def get(path):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def strip_comments(text):
-    """Remove HTML comments in one pass. An unterminated comment is kept."""
+def fence_opener(line):
+    """Return the fence a line opens, or None. A backtick fence's info string
+    cannot contain a backtick, so a line like ```code``` is not an opener."""
+    match = FENCE.match(line)
+    if not match:
+        return None
+    fence, info = match.group(1), match.group(2)
+    if fence[0] == "`" and "`" in info:
+        return None
+    return fence
+
+
+def closes(line, fence):
+    """A fence closes only with the same character, at least as long and
+    indented by at most three spaces."""
+    indent = len(line) - len(line.lstrip(" "))
+    stripped = line.strip()
+    return (
+        indent <= 3
+        and not line.lstrip(" ").startswith("\t")
+        and len(stripped) >= len(fence)
+        and stripped == fence[0] * len(stripped)
+    )
+
+
+def strip_comments(text, last_close):
+    """Remove the HTML comments that open in text, a line outside any fence.
+    Returns the kept text and whether a comment stays open past the line.
+    last_close is where the body's last "-->" ends, relative to this line, so
+    an unterminated comment is kept as text without rescanning the body."""
     out, pos = [], 0
     while True:
         start = text.find("<!--", pos)
         if start < 0:
             out.append(text[pos:])
-            break
+            return "".join(out), False
         out.append(text[pos:start])
         end = text.find("-->", start + 4)
-        if end < 0:
+        if end >= 0:
+            pos = end + 3
+            continue
+        if last_close < start + 4:
             out.append(text[start:])
-            break
-        pos = end + 3
-    return "".join(out)
-
-
-def closes(line, fence):
-    """A fence closes only with the same character, at least as long."""
-    stripped = line.strip()
-    return len(stripped) >= len(fence) and stripped == fence[0] * len(stripped)
+            return "".join(out), False
+        return "".join(out), True
 
 
 def sanitize(body):
-    """Drop comments and collapse code blocks to a line-count placeholder."""
-    out, fence, count = [], None, 0
-    for line in strip_comments(body or "").splitlines():
-        if fence is None:
-            opener = FENCE.match(line)
-            if opener:
-                fence, count = opener.group(1), 0
+    """Drop HTML comments outside code and collapse fenced code blocks to a
+    line-count placeholder, in one pass over the body."""
+    body = body or ""
+    last_close = body.rfind("-->")
+    out, fence, count, in_comment, offset = [], None, 0, False, 0
+    for raw in body.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        line_offset, offset = offset, offset + len(raw)
+        if fence is not None:
+            if closes(line, fence):
+                out.append(f"[code block: {count} lines]")
+                fence = None
             else:
-                out.append(line.rstrip())
-        elif closes(line, fence):
-            out.append(f"[code block: {count} lines]")
-            fence = None
+                count += 1
+            continue
+        if in_comment:
+            end = line.find("-->")
+            if end < 0:
+                continue
+            in_comment = False
+            line_offset += end + 3
+            line = line[end + 3:]
+            if not line.strip():
+                continue
         else:
-            count += 1
+            opener = fence_opener(line)
+            if opener:
+                fence, count = opener, 0
+                continue
+        relative_close = last_close - line_offset if last_close >= 0 else -1
+        kept, in_comment = strip_comments(line, relative_close)
+        out.append(kept.rstrip())
     if fence is not None:
         out.append(f"[code block: {count} lines]")
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
