@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"scrutineer/internal/db"
@@ -117,6 +118,11 @@ func (w *Worker) attachOSSScanner(
 	if err := writeSkillContext(workRoot, skillDir, *document); err != nil {
 		w.ossScannerWarn(emit, "could not record enrolment in context.json", err)
 	}
+	// Runs after stageOSSScanner has released the registry lock, which every
+	// other remote scan that stages maintainer files waits on.
+	if skill.Name == verifySkillName && staged.DockerfileFile != "" {
+		w.buildOSSScannerDockerfile(ctx, workRoot, staged.DockerfileFile, scan, skill, emit)
+	}
 }
 
 func (w *Worker) ossScannerWarn(emit func(Event), what string, err error) {
@@ -168,37 +174,93 @@ func (w *Worker) stageOSSScanner(
 		f.record(out, w.copyOSSScannerFile(workRoot, registryRoot, srcRoot, f, enrollment, emit))
 	}
 	emit(Event{Kind: KindText, Text: ossScannerSummary(enrollment, files)})
-	if skill.Name == verifySkillName && out.DockerfileFile != "" {
-		w.buildOSSScannerDockerfile(ctx, workRoot, srcRoot, out.DockerfileFile, scan, emit)
-	}
 	return out
 }
+
+const (
+	// ossScannerBuildShare is the divisor of the remaining scan time a build
+	// may use. The rest is left to verify itself.
+	ossScannerBuildShare = 2
+	// ossScannerBuildMinimum is the shortest build worth starting. With less,
+	// verify reads the Dockerfile as guidance straight away.
+	ossScannerBuildMinimum = 5 * time.Minute
+)
 
 // buildOSSScannerDockerfile builds the staged Dockerfile against the checkout
 // when oss_scanner_build is on. It never fails the scan: on any error verify
 // reads the Dockerfile as guidance, as it does without the build.
 func (w *Worker) buildOSSScannerDockerfile(
-	ctx context.Context, workRoot, srcRoot, rel string, scan *db.Scan, emit func(Event),
+	ctx context.Context, workRoot, rel string, scan *db.Scan, skill *db.Skill, emit func(Event),
 ) {
 	if w.DockerfileBuilder == nil {
 		return
 	}
-	staged := filepath.Join(workRoot, filepath.FromSlash(rel))
-	dockerfile, err := os.ReadFile(staged)
+	ctx, cancel, ok := ossScannerBuildBudget(ctx)
+	if !ok {
+		emit(Event{Kind: KindText, Text: "oss-scanner: too little scan time left to build the Dockerfile; verify reads it as guidance"})
+		return
+	}
+	defer cancel()
+	req, err := ossScannerBuildRequest(workRoot, rel, scan, skill, w.scanScopeHard(scan, skill.OutputKind))
 	if err != nil {
 		w.ossScannerWarn(emit, "could not read the staged Dockerfile for the build", err)
 		return
 	}
-	_, err = w.DockerfileBuilder.Build(ctx, DockerfileBuildRequest{
-		RepositoryID:  scan.RepositoryID,
-		Commit:        scan.Commit,
-		ContextDir:    srcRoot,
-		DockerfileDir: filepath.Dir(staged),
-		Dockerfile:    dockerfile,
-	}, emit)
-	if err != nil {
+	if _, err := w.DockerfileBuilder.Build(ctx, req, emit); err != nil {
 		w.ossScannerWarn(emit, "Dockerfile build failed, verify reads it as guidance", err)
 	}
+}
+
+// ossScannerBuildBudget caps the build at a share of the scan's remaining
+// time, so a long build cannot leave verify too little to finish. ok is false
+// when that share is below ossScannerBuildMinimum.
+func ossScannerBuildBudget(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	deadline, has := ctx.Deadline()
+	if !has {
+		return ctx, func() {}, true
+	}
+	budget := time.Until(deadline) / ossScannerBuildShare
+	if budget < ossScannerBuildMinimum {
+		return ctx, func() {}, false
+	}
+	bounded, cancel := context.WithTimeout(ctx, budget)
+	return bounded, cancel, true
+}
+
+// ossScannerBuildRequest describes the build of the staged Dockerfile. A local
+// repository's working tree can change under the same commit, so it is built
+// on every scan.
+func ossScannerBuildRequest(workRoot, rel string, scan *db.Scan, skill *db.Skill, hardScope bool) (DockerfileBuildRequest, error) {
+	staged := filepath.Join(workRoot, filepath.FromSlash(rel))
+	dockerfile, err := os.ReadFile(staged)
+	if err != nil {
+		return DockerfileBuildRequest{}, err
+	}
+	return DockerfileBuildRequest{
+		RepositoryID:  scan.RepositoryID,
+		Commit:        scan.Commit,
+		ContextDir:    filepath.Join(workRoot, "src"),
+		DockerfileDir: filepath.Dir(staged),
+		Dockerfile:    dockerfile,
+		Scope:         ossScannerBuildScope(scan, skill, hardScope),
+		Rebuild:       scan.Repository.IsLocal(),
+	}, nil
+}
+
+// ossScannerBuildScope names everything pruned from the checkout before the
+// build, so a changed skip config, skill filter or hard sub_path does not
+// reuse an image built from other files.
+func ossScannerBuildScope(scan *db.Scan, skill *db.Skill, hardScope bool) string {
+	subPath := ""
+	if hardScope {
+		subPath = scan.SubPath
+	}
+	return strings.Join([]string{
+		"sub_path=" + subPath,
+		"scan_config=" + scan.Repository.ScanConfig,
+		"paths=" + skill.Paths,
+		"ignore_paths=" + skill.IgnorePaths,
+	}, "\n")
 }
 
 // copyOSSScannerFile returns the workspace-relative path of the staged copy,

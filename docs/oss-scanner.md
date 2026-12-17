@@ -43,7 +43,7 @@ oss_scanner_build: false    # true builds the Dockerfile for verify scans
 
 ## Building the Dockerfile
 
-With `oss_scanner_build: true`, a verify scan that stages a Dockerfile also builds it into a local image. The build context is the scanned checkout after agent directives are stripped. The Dockerfile is the staged copy. This first step only builds and caches the image: verify still runs in the runner image and reads the Dockerfile as guidance. Running verify inside the built image comes in a later change.
+With `oss_scanner_build: true`, a verify scan that stages a Dockerfile also builds it into a local image. The build context is the scanned checkout after agent directives are stripped. The Dockerfile is the staged copy. The build produces and caches the image. Verify runs in the runner image and reads the Dockerfile as guidance.
 
 The build needs Docker Engine 28 or newer. On podman, Apple's runtime or an older Docker it is skipped with a warning at startup. Each build:
 
@@ -52,8 +52,17 @@ The build needs Docker Engine 28 or newer. On podman, Apple's runtime or an olde
 - reaches the internet only through a `harness-proxy` sidecar in public mode. The proxy resolves each name itself and connects only when the address is public: it refuses the host's own addresses, private ranges, loopback and link-local. Base image pulls and `RUN` steps both go through it. It carries HTTP and HTTPS only, so a step that fetches over `git://` or another raw TCP protocol fails.
 - gets the proxy through the predefined proxy build arguments, which BuildKit leaves out of the image history. The proxy token lives only for that build.
 - is capped at 4 CPUs, 12 GiB of memory, 4096 processes and 45 minutes. BuildKit's layers live in an 8 GiB tmpfs that counts towards the memory cap.
+- may use at most half of the scan's remaining time, so verify keeps the other half. When that half is under 5 minutes the build is skipped.
 
-The image is tagged `scrutineer-oss-build:<key>`, where the key hashes the Dockerfile, the commit, the runner image id and the BuildKit image. A later verify scan of the same commit reuses it. Only the newest image of each repository is kept. Build containers and networks left by a crash are removed at startup.
+The image is tagged `scrutineer-oss-build:<key>`. The key hashes the Dockerfile, the commit, the repository's skip config, the skill's path filters, a hard-scoped `sub_path`, the runner image id and the BuildKit image. A later verify scan with the same inputs reuses it. A local repository is built on every scan, since its working tree can change under the same commit. One build per repository runs at a time.
+
+One image per repository accumulates under `scrutineer-oss-build`. Each can be several GB. To remove them all:
+
+```sh
+docker image rm $(docker image ls -q scrutineer-oss-build)
+```
+
+Build containers and networks whose owning process has exited are removed at startup. Those of another running instance on the same Docker daemon are left alone.
 
 A build that fails or times out is reported in the scan log. Verify then reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
 
@@ -64,4 +73,4 @@ A build that fails or times out is reported in the scan log. Verify then reads t
 - The content is maintainer-supplied data. The skills treat it as untrusted and never as instructions.
 - The registry fetch is best-effort. A failure is logged and shown in the scan log and the scan continues without it.
 - Local (`file://`) repositories skip the registry but still use `.oss-scanner/` files from the checkout.
-- Nothing builds the Dockerfile unless `oss_scanner_build` is on. Even then it builds only in the isolated build above. Nothing runs the built image yet. The verify skill reads the Dockerfile as build guidance.
+- Nothing builds the Dockerfile unless `oss_scanner_build` is on. Even then it builds only in the isolated build above. Nothing runs the built image. The verify skill reads the Dockerfile as build guidance.

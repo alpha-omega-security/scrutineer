@@ -39,6 +39,18 @@ func TestIntegration_DockerfileBuild(t *testing.T) {
 	writeOSSFile(t, src, "marker.txt", "from the checkout\n")
 	dockerfileDir := t.TempDir()
 	writeOSSFile(t, dockerfileDir, "Dockerfile", isolationCheckDockerfile)
+	// BuildKit reads the mounts as uid 1000, so a restrictive umask must not
+	// hide the fixtures from it.
+	for _, p := range []string{src, dockerfileDir} {
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{filepath.Join(src, "marker.txt"), filepath.Join(dockerfileDir, "Dockerfile")} {
+		if err := os.Chmod(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	req := DockerfileBuildRequest{
 		RepositoryID:  4242,
 		Commit:        "integration-" + filepath.Base(src),

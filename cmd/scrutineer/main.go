@@ -2138,10 +2138,8 @@ func defaultPromptPassphrase(keyPath string) ([]byte, error) {
 	return pass, nil
 }
 
-// ossScannerBuilder returns the Dockerfile builder when oss_scanner_build is
-// on and the scans run in containers on a runtime that supports the build,
-// or nil, which leaves the Dockerfile as guidance only. It also removes build
-// containers and networks a previous process left behind.
+// ossScannerBuilder sweeps build residue here, before this process starts any
+// build of its own.
 func ossScannerBuilder(cfg *config.Config, runner worker.SkillRunner, log *slog.Logger) *worker.DockerfileBuilder {
 	if cfg == nil || cfg.OSSScannerBuild == nil || !*cfg.OSSScannerBuild || ossScannerRegistry(cfg) == "" {
 		return nil

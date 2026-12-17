@@ -1,13 +1,21 @@
 package worker
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alpha-omega-security/harness/container"
+
+	"scrutineer/internal/db"
 )
 
 func TestDockerfileBuilderSupportError(t *testing.T) {
@@ -31,22 +39,123 @@ func TestDockerfileBuilderSupportError(t *testing.T) {
 }
 
 func TestDockerfileBuildKey(t *testing.T) {
-	base := dockerfileBuildKey([]byte("FROM alpine\n"), "abc", "sha256:runner", BuildKitImage)
-	if base != dockerfileBuildKey([]byte("FROM alpine\n"), "abc", "sha256:runner", BuildKitImage) {
+	scan := &db.Scan{SubPath: "lib", Repository: db.Repository{ScanConfig: "skip:\n  - vendor/**\n"}}
+	skill := &db.Skill{Paths: "**"}
+	scope := ossScannerBuildScope(scan, skill, true)
+	key := func(dockerfile, commit, scope, runner, buildkit string) string {
+		return dockerfileBuildKey([]byte(dockerfile), commit, scope, runner, buildkit)
+	}
+	base := key("FROM alpine\n", "abc", scope, "sha256:runner", BuildKitImage)
+	if base != key("FROM alpine\n", "abc", scope, "sha256:runner", BuildKitImage) {
 		t.Fatal("key is not stable")
 	}
+	otherSkips := &db.Scan{SubPath: "lib", Repository: db.Repository{ScanConfig: "skip:\n  - docs/**\n"}}
+	otherSubPath := &db.Scan{SubPath: "cmd", Repository: scan.Repository}
 	for name, other := range map[string]string{
-		"dockerfile": dockerfileBuildKey([]byte("FROM debian\n"), "abc", "sha256:runner", BuildKitImage),
-		"commit":     dockerfileBuildKey([]byte("FROM alpine\n"), "abd", "sha256:runner", BuildKitImage),
-		"runner":     dockerfileBuildKey([]byte("FROM alpine\n"), "abc", "sha256:other", BuildKitImage),
-		"buildkit":   dockerfileBuildKey([]byte("FROM alpine\n"), "abc", "sha256:runner", "moby/buildkit:other"),
+		"dockerfile":  key("FROM debian\n", "abc", scope, "sha256:runner", BuildKitImage),
+		"commit":      key("FROM alpine\n", "abd", scope, "sha256:runner", BuildKitImage),
+		"skip config": key("FROM alpine\n", "abc", ossScannerBuildScope(otherSkips, skill, true), "sha256:runner", BuildKitImage),
+		"sub_path":    key("FROM alpine\n", "abc", ossScannerBuildScope(otherSubPath, skill, true), "sha256:runner", BuildKitImage),
+		"soft scope":  key("FROM alpine\n", "abc", ossScannerBuildScope(scan, skill, false), "sha256:runner", BuildKitImage),
+		"runner":      key("FROM alpine\n", "abc", scope, "sha256:other", BuildKitImage),
+		"buildkit":    key("FROM alpine\n", "abc", scope, "sha256:runner", "moby/buildkit:other"),
 		// Length prefixes keep a byte moving between parts from colliding.
-		"boundary": dockerfileBuildKey([]byte("FROM alpine\na"), "bc", "sha256:runner", BuildKitImage),
+		"boundary": key("FROM alpine\na", "bc", scope, "sha256:runner", BuildKitImage),
 	} {
 		if other == base {
 			t.Errorf("changing the %s did not change the key", name)
 		}
 	}
+}
+
+// A soft-scoped scan keeps the whole tree, so its sub_path does not split the cache.
+func TestOSSScannerBuildScopeIgnoresSoftSubPath(t *testing.T) {
+	skill := &db.Skill{}
+	a := ossScannerBuildScope(&db.Scan{SubPath: "lib"}, skill, false)
+	b := ossScannerBuildScope(&db.Scan{SubPath: "cmd"}, skill, false)
+	if a != b {
+		t.Fatalf("soft scope split the key: %q vs %q", a, b)
+	}
+}
+
+func TestOSSScannerBuildRequest(t *testing.T) {
+	work := t.TempDir()
+	writeOSSFile(t, work, "oss_scanner/Dockerfile", "FROM alpine\n")
+	remote := &db.Scan{RepositoryID: 7, Commit: "abc", Repository: db.Repository{URL: ossRepoURL}}
+	req, err := ossScannerBuildRequest(work, "oss_scanner/Dockerfile", remote, &db.Skill{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Rebuild || req.RepositoryID != 7 || req.Commit != "abc" || string(req.Dockerfile) != "FROM alpine\n" ||
+		req.ContextDir != filepath.Join(work, "src") || req.DockerfileDir != filepath.Join(work, "oss_scanner") {
+		t.Fatalf("remote request = %+v", req)
+	}
+	local := &db.Scan{Repository: db.Repository{URL: "file:///tmp/project"}}
+	if req, err = ossScannerBuildRequest(work, "oss_scanner/Dockerfile", local, &db.Skill{}, false); err != nil || !req.Rebuild {
+		t.Fatalf("local request = %+v, %v; want a rebuild on every scan", req, err)
+	}
+}
+
+func TestAbsBuildDirsResolvesRelativeMounts(t *testing.T) {
+	req, err := absBuildDirs(DockerfileBuildRequest{ContextDir: "data/work/scan-1/src", DockerfileDir: "data/work/scan-1/oss_scanner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(req.ContextDir) || !filepath.IsAbs(req.DockerfileDir) ||
+		!strings.HasSuffix(filepath.ToSlash(req.ContextDir), "data/work/scan-1/src") {
+		t.Fatalf("dirs = %q, %q; want absolute", req.ContextDir, req.DockerfileDir)
+	}
+	args := strings.Join(buildKitRunArgs("k", "n", req, false), " ")
+	if !strings.Contains(args, "-v "+req.ContextDir+":/context:ro") {
+		t.Fatalf("BuildKit args do not mount the absolute context: %s", args)
+	}
+}
+
+func TestOSSScannerBuildBudget(t *testing.T) {
+	if _, cancel, ok := ossScannerBuildBudget(t.Context()); !ok {
+		t.Fatal("no scan deadline refused the build")
+	} else {
+		cancel()
+	}
+	long, cancelLong := context.WithTimeout(t.Context(), time.Hour)
+	defer cancelLong()
+	ctx, cancel, ok := ossScannerBuildBudget(long)
+	if !ok {
+		t.Fatal("an hour left refused the build")
+	}
+	defer cancel()
+	if deadline, _ := ctx.Deadline(); time.Until(deadline) > 31*time.Minute {
+		t.Fatalf("build budget %s, want at most half the scan time", time.Until(deadline))
+	}
+	short, cancelShort := context.WithTimeout(t.Context(), 9*time.Minute)
+	defer cancelShort()
+	if _, _, ok := ossScannerBuildBudget(short); ok {
+		t.Fatal("nine minutes left still started a build")
+	}
+}
+
+func TestLockRepositoryWaitIsCancellable(t *testing.T) {
+	b := &DockerfileBuilder{}
+	unlock, err := b.lockRepository(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := b.lockRepository(cancelled, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting on a held slot = %v, want context.Canceled", err)
+	}
+	other, err := b.lockRepository(t.Context(), 2)
+	if err != nil {
+		t.Fatalf("another repository waited on the first: %v", err)
+	}
+	other()
+	unlock()
+	again, err := b.lockRepository(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("slot not released: %v", err)
+	}
+	again()
 }
 
 func TestBuildKitImagePinnedByDigest(t *testing.T) {
@@ -175,6 +284,34 @@ func TestOlderBuildImagesAndPrefixedNames(t *testing.T) {
 	names := []byte("scrutineer-build-1\nscrutineer-build-proxy-1\nmy-scrutineer-build-x\n")
 	if got := buildResourceNames(names); !slices.Equal(got, []string{"scrutineer-build-1", "scrutineer-build-proxy-1"}) {
 		t.Errorf("buildResourceNames = %v", got)
+	}
+}
+
+// Only builds whose owner has exited are swept, so a second instance on the
+// same daemon leaves a live build alone.
+func TestOrphanBuildResources(t *testing.T) {
+	live := strconv.Itoa(os.Getpid())
+	dead := "999999999"
+	const id = "0123456789ab"
+	names := []string{
+		dockerfileBuildPrefix + live + "-" + id,
+		dockerfileBuildKitPrefix + live + "-" + id,
+		dockerfileBuildPrefix + dead + "-" + id,
+		dockerfileBuildProxyPrefix + dead + "-" + id,
+		dockerfileBuildKitPrefix + dead + "-" + id,
+		dockerfileBuildPrefix + "notapid-" + id,
+		dockerfileBuildPrefix + dead + "-short",
+	}
+	want := []string{names[2], names[3], names[4]}
+	if got := orphanBuildResources(names); !slices.Equal(got, want) {
+		t.Fatalf("orphans = %v, want %v", got, want)
+	}
+	suffix, err := randomSuffix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pid, ok := buildOwnerPID(dockerfileBuildKitPrefix + suffix); !ok || pid != os.Getpid() {
+		t.Fatalf("owner of a fresh name = %d, %v", pid, ok)
 	}
 }
 

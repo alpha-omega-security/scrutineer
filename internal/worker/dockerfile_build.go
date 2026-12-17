@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,9 @@ const (
 	dockerfileBuildDisk    = "8g"
 	dockerfileBuildPIDs    = "4096"
 	dockerfileBuildTimeout = 45 * time.Minute
+	// dockerfileBuildCleanupTimeout bounds each teardown command, so a hung
+	// Docker CLI cannot hold the scan past its deadline.
+	dockerfileBuildCleanupTimeout = 30 * time.Second
 	// dockerfileBuildLogTail is how much of the BuildKit progress log a
 	// failed build reports.
 	dockerfileBuildLogTail = 4 << 10
@@ -73,7 +77,7 @@ type DockerfileBuilder struct {
 	// hostAddrs lists this host's interface addresses for the proxy's deny
 	// list. Nil uses net.InterfaceAddrs; tests replace it.
 	hostAddrs func() ([]net.Addr, error)
-	keyLocks  sync.Map
+	repoLocks sync.Map
 }
 
 // DockerfileBuildRequest is one build: the staged Dockerfile, built against
@@ -86,11 +90,17 @@ type DockerfileBuildRequest struct {
 	// DockerfileDir holds the staged copy of the Dockerfile, named Dockerfile.
 	DockerfileDir string
 	Dockerfile    []byte
+	// Scope names what was pruned from the checkout before the build, such as
+	// the skip config and a hard sub_path. It is part of the cache key.
+	Scope string
+	// Rebuild skips the cache. A local repository's working tree can change
+	// without its commit changing.
+	Rebuild bool
 }
 
 // SupportError reports why this runtime cannot build Dockerfiles, or nil.
-// The first version supports Docker only, from the engine release that
-// isolates a bridge's gateway from the host.
+// Docker Engine 28 is the first release that can isolate a bridge's gateway
+// from the host.
 func (b *DockerfileBuilder) SupportError() error {
 	if runtimeBin(b.Runtime) != "docker" {
 		return fmt.Errorf("building the Dockerfile needs Docker, not %s", runtimeBin(b.Runtime))
@@ -116,22 +126,32 @@ func (b *DockerfileBuilder) Build(ctx context.Context, req DockerfileBuildReques
 	if err := b.SupportError(); err != nil {
 		return "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, dockerfileBuildTimeout)
+	defer cancel()
+	req, err := absBuildDirs(req)
+	if err != nil {
+		return "", err
+	}
 	runnerID, err := b.imageID(ctx, b.RunnerImage)
 	if err != nil {
 		return "", fmt.Errorf("runner image %s: %w", b.RunnerImage, err)
 	}
-	key := dockerfileBuildKey(req.Dockerfile, req.Commit, runnerID, BuildKitImage)
+	key := dockerfileBuildKey(req.Dockerfile, req.Commit, req.Scope, runnerID, BuildKitImage)
 	tag := dockerfileBuildImageRepo + ":" + key
-	lock := b.keyLock(key)
-	lock.Lock()
-	defer lock.Unlock()
-	if _, err := b.imageID(ctx, tag); err == nil {
-		emit(Event{Kind: KindText, Text: "oss-scanner: reusing image " + tag + " built from this Dockerfile and commit"})
-		return tag, nil
+	// One build per repository at a time, so a build never prunes the image
+	// another has just published.
+	unlock, err := b.lockRepository(ctx, req.RepositoryID)
+	if err != nil {
+		return "", fmt.Errorf("wait for this repository's other build: %w", err)
+	}
+	defer unlock()
+	if !req.Rebuild {
+		if _, err := b.imageID(ctx, tag); err == nil {
+			emit(Event{Kind: KindText, Text: "oss-scanner: reusing image " + tag + " built from this Dockerfile and checkout"})
+			return tag, nil
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, dockerfileBuildTimeout)
-	defer cancel()
 	suffix, err := randomSuffix()
 	if err != nil {
 		return "", err
@@ -140,7 +160,7 @@ func (b *DockerfileBuilder) Build(ctx context.Context, req DockerfileBuildReques
 	started := time.Now()
 	if err := b.buildIsolated(ctx, req, tag, suffix); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("build timed out after %s: %w", dockerfileBuildTimeout, err)
+			return "", fmt.Errorf("build ran out of time after %s: %w", time.Since(started).Round(time.Second), err)
 		}
 		return "", err
 	}
@@ -149,17 +169,38 @@ func (b *DockerfileBuilder) Build(ctx context.Context, req DockerfileBuildReques
 	return tag, nil
 }
 
-func (b *DockerfileBuilder) keyLock(key string) *sync.Mutex {
-	lock, _ := b.keyLocks.LoadOrStore(key, &sync.Mutex{})
-	return lock.(*sync.Mutex)
+// absBuildDirs resolves both mount sources. Docker reads a relative -v source,
+// such as one under the default ./data, as a volume name.
+func absBuildDirs(req DockerfileBuildRequest) (DockerfileBuildRequest, error) {
+	var err error
+	if req.ContextDir, err = filepath.Abs(req.ContextDir); err != nil {
+		return req, fmt.Errorf("resolve build context: %w", err)
+	}
+	if req.DockerfileDir, err = filepath.Abs(req.DockerfileDir); err != nil {
+		return req, fmt.Errorf("resolve Dockerfile directory: %w", err)
+	}
+	return req, nil
+}
+
+// lockRepository waits for the repository's build slot. A cancelled scan stops
+// waiting instead of blocking until the other build ends.
+func (b *DockerfileBuilder) lockRepository(ctx context.Context, repositoryID uint) (func(), error) {
+	slot, _ := b.repoLocks.LoadOrStore(repositoryID, make(chan struct{}, 1))
+	sem := slot.(chan struct{})
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // dockerfileBuildKey hashes everything that changes the built image: the
-// Dockerfile, the commit it builds, the runner image the agent layer will
-// come from and the BuildKit release.
-func dockerfileBuildKey(dockerfile []byte, commit, runnerID, buildkit string) string {
+// Dockerfile, the commit and scope of the checkout it builds, the runner image
+// the agent layer will come from and the BuildKit release.
+func dockerfileBuildKey(dockerfile []byte, commit, scope, runnerID, buildkit string) string {
 	h := sha256.New()
-	for _, part := range [][]byte{dockerfile, []byte(commit), []byte(runnerID), []byte(buildkit)} {
+	for _, part := range [][]byte{dockerfile, []byte(commit), []byte(scope), []byte(runnerID), []byte(buildkit)} {
 		_, _ = fmt.Fprintf(h, "%d:", len(part))
 		_, _ = h.Write(part)
 	}
@@ -188,16 +229,15 @@ func (b *DockerfileBuilder) imageID(ctx context.Context, image string) (string, 
 	return id, nil
 }
 
-// buildIsolated creates the network and sidecar, runs BuildKit and always
-// tears all three down again.
+// The names carry this process's id, so the startup sweep of another
+// instance can tell a live build from residue.
 func (b *DockerfileBuilder) buildIsolated(ctx context.Context, req DockerfileBuildRequest, tag, suffix string) error {
 	network := dockerfileBuildPrefix + suffix
 	proxyName := dockerfileBuildProxyPrefix + suffix
 	kitName := dockerfileBuildKitPrefix + suffix
 	defer func() {
-		// Background context: the build's own may already be cancelled.
-		_ = exec.Command(b.bin(), "rm", "-f", "--", kitName, proxyName).Run()
-		_ = exec.Command(b.bin(), "network", "rm", "--", network).Run()
+		_, _ = boundedOutput(b.bin(), "rm", "-f", "--", kitName, proxyName)
+		_, _ = boundedOutput(b.bin(), "network", "rm", "--", network)
 	}()
 	if out, err := exec.CommandContext(ctx, b.bin(), buildNetworkCreateArgs(network)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("create build network: %w: %s", err, strings.TrimSpace(string(out)))
@@ -331,11 +371,9 @@ const buildKitScript = `exec buildctl-daemonless.sh build --frontend dockerfile.
 	`--opt build-arg:http_proxy="$HTTP_PROXY" --opt build-arg:https_proxy="$HTTPS_PROXY" ` +
 	`--opt label:"$BUILD_REPO_LABEL" --output type=docker,name="$BUILD_TAG"`
 
-// buildKitRunArgs runs rootless BuildKit with the three unconfined options its
-// rootless mode needs (seccomp, AppArmor and system paths) in place of
-// --privileged. It keeps the process sandbox, so a RUN step cannot signal
-// other processes in the daemon container. The checkout and the staged
-// Dockerfile are mounted read-only. The image streams to stdout.
+// buildKitRunArgs grants rootless BuildKit the three unconfined options it
+// needs instead of --privileged. It keeps its process sandbox so a RUN step
+// cannot signal other processes in the daemon container.
 func buildKitRunArgs(name, network string, req DockerfileBuildRequest, relabel bool) []string {
 	return []string{"run", "--rm",
 		"--name", name,
@@ -394,18 +432,26 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 	return nil
 }
 
-// pruneOlderImages removes this repository's other built images. One image
-// per repository is kept, the newest.
+// pruneOlderImages keeps only the newest image of a repository, since each
+// can be several GB.
 func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
-	out, err := exec.Command(b.bin(), "image", "ls",
+	out, err := boundedOutput(b.bin(), "image", "ls",
 		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, repositoryID),
-		"--format", "{{.Repository}}:{{.Tag}}").Output()
+		"--format", "{{.Repository}}:{{.Tag}}")
 	if err != nil {
 		return
 	}
 	for _, image := range olderBuildImages(out, keep) {
-		_ = exec.Command(b.bin(), "image", "rm", "--", image).Run()
+		_, _ = boundedOutput(b.bin(), "image", "rm", "--", image)
 	}
+}
+
+// boundedOutput runs a teardown or housekeeping command under its own
+// deadline, detached from the build's context, which may already be done.
+func boundedOutput(bin string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dockerfileBuildCleanupTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, bin, args...).Output()
 }
 
 func olderBuildImages(out []byte, keep string) []string {
@@ -419,30 +465,63 @@ func olderBuildImages(out []byte, keep string) []string {
 	return older
 }
 
-// SweepOrphanDockerfileBuilds removes build containers and networks left by a
-// process that exited mid-build. It runs at startup, before any build.
+// SweepOrphanDockerfileBuilds removes build containers and networks whose
+// owning process has exited. A live build of another instance on the same
+// daemon is left alone.
 func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 	bin := runtimeBin(rt)
-	containers, err := exec.Command(bin, "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}").Output()
+	removed := 0
+	containers, err := boundedOutput(bin, "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}")
 	if err != nil {
 		return 0, fmt.Errorf("%s ps: %w", bin, err)
 	}
-	removed := 0
-	for _, name := range buildResourceNames(containers) {
-		if exec.Command(bin, "rm", "-f", "--", name).Run() == nil {
+	for _, name := range orphanBuildResources(buildResourceNames(containers)) {
+		if _, err := boundedOutput(bin, "rm", "-f", "--", name); err == nil {
 			removed++
 		}
 	}
-	networks, err := exec.Command(bin, "network", "ls", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Name}}").Output()
+	networks, err := boundedOutput(bin, "network", "ls", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Name}}")
 	if err != nil {
 		return removed, fmt.Errorf("%s network ls: %w", bin, err)
 	}
-	for _, name := range buildResourceNames(networks) {
-		if exec.Command(bin, "network", "rm", "--", name).Run() == nil {
+	for _, name := range orphanBuildResources(buildResourceNames(networks)) {
+		if _, err := boundedOutput(bin, "network", "rm", "--", name); err == nil {
 			removed++
 		}
 	}
 	return removed, nil
+}
+
+// orphanBuildResources keeps the names whose owning process has exited. A name
+// without a readable owner is kept out, so only clear residue is removed.
+func orphanBuildResources(names []string) []string {
+	var orphans []string
+	for _, name := range names {
+		if pid, ok := buildOwnerPID(name); ok && !processRunning(pid) {
+			orphans = append(orphans, name)
+		}
+	}
+	return orphans
+}
+
+// buildOwnerPID reads the owner's process id from a name randomSuffix built.
+func buildOwnerPID(name string) (int, bool) {
+	rest := name
+	for _, prefix := range []string{dockerfileBuildKitPrefix, dockerfileBuildProxyPrefix, dockerfileBuildPrefix} {
+		if r, ok := strings.CutPrefix(name, prefix); ok {
+			rest = r
+			break
+		}
+	}
+	pidText, id, ok := strings.Cut(rest, "-")
+	if !ok || len(id) != 12 {
+		return 0, false
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(pidText)
+	return pid, err == nil && pid > 0
 }
 
 // buildResourceNames keeps the lines that start with dockerfileBuildPrefix.
