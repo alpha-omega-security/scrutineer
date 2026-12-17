@@ -364,7 +364,7 @@ One row per vulnerability. Lifecycle columns are mutated through `db.WriteFindin
 | novelty | text | Upstream novelty state from the bounded host-side history check and revalidate classification: `unfixed`, `fixed`, `unclear`, or `not_checked`. Indexed; empty before a novelty check has run. |
 | novelty_checked_commit | text | Repository HEAD compared with the finding's scanned commit by the latest novelty check. |
 | novelty_checked_at | datetime | When the latest novelty check ran. Null before the first check. |
-| summary | text | The audit agent's one-paragraph summary of four sentences: the affected package, version and entry point, the minimum conditions for a security bug, what the bug is, and the proof of concept result with the path it took and the operating system it ran on. Shown under the title on the finding page. Written by `security-deep-dive`, empty for findings from other skills and imports. |
+| summary | text | The audit agent's one-paragraph summary of four sentences: the affected package, version and entry point, the minimum conditions for a security bug, what the bug is, and the proof of concept result with the path it took and the operating system it ran on. Shown under the title on the finding page. Written by `security-deep-dive` and carried by a Scrutineer bundle import, empty for findings from other skills and other imports. |
 | trace | text | Step 1 prose. Markdown. |
 | boundary | text | Step 2. |
 | validation | text | Step 3: reproduction. |

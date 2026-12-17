@@ -2026,7 +2026,7 @@ components:
         - type: object
           description: Adds the six-step narrative and the disclosure draft/routing fields.
           properties:
-            summary:          { type: string, description: "Four-sentence paragraph from security-deep-dive naming the affected package and entry point, the minimum conditions, the bug and the proof of concept result. Empty for findings from other skills and imports." }
+            summary:          { type: string, description: "Four-sentence paragraph from security-deep-dive naming the affected package and entry point, the minimum conditions, the bug and the proof of concept result. Carried by a Scrutineer bundle import, empty for findings from other skills and other imports." }
             trace:            { type: string }
             boundary:         { type: string }
             validation:       { type: string }
@@ -2296,6 +2296,7 @@ components:
               quality_tier: { type: string, enum: [high, low] }
               boundary:     { type: string }
               validation:   { type: string }
+              summary:      { type: string, description: "The deep dive's paragraph shown under the finding's title." }
               prior_art:    { type: string }
               reach:        { type: string }
               rating:       { type: string }

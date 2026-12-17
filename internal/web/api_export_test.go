@@ -1749,7 +1749,7 @@ func seedRichFinding(t *testing.T, s *Server, url string) db.Repository {
 		Sinks:     "path.join,os.Open",
 		VID:       "VID-aaaa-bbbb", Reachability: "reachable", QualityTier: "high",
 		Trace:    "User input reaches path.join.",
-		Boundary: "public handler", Validation: "confirmed locally",
+		Boundary: "public handler", Validation: "confirmed locally", Summary: "traversal reproduced on linux",
 		PriorArt: "CVE-2021-1", Reach: "public entry", Rating: "high impact",
 		SuggestedFix: "--- a/x\n+++ b/x\n", SuggestedFixCommit: "fixbase9",
 		// include=all archival fields.
@@ -1840,6 +1840,7 @@ func TestExportBundle_carriesEnrichedFields(t *testing.T) {
 		{"quality_tier", f.QualityTier, "high"},
 		{"boundary", f.Boundary, "public handler"},
 		{"validation", f.Validation, "confirmed locally"},
+		{"summary", f.Summary, "traversal reproduced on linux"},
 		{"prior_art", f.PriorArt, "CVE-2021-1"},
 		{"reach", f.Reach, "public entry"},
 		{"rating", f.Rating, "high impact"},
@@ -1905,7 +1906,7 @@ func TestExportBundleRoundTrip_carriesAllFields(t *testing.T) {
 	if got.Reachability != "reachable" || got.QualityTier != "high" {
 		t.Errorf("Reachability/QualityTier = %q/%q", got.Reachability, got.QualityTier)
 	}
-	if got.Boundary != "public handler" || got.Validation != "confirmed locally" ||
+	if got.Boundary != "public handler" || got.Validation != "confirmed locally" || got.Summary != "traversal reproduced on linux" ||
 		got.PriorArt != "CVE-2021-1" || got.Reach != "public entry" || got.Rating != "high impact" {
 		t.Errorf("audit prose mismatch: %+v", got)
 	}
