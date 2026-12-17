@@ -22,13 +22,13 @@ const (
 var reportStyleSkills = map[string]bool{"disclose": true, "public-issue": true}
 
 // attachReportStyle stages the latest derived report style as
-// ./report_style.md. A maintainer's report_guidelines.md takes precedence, so
-// nothing is staged when one was.
+// ./report_style.md. A maintainer's report_guidelines.md takes precedence
+// whenever the project has one, even if staging its copy failed.
 func (w *Worker) attachReportStyle(workRoot, skillDir string, scan *db.Scan, skill *db.Skill, document *skillContext, emit func(Event)) {
 	if !reportStyleSkills[skill.Name] {
 		return
 	}
-	if o := document.Scrutineer.OSSScanner; o != nil && o.ReportGuidelinesFile != "" {
+	if o := document.Scrutineer.OSSScanner; o != nil && o.ReportGuidelines != nil {
 		return
 	}
 	style, scanID, ok := w.latestReportStyle(scan.RepositoryID)
@@ -49,8 +49,15 @@ func (w *Worker) attachReportStyle(workRoot, skillDir string, scan *db.Scan, ski
 }
 
 // latestReportStyle returns the style from the newest finished report-style
-// run that produced one, capped like maintainer report guidelines.
+// run that produced one, capped like maintainer report guidelines. Disabling
+// the skill also stops earlier runs' styles from being staged.
 func (w *Worker) latestReportStyle(repoID uint) (string, uint, bool) {
+	var active int64
+	if err := w.DB.Model(&db.Skill{}).
+		Where("name = ? AND active = ?", reportStyleSkillName, true).
+		Count(&active).Error; err != nil || active == 0 {
+		return "", 0, false
+	}
 	var scans []db.Scan
 	if err := w.DB.Select("id, report").
 		Where("repository_id = ? AND skill_name = ? AND status = ?", repoID, reportStyleSkillName, db.ScanDone).

@@ -21,6 +21,7 @@ func reportStyleWorker(t *testing.T) (*Worker, db.Repository) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://github.com/example/project", Name: "project"}
 	gdb.Create(&repo)
+	gdb.Create(&db.Skill{Name: reportStyleSkillName, OutputFile: "report.json", Active: true})
 	return &Worker{DB: gdb}, repo
 }
 
@@ -79,20 +80,47 @@ func TestAttachReportStyleStagesLatestUsableStyle(t *testing.T) {
 	}
 }
 
-// A maintainer's report guidelines take precedence, so the derived style is
-// not staged next to them.
+// A maintainer's report guidelines take precedence whenever the project has
+// them, including when staging their copy failed and no file was recorded.
 func TestAttachReportStyleDefersToMaintainerGuidelines(t *testing.T) {
 	w, repo := reportStyleWorker(t)
 	addReportStyleRun(t, w, repo.ID, db.ScanDone, styleReport("derived"))
-	work := t.TempDir()
-	doc := skillContext{}
-	doc.Scrutineer.OSSScanner = &skillContextOSSScanner{ReportGuidelinesFile: "oss_scanner/report_guidelines.md"}
-	w.attachReportStyle(work, "", &db.Scan{RepositoryID: repo.ID}, &db.Skill{Name: "public-issue"}, &doc, noEmit)
-	if doc.Scrutineer.ReportStyleFile != "" {
-		t.Fatalf("derived style staged next to maintainer guidelines")
+	source := &ossscanner.Source{Origin: "registry", Path: "projects/proj/report_guidelines.md"}
+	for name, staged := range map[string]*skillContextOSSScanner{
+		"staged":      {Enrollment: ossscanner.Enrollment{ReportGuidelines: source}, ReportGuidelinesFile: "oss_scanner/report_guidelines.md"},
+		"copy failed": {Enrollment: ossscanner.Enrollment{ReportGuidelines: source}},
+	} {
+		work := t.TempDir()
+		doc := skillContext{}
+		doc.Scrutineer.OSSScanner = staged
+		w.attachReportStyle(work, "", &db.Scan{RepositoryID: repo.ID}, &db.Skill{Name: "public-issue"}, &doc, noEmit)
+		if doc.Scrutineer.ReportStyleFile != "" {
+			t.Errorf("%s: derived style staged although the project has report guidelines", name)
+		}
+		if _, err := os.Stat(filepath.Join(work, reportStyleFile)); !os.IsNotExist(err) {
+			t.Errorf("%s: report_style.md written: %v", name, err)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(work, reportStyleFile)); !os.IsNotExist(err) {
-		t.Fatalf("report_style.md written: %v", err)
+	// An enrolment without report guidelines still gets the derived style.
+	doc := skillContext{}
+	doc.Scrutineer.OSSScanner = &skillContextOSSScanner{Enrollment: ossscanner.Enrollment{ThreatModel: source}}
+	w.attachReportStyle(t.TempDir(), "", &db.Scan{RepositoryID: repo.ID}, &db.Skill{Name: "public-issue"}, &doc, noEmit)
+	if doc.Scrutineer.ReportStyleFile != reportStyleFile {
+		t.Error("enrolment without report guidelines did not receive the derived style")
+	}
+}
+
+// Disabling report-style stops earlier runs' styles from reaching reports.
+func TestAttachReportStyleSkipsDisabledSkill(t *testing.T) {
+	w, repo := reportStyleWorker(t)
+	addReportStyleRun(t, w, repo.ID, db.ScanDone, styleReport("derived"))
+	if err := w.DB.Model(&db.Skill{}).Where("name = ?", reportStyleSkillName).Update("active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	doc := skillContext{}
+	w.attachReportStyle(t.TempDir(), "", &db.Scan{RepositoryID: repo.ID}, &db.Skill{Name: "disclose"}, &doc, noEmit)
+	if doc.Scrutineer.ReportStyleFile != "" {
+		t.Fatal("a disabled report-style skill still staged its earlier style")
 	}
 }
 
@@ -167,8 +195,13 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 body = "## Steps\n<!-- template hint -->\n` + "```" + `\nline1\nline2\n` + "```" + `\n" + "x" * 3000
 trimmed = m.trim_body(body)
+nested = m.sanitize("a\n` + "````" + `md\n` + "```" + `\ninner\n` + "```" + `\n` + "````" + `\nb\n~~~\nc\n` + "```" + `\nd\n~~~\ne")
+heads = m.shape({"number": 1}, "issue", "## Real\n` + "```" + `\n# " + "q" * 30000 + "\n` + "```" + `\n# " + "z" * 30000)["headings"]
 print(json.dumps({
     "trimmed": trimmed,
+    "nested": nested,
+    "unterminated": m.strip_comments("a<!-- b"),
+    "heads": heads,
     "repo": m.github_repo("https://github.com/Owner/Name.git"),
     "gitlab": m.github_repo("https://gitlab.com/owner/name"),
     "bot": bool(m.human({"user": {"login": "dependabot[bot]"}, "body": "y" * 200})),
@@ -181,12 +214,15 @@ print(json.dumps({
 		t.Fatalf("python: %v\n%s", err, out)
 	}
 	var got struct {
-		Trimmed string   `json:"trimmed"`
-		Repo    []string `json:"repo"`
-		GitLab  []string `json:"gitlab"`
-		Bot     bool     `json:"bot"`
-		Short   bool     `json:"short"`
-		Person  bool     `json:"person"`
+		Trimmed      string   `json:"trimmed"`
+		Nested       string   `json:"nested"`
+		Unterminated string   `json:"unterminated"`
+		Heads        []string `json:"heads"`
+		Repo         []string `json:"repo"`
+		GitLab       []string `json:"gitlab"`
+		Bot          bool     `json:"bot"`
+		Short        bool     `json:"short"`
+		Person       bool     `json:"person"`
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("decode %s: %v", out, err)
@@ -195,6 +231,17 @@ print(json.dumps({
 		strings.Contains(got.Trimmed, "template hint") || !strings.HasSuffix(got.Trimmed, "[truncated]") ||
 		len(got.Trimmed) > 1600 {
 		t.Errorf("trimmed body = %q", got.Trimmed)
+	}
+	// A shorter fence or another fence character does not close a block.
+	if got.Nested != "a\n[code block: 3 lines]\nb\n[code block: 3 lines]\ne" {
+		t.Errorf("nested fences = %q", got.Nested)
+	}
+	if got.Unterminated != "a<!-- b" {
+		t.Errorf("unterminated comment = %q", got.Unterminated)
+	}
+	// Headings come from the sanitized text, each capped.
+	if len(got.Heads) != 2 || got.Heads[0] != "Real" || len(got.Heads[1]) != 120 {
+		t.Errorf("headings = %d entries, first %q", len(got.Heads), got.Heads)
 	}
 	if len(got.Repo) != 2 || got.Repo[0] != "Owner" || got.Repo[1] != "Name" || got.GitLab != nil {
 		t.Errorf("repo = %v, gitlab = %v", got.Repo, got.GitLab)
@@ -210,7 +257,8 @@ func TestDiscloseScanStagesReportStyleThroughDoSkill(t *testing.T) {
 	gdb := dbtest.Open(t)
 	repo := db.Repository{URL: "https://github.com/example/project", Name: "project"}
 	skill := db.Skill{Name: "disclose", Body: "disclose", OutputFile: "report.json", Active: true}
-	for _, row := range []any{&repo, &skill} {
+	style := db.Skill{Name: reportStyleSkillName, Body: "report-style", OutputFile: "report.json", Active: true}
+	for _, row := range []any{&repo, &skill, &style} {
 		if err := gdb.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}

@@ -17,9 +17,11 @@ MAX_ISSUES = 15
 MAX_PULLS = 10
 MAX_BODY_CHARS = 1500
 MIN_BODY_CHARS = 80
+MAX_HEADINGS = 12
+MAX_HEADING_CHARS = 120
 BOT = re.compile(r"(\[bot\]$|^dependabot|^renovate|^github-actions|^codecov)", re.I)
-FENCE = re.compile(r"^(```|~~~)")
-COMMENT = re.compile(r"<!--.*?-->", re.S)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING = re.compile(r"^#{1,6}\s+(.+)$", re.M)
 
 
 def github_repo(url):
@@ -41,25 +43,52 @@ def get(path):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def strip_comments(text):
+    """Remove HTML comments in one pass. An unterminated comment is kept."""
+    out, pos = [], 0
+    while True:
+        start = text.find("<!--", pos)
+        if start < 0:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:start])
+        end = text.find("-->", start + 4)
+        if end < 0:
+            out.append(text[start:])
+            break
+        pos = end + 3
+    return "".join(out)
+
+
+def closes(line, fence):
+    """A fence closes only with the same character, at least as long."""
+    stripped = line.strip()
+    return len(stripped) >= len(fence) and stripped == fence[0] * len(stripped)
+
+
+def sanitize(body):
+    """Drop comments and collapse code blocks to a line-count placeholder."""
+    out, fence, count = [], None, 0
+    for line in strip_comments(body or "").splitlines():
+        if fence is None:
+            opener = FENCE.match(line)
+            if opener:
+                fence, count = opener.group(1), 0
+            else:
+                out.append(line.rstrip())
+        elif closes(line, fence):
+            out.append(f"[code block: {count} lines]")
+            fence = None
+        else:
+            count += 1
+    if fence is not None:
+        out.append(f"[code block: {count} lines]")
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
 def trim_body(body):
-    """Collapse code blocks and comments, then cap the length."""
-    text = COMMENT.sub("", body or "")
-    out, block = [], None
-    for line in text.splitlines():
-        if FENCE.match(line.strip()):
-            if block is None:
-                block = 0
-                continue
-            out.append(f"[code block: {block} lines]")
-            block = None
-            continue
-        if block is not None:
-            block += 1
-            continue
-        out.append(line.rstrip())
-    if block is not None:
-        out.append(f"[code block: {block} lines]")
-    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+    """Sanitize, then cap the length."""
+    text = sanitize(body)
     if len(text) > MAX_BODY_CHARS:
         text = text[:MAX_BODY_CHARS].rstrip() + "\n[truncated]"
     return text
@@ -67,14 +96,16 @@ def trim_body(body):
 
 def shape(item, kind, full_body):
     body = full_body or ""
+    trimmed = trim_body(body)
+    headings = [h.strip()[:MAX_HEADING_CHARS] for h in HEADING.findall(trimmed)]
     return {
         "kind": kind,
         "number": item.get("number"),
         "title": item.get("title", ""),
         "labels": [label.get("name", "") for label in item.get("labels") or []],
-        "headings": re.findall(r"^#{1,6}\s+(.+)$", COMMENT.sub("", body), re.M)[:12],
+        "headings": headings[:MAX_HEADINGS],
         "words": len(body.split()),
-        "body": trim_body(body),
+        "body": trimmed,
     }
 
 
