@@ -419,6 +419,9 @@ func TestBackendProbeOtherStreams(t *testing.T) {
 		{"copilot", CopilotHarness{}, `{"type":"assistant.message","data":{"content":"SCRUTINEER_BACKEND_READY","turnId":"0","outputTokens":2}}
 {"type":"assistant.turn_end","data":{"turnId":"0"}}
 {"type":"result","sessionId":"session","exitCode":0}`},
+		{"antigravity", AntigravityHarness{}, `{"event":"init","conversation_id":"conv","init":{"model":"gemini-4-neon"}}
+{"event":"step_update","step_update":{"conversation_id":"conv","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"SCRUTINEER_BACKEND_READY","usage":{"input_tokens":4,"output_tokens":2}}}
+{"event":"result","result":{"status":"SUCCESS"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := runBackendProbe(t.Context(), tc.h, hostShell, []string{"-c", "printf '%s\\n' '" + tc.stream + "'"}, os.Environ(), t.TempDir())

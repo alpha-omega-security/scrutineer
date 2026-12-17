@@ -38,6 +38,12 @@ copilot_amd64=$(sed -E -n \
 copilot_arm64=$(sed -E -n \
   's/^ARG COPILOT_ARM64_LOCK=(v[0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$/\1/p' \
   "$root/Dockerfile.runner")
+antigravity_amd64=$(sed -E -n \
+  's/^ARG ANTIGRAVITY_AMD64_LOCK=([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$/\1/p' \
+  "$root/Dockerfile.runner")
+antigravity_arm64=$(sed -E -n \
+  's/^ARG ANTIGRAVITY_ARM64_LOCK=([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$/\1/p' \
+  "$root/Dockerfile.runner")
 betterleaks_main=$(sed -E -n \
   's/^ARG BETTERLEAKS_VERSION=(v[0-9]+\.[0-9]+\.[0-9]+)$/\1/p' \
   "$root/Dockerfile")
@@ -66,6 +72,8 @@ require_single 'Dockerfile.runner OpenCode amd64 lock' "$opencode_amd64"
 require_single 'Dockerfile.runner OpenCode arm64 lock' "$opencode_arm64"
 require_single 'Dockerfile.runner Copilot amd64 lock' "$copilot_amd64"
 require_single 'Dockerfile.runner Copilot arm64 lock' "$copilot_arm64"
+require_single 'Dockerfile.runner Antigravity amd64 lock' "$antigravity_amd64"
+require_single 'Dockerfile.runner Antigravity arm64 lock' "$antigravity_arm64"
 require_single 'Dockerfile betterleaks pin' "$betterleaks_main"
 require_single 'Dockerfile.runner betterleaks pin' "$betterleaks_runner"
 
@@ -102,6 +110,7 @@ fi
 printf 'Codex runner and model catalog version pins agree: %s\n' "$codex_catalog"
 require_pair 'OpenCode' "$opencode_amd64" "$opencode_arm64"
 require_pair 'Copilot' "$copilot_amd64" "$copilot_arm64"
+require_pair 'Antigravity' "$antigravity_amd64" "$antigravity_arm64"
 require_pair 'Betterleaks container images' "$betterleaks_main" "$betterleaks_runner"
 
 # PyPI and crates.io can publish at different times; check the actual pins even

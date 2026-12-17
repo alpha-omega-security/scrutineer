@@ -11,10 +11,11 @@ type (
 	Harness      = harness.Harness
 	ModelDefault = harness.ModelDefault
 
-	ClaudeHarness   = harness.ClaudeHarness
-	CodexHarness    = harness.CodexHarness
-	CopilotHarness  = harness.CopilotHarness
-	OpencodeHarness = harness.OpencodeHarness
+	AntigravityHarness = harness.AntigravityHarness
+	ClaudeHarness      = harness.ClaudeHarness
+	CodexHarness       = harness.CodexHarness
+	CopilotHarness     = harness.CopilotHarness
+	OpencodeHarness    = harness.OpencodeHarness
 )
 
 //nolint:ireturn // registry; the concrete type is the registrant's choice

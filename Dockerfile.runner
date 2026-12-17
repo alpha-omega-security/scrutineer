@@ -19,6 +19,9 @@ ARG OPENCODE_ARM64_LOCK=v2.5.0@sha256:23ca0076a63c187405eb16a659cb4de319200b16d0
 ARG COPILOT_AMD64_LOCK=v1.0.123@sha256:bf75bd960dc6e33b8293bc838bf70e0425d63e1f8ff8b8dae8cde00e24b3f103
 ARG COPILOT_ARM64_LOCK=v1.0.123@sha256:cb0fd49a801a577c86ddc5bf860f428d128f18a1cb9e86c580f45751235d274c
 
+ARG ANTIGRAVITY_AMD64_LOCK=1.5.31@sha256:5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076
+ARG ANTIGRAVITY_ARM64_LOCK=1.5.31@sha256:821aa8ed33fc494b53f178b1a77b6fb9e9bbb4fd3f9e41ea32fb6ded19be4d08
+
 ARG SEMGREP_VERSION=1.188.0
 
 ARG BANDIT_VERSION=1.9.4
@@ -63,6 +66,8 @@ ARG OPENCODE_AMD64_LOCK
 ARG OPENCODE_ARM64_LOCK
 ARG COPILOT_AMD64_LOCK
 ARG COPILOT_ARM64_LOCK
+ARG ANTIGRAVITY_AMD64_LOCK
+ARG ANTIGRAVITY_ARM64_LOCK
 ARG SEMGREP_VERSION
 ARG BANDIT_VERSION
 ARG DARNIT_VERSION
@@ -197,6 +202,25 @@ RUN set -eux; \
     copilot --version; \
     test -d "${COPILOT_PKG_CACHE_HOME}/pkg"; \
     chmod -R a+rX "${COPILOT_PKG_CACHE_HOME}"
+
+# Antigravity CLI (-backend antigravity). The glibc tarball contains a single
+# `antigravity` binary, installed as `agy` because that is the name the
+# harness execs. The release tag has no "v" prefix.
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) agyarch=x64;   lock="${ANTIGRAVITY_AMD64_LOCK}" ;; \
+      arm64) agyarch=arm64; lock="${ANTIGRAVITY_ARM64_LOCK}" ;; \
+      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    tag="${lock%@*}"; \
+    sha="${lock#*@sha256:}"; \
+    curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 --retry-all-errors -o /tmp/agy.tgz \
+      "https://github.com/google-antigravity/antigravity-cli/releases/download/${tag}/agy_cli_linux_${agyarch}.tar.gz"; \
+    echo "${sha}  /tmp/agy.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/agy.tgz -C /tmp antigravity; \
+    install -m 0755 /tmp/antigravity /usr/local/bin/agy; \
+    rm /tmp/agy.tgz /tmp/antigravity; \
+    agy --version
 
 COPY --from=go-tools /out/* /usr/local/bin/
 COPY --from=zizmor-build /out/bin/zizmor /usr/local/bin/zizmor
