@@ -31,6 +31,8 @@ No other skill sees them. A skill whose files the project does not provide stage
 
 The block is omitted when nothing applies. The threat-model skill treats the threat model as a documented maintainer source. The verify skill uses the Dockerfile as build guidance and the threat model as severity context. The patch skill follows the patch guidelines for style while disclose and public-issue follow the report guidelines for format. Neither set of guidelines changes what is fixed or reported, severity or any facts.
 
+When a project has no report guidelines, disclose and public-issue use the style the `report-style` skill derived from its recent issues and pull requests instead, staged as `./report_style.md` with `scrutineer.report_style_file`. A maintainer's `report_guidelines.md` always takes precedence, so the derived style is never staged next to it.
+
 ## Configuration
 
 ```yaml
