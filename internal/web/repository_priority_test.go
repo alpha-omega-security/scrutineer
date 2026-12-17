@@ -335,7 +335,7 @@ func TestRepoPrioritiesFindingsAndLastScan(t *testing.T) {
 	for _, sort := range []string{"findings", "scanned"} {
 		body := priorityTestPage(t, s, "&sort="+sort)
 		row := requireRepoListRow(t, body, repo.ID)
-		if !strings.Contains(row, `class="badge-destructive">2</span>`) {
+		if !strings.Contains(row, `class="badge-secondary">2</span>`) {
 			t.Fatalf("%s count: %s", sort, row)
 		}
 		if !strings.Contains(row, fmt.Sprintf(`href="/scans/%d" title="2026-10-20 12:30:00 UTC">2026-10-20</a>`, latest.ID)) {
@@ -352,12 +352,12 @@ func TestRepoPrioritiesFindingsAndLastScan(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, localReq("GET", "/?q=z-audited"))
 	regular := requireRepoListRow(t, w.Body.String(), repo.ID)
-	if !strings.Contains(regular, `class="badge-destructive">2</span>`) {
+	if !strings.Contains(regular, `class="badge-secondary">2</span>`) {
 		t.Fatal("priority findings differ from regular list")
 	}
 	empty := priorityTestPage(t, s, "&q=empty-00")
 	row := requireRepoListRow(t, empty, emptyRepo.ID)
-	if !strings.Contains(row, `class="badge-secondary">0</span>`) || strings.Count(row, "never") != 2 {
+	if !strings.Contains(row, `class="badge-outline">0</span>`) || strings.Count(row, "never") != 2 {
 		t.Fatal("missing scans/findings did not render as zero and never")
 	}
 }
@@ -425,7 +425,7 @@ func testPriorityViewDatabase(t *testing.T, s *Server) {
 		t.Fatal(err)
 	}
 	row := requireRepoListRow(t, priorityTestPage(t, s, "&sort=findings&language=go&q=priority-library"), lib.ID)
-	for _, want := range []string{"1 consumers", "1 proven direct", "No releases", `class="badge-destructive">1</span>`, fmt.Sprintf(`href="/scans/%d"`, audit.ID)} {
+	for _, want := range []string{"1 consumers", "1 proven direct", "No releases", `class="badge-secondary">1</span>`, fmt.Sprintf(`href="/scans/%d"`, audit.ID)} {
 		if !strings.Contains(row, want) {
 			t.Errorf("missing %q: %s", want, row)
 		}

@@ -26,7 +26,7 @@
         {{range index $tm "components"}}
           <tr>
             <td class="font-medium">{{index . "name"}}</td>
-            <td>{{if index . "in_scope"}}<span class="badge-secondary">in</span>{{else}}<span class="badge-destructive">out</span>{{if index . "reason"}} <span class="text-xs text-muted-foreground">{{index . "reason"}}</span>{{end}}{{end}}</td>
+            <td>{{if index . "in_scope"}}<span class="badge-secondary">in</span>{{else}}<span class="badge-outline">out</span>{{if index . "reason"}} <span class="text-xs text-muted-foreground">{{index . "reason"}}</span>{{end}}{{end}}</td>
             <td class="text-sm">{{range $i, $t := index . "touches"}}{{if $i}}, {{end}}{{$t}}{{end}}</td>
             <td class="text-sm">{{range $i, $e := index . "entry_points"}}{{if $i}}, {{end}}<code>{{$e}}</code>{{end}}</td>
             <td class="text-xs text-muted-foreground">{{template "tm-prov" .}}</td>
