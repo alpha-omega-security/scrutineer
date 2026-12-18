@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -434,15 +435,21 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 
 // pruneOlderImages keeps only the newest image of a repository, since each
 // can be several GB.
+// Images are listed by ID with -a, because a rebuild under the same tag
+// leaves the previous image untagged and plain image ls hides it.
 func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
-	out, err := boundedOutput(b.bin(), "image", "ls",
+	keepID, err := boundedOutput(b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", keep)
+	if err != nil || strings.TrimSpace(string(keepID)) == "" {
+		return
+	}
+	out, err := boundedOutput(b.bin(), "image", "ls", "-a", "--no-trunc",
 		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, repositoryID),
-		"--format", "{{.Repository}}:{{.Tag}}")
+		"--format", "{{.ID}}")
 	if err != nil {
 		return
 	}
-	for _, image := range olderBuildImages(out, keep) {
-		_, _ = boundedOutput(b.bin(), "image", "rm", "--", image)
+	for _, id := range olderBuildImages(out, strings.TrimSpace(string(keepID))) {
+		_, _ = boundedOutput(b.bin(), "image", "rm", "--", id)
 	}
 }
 
@@ -454,12 +461,13 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, bin, args...).Output()
 }
 
-func olderBuildImages(out []byte, keep string) []string {
+// olderBuildImages returns the listed image IDs other than keepID, once each.
+func olderBuildImages(out []byte, keepID string) []string {
 	var older []string
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		image := strings.TrimSpace(line)
-		if strings.HasPrefix(image, dockerfileBuildImageRepo+":") && image != keep {
-			older = append(older, image)
+		id := strings.TrimSpace(line)
+		if id != "" && id != keepID && !slices.Contains(older, id) {
+			older = append(older, id)
 		}
 	}
 	return older
@@ -493,11 +501,14 @@ func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 }
 
 // orphanBuildResources keeps the names whose owning process has exited. A name
-// without a readable owner is kept out, so only clear residue is removed.
+// without a readable owner is kept out, so only clear residue is removed. The
+// sweep runs before this process starts any build, so a name carrying its own
+// PID was left by an earlier process that had the same PID.
 func orphanBuildResources(names []string) []string {
 	var orphans []string
+	self := os.Getpid()
 	for _, name := range names {
-		if pid, ok := buildOwnerPID(name); ok && !processRunning(pid) {
+		if pid, ok := buildOwnerPID(name); ok && (pid == self || !processRunning(pid)) {
 			orphans = append(orphans, name)
 		}
 	}

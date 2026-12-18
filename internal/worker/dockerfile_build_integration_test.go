@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +77,25 @@ func TestIntegration_DockerfileBuild(t *testing.T) {
 	again, err := b.Build(t.Context(), req, emit)
 	if err != nil || again != tag || !strings.Contains(strings.Join(logged, "\n"), "reusing image") {
 		t.Fatalf("second build = %q, %v, log %q; want the cached image", again, err, logged)
+	}
+
+	// A local repository rebuilds under the same tag. The image the tag moved
+	// off is left untagged and must be pruned with the rest.
+	writeOSSFile(t, src, "marker.txt", "changed checkout\n")
+	if err := os.Chmod(filepath.Join(src, "marker.txt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req.Rebuild = true
+	if rebuilt, err := b.Build(t.Context(), req, emit); err != nil || rebuilt != tag {
+		t.Fatalf("rebuild = %q, %v; want the same tag", rebuilt, err)
+	}
+	ids, err := exec.Command("docker", "image", "ls", "-a", "-q", "--no-trunc",
+		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, req.RepositoryID)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept := strings.Fields(string(ids)); len(slices.Compact(slices.Sorted(slices.Values(kept)))) != 1 {
+		t.Fatalf("repository images after a rebuild = %v, want only the current one", kept)
 	}
 
 	leftovers, _ := exec.Command("docker", "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}").Output()

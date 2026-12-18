@@ -52,13 +52,15 @@ func TestDockerfileBuildKey(t *testing.T) {
 	otherSkips := &db.Scan{SubPath: "lib", Repository: db.Repository{ScanConfig: "skip:\n  - docs/**\n"}}
 	otherSubPath := &db.Scan{SubPath: "cmd", Repository: scan.Repository}
 	for name, other := range map[string]string{
-		"dockerfile":  key("FROM debian\n", "abc", scope, "sha256:runner", BuildKitImage),
-		"commit":      key("FROM alpine\n", "abd", scope, "sha256:runner", BuildKitImage),
-		"skip config": key("FROM alpine\n", "abc", ossScannerBuildScope(otherSkips, skill, true), "sha256:runner", BuildKitImage),
-		"sub_path":    key("FROM alpine\n", "abc", ossScannerBuildScope(otherSubPath, skill, true), "sha256:runner", BuildKitImage),
-		"soft scope":  key("FROM alpine\n", "abc", ossScannerBuildScope(scan, skill, false), "sha256:runner", BuildKitImage),
-		"runner":      key("FROM alpine\n", "abc", scope, "sha256:other", BuildKitImage),
-		"buildkit":    key("FROM alpine\n", "abc", scope, "sha256:runner", "moby/buildkit:other"),
+		"dockerfile":   key("FROM debian\n", "abc", scope, "sha256:runner", BuildKitImage),
+		"commit":       key("FROM alpine\n", "abd", scope, "sha256:runner", BuildKitImage),
+		"skip config":  key("FROM alpine\n", "abc", ossScannerBuildScope(otherSkips, skill, true), "sha256:runner", BuildKitImage),
+		"sub_path":     key("FROM alpine\n", "abc", ossScannerBuildScope(otherSubPath, skill, true), "sha256:runner", BuildKitImage),
+		"paths":        key("FROM alpine\n", "abc", ossScannerBuildScope(scan, &db.Skill{Paths: "src/**"}, true), "sha256:runner", BuildKitImage),
+		"ignore_paths": key("FROM alpine\n", "abc", ossScannerBuildScope(scan, &db.Skill{Paths: "**", IgnorePaths: "vendor/**"}, true), "sha256:runner", BuildKitImage),
+		"soft scope":   key("FROM alpine\n", "abc", ossScannerBuildScope(scan, skill, false), "sha256:runner", BuildKitImage),
+		"runner":       key("FROM alpine\n", "abc", scope, "sha256:other", BuildKitImage),
+		"buildkit":     key("FROM alpine\n", "abc", scope, "sha256:runner", "moby/buildkit:other"),
 		// Length prefixes keep a byte moving between parts from colliding.
 		"boundary": key("FROM alpine\na", "bc", scope, "sha256:runner", BuildKitImage),
 	} {
@@ -277,8 +279,10 @@ func TestHostDenyPrefixes(t *testing.T) {
 }
 
 func TestOlderBuildImagesAndPrefixedNames(t *testing.T) {
-	out := []byte("scrutineer-oss-build:new\nscrutineer-oss-build:old\nother:old\n")
-	if got := olderBuildImages(out, "scrutineer-oss-build:new"); !slices.Equal(got, []string{"scrutineer-oss-build:old"}) {
+	// image ls -a lists an image left untagged by a rebuild under the same
+	// tag, so it is pruned by ID along with older tagged images.
+	out := []byte("sha256:current\nsha256:untagged\nsha256:older\nsha256:untagged\n\n")
+	if got := olderBuildImages(out, "sha256:current"); !slices.Equal(got, []string{"sha256:untagged", "sha256:older"}) {
 		t.Errorf("olderBuildImages = %v", got)
 	}
 	names := []byte("scrutineer-build-1\nscrutineer-build-proxy-1\nmy-scrutineer-build-x\n")
@@ -288,9 +292,11 @@ func TestOlderBuildImagesAndPrefixedNames(t *testing.T) {
 }
 
 // Only builds whose owner has exited are swept, so a second instance on the
-// same daemon leaves a live build alone.
+// same daemon leaves a live build alone. A name with the sweeping process's
+// own PID is residue from an earlier process that had that PID.
 func TestOrphanBuildResources(t *testing.T) {
-	live := strconv.Itoa(os.Getpid())
+	live := strconv.Itoa(os.Getppid())
+	self := strconv.Itoa(os.Getpid())
 	dead := "999999999"
 	const id = "0123456789ab"
 	names := []string{
@@ -301,8 +307,10 @@ func TestOrphanBuildResources(t *testing.T) {
 		dockerfileBuildKitPrefix + dead + "-" + id,
 		dockerfileBuildPrefix + "notapid-" + id,
 		dockerfileBuildPrefix + dead + "-short",
+		dockerfileBuildProxyPrefix + self + "-" + id,
+		dockerfileBuildPrefix + self + "-" + id,
 	}
-	want := []string{names[2], names[3], names[4]}
+	want := []string{names[2], names[3], names[4], names[7], names[8]}
 	if got := orphanBuildResources(names); !slices.Equal(got, want) {
 		t.Fatalf("orphans = %v, want %v", got, want)
 	}

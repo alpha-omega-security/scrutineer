@@ -59,7 +59,7 @@ The image is tagged `scrutineer-oss-build:<key>`. The key hashes the Dockerfile,
 One image per repository accumulates under `scrutineer-oss-build`. Each can be several GB. To remove them all:
 
 ```sh
-docker image rm $(docker image ls -q scrutineer-oss-build)
+docker image rm $(docker image ls -a -q --filter label=org.alpha-omega-security.scrutineer.oss-build.repository)
 ```
 
 Build containers and networks whose owning process has exited are removed at startup. Those of another running instance on the same Docker daemon are left alone.
