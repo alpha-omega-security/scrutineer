@@ -170,6 +170,7 @@ func TestBuildNetworkCreateArgsIsolateTheHost(t *testing.T) {
 	args := strings.Join(buildNetworkCreateArgs("scrutineer-build-1"), " ")
 	for _, want := range []string{
 		"network create --internal",
+		"--label " + ownerNSLabel(),
 		"--ipv6=false",
 		"com.docker.network.bridge.gateway_mode_ipv4=isolated",
 		"com.docker.network.bridge.gateway_mode_ipv6=isolated",
@@ -194,6 +195,7 @@ func TestBuildProxyRunArgs(t *testing.T) {
 	}
 	for _, want := range []string{
 		"--network scrutineer-build-1",
+		"--label " + ownerNSLabel(),
 		"--cap-drop ALL",
 		"--security-opt no-new-privileges",
 		"--read-only",
@@ -215,6 +217,7 @@ func TestBuildKitRunArgs(t *testing.T) {
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"--network scrutineer-build-1",
+		"--label " + ownerNSLabel(),
 		"--security-opt seccomp=unconfined",
 		"--security-opt apparmor=unconfined",
 		"--security-opt systempaths=unconfined",
@@ -278,40 +281,64 @@ func TestHostDenyPrefixes(t *testing.T) {
 	}
 }
 
-func TestOlderBuildImagesAndPrefixedNames(t *testing.T) {
-	// image ls -a lists an image left untagged by a rebuild under the same
-	// tag, so it is pruned by ID along with older tagged images.
-	out := []byte("sha256:current\nsha256:untagged\nsha256:older\nsha256:untagged\n\n")
-	if got := olderBuildImages(out, "sha256:current"); !slices.Equal(got, []string{"sha256:untagged", "sha256:older"}) {
-		t.Errorf("olderBuildImages = %v", got)
+func TestPruneTargetsAndBuildResources(t *testing.T) {
+	// image ls -a lists an image left untagged by a rebuild under the same tag.
+	// An image two cache keys share carries both tags: the obsolete tag goes
+	// first, since Docker refuses to remove an image by ID while several tags
+	// reference it.
+	out := []byte(strings.Join([]string{
+		"sha256:current\tscrutineer-oss-build:keep",
+		"sha256:current\tscrutineer-oss-build:samecontent",
+		"sha256:untagged\t<none>:<none>",
+		"sha256:shared\tscrutineer-oss-build:a",
+		"sha256:shared\tscrutineer-oss-build:b",
+		"",
+	}, "\n"))
+	tags, ids := pruneTargets(out, "sha256:current", "scrutineer-oss-build:keep")
+	if !slices.Equal(tags, []string{"scrutineer-oss-build:samecontent", "scrutineer-oss-build:a", "scrutineer-oss-build:b"}) {
+		t.Errorf("tags = %v", tags)
 	}
-	names := []byte("scrutineer-build-1\nscrutineer-build-proxy-1\nmy-scrutineer-build-x\n")
-	if got := buildResourceNames(names); !slices.Equal(got, []string{"scrutineer-build-1", "scrutineer-build-proxy-1"}) {
-		t.Errorf("buildResourceNames = %v", got)
+	if !slices.Equal(ids, []string{"sha256:untagged", "sha256:shared"}) {
+		t.Errorf("ids = %v, want every image but the current one, once each", ids)
+	}
+
+	listed := []byte("scrutineer-build-1-0123456789ab\tpid:[1]\t2026-12-18 15:45:01 +0000 UTC\n" +
+		"my-scrutineer-build-x\t\t2026-12-18 15:45:01 +0000 UTC\n" +
+		"scrutineer-build-proxy-2-0123456789ab\t\t2026-12-18 15:45:01.123456789 +0000 UTC\n")
+	got := parseBuildResources(listed)
+	if len(got) != 2 || got[0].name != "scrutineer-build-1-0123456789ab" || got[0].ownerNS != "pid:[1]" ||
+		got[0].created.IsZero() || got[1].created.IsZero() || got[1].ownerNS != "" {
+		t.Errorf("parsed = %+v", got)
 	}
 }
 
-// Only builds whose owner has exited are swept, so a second instance on the
-// same daemon leaves a live build alone. A name with the sweeping process's
-// own PID is residue from an earlier process that had that PID.
+// In this process's PID namespace a build is residue once its owner has
+// exited, or when it carries this process's own PID, since the sweep runs
+// before any build of its own. From another namespace a PID proves nothing, so
+// only a resource older than any build can run is removed.
 func TestOrphanBuildResources(t *testing.T) {
 	live := strconv.Itoa(os.Getppid())
 	self := strconv.Itoa(os.Getpid())
 	dead := "999999999"
 	const id = "0123456789ab"
-	names := []string{
-		dockerfileBuildPrefix + live + "-" + id,
-		dockerfileBuildKitPrefix + live + "-" + id,
-		dockerfileBuildPrefix + dead + "-" + id,
-		dockerfileBuildProxyPrefix + dead + "-" + id,
-		dockerfileBuildKitPrefix + dead + "-" + id,
-		dockerfileBuildPrefix + "notapid-" + id,
-		dockerfileBuildPrefix + dead + "-short",
-		dockerfileBuildProxyPrefix + self + "-" + id,
-		dockerfileBuildPrefix + self + "-" + id,
+	ns, other := pidNamespace(), "pid:[other]"
+	now := time.Now()
+	young, old := now.Add(-time.Minute), now.Add(-dockerfileBuildMaxLifetime-time.Minute)
+	resources := []buildResource{
+		{name: dockerfileBuildPrefix + live + "-" + id, ownerNS: ns, created: young},
+		{name: dockerfileBuildKitPrefix + live + "-" + id, ownerNS: ns, created: old},
+		{name: dockerfileBuildPrefix + dead + "-" + id, ownerNS: ns, created: young},
+		{name: dockerfileBuildProxyPrefix + self + "-" + id, ownerNS: ns, created: young},
+		{name: dockerfileBuildPrefix + "notapid-" + id, ownerNS: ns, created: old},
+		{name: dockerfileBuildPrefix + dead + "-short", ownerNS: ns, created: old},
+		// Another namespace: a dead-looking or same PID is not evidence.
+		{name: dockerfileBuildKitPrefix + dead + "-" + id, ownerNS: other, created: young},
+		{name: dockerfileBuildProxyPrefix + self + "-" + id, ownerNS: other, created: young},
+		{name: dockerfileBuildPrefix + live + "-" + id, ownerNS: other, created: old},
+		{name: dockerfileBuildKitPrefix + self + "-" + id, ownerNS: other},
 	}
-	want := []string{names[2], names[3], names[4], names[7], names[8]}
-	if got := orphanBuildResources(names); !slices.Equal(got, want) {
+	want := []string{resources[2].name, resources[3].name, resources[8].name}
+	if got := orphanBuildResources(resources, now); !slices.Equal(got, want) {
 		t.Fatalf("orphans = %v, want %v", got, want)
 	}
 	suffix, err := randomSuffix()

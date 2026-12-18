@@ -59,10 +59,10 @@ The image is tagged `scrutineer-oss-build:<key>`. The key hashes the Dockerfile,
 One image per repository accumulates under `scrutineer-oss-build`. Each can be several GB. To remove them all:
 
 ```sh
-docker image rm $(docker image ls -a -q --filter label=org.alpha-omega-security.scrutineer.oss-build.repository)
+docker image rm -f $(docker image ls -a -q --filter label=org.alpha-omega-security.scrutineer.oss-build.repository | sort -u)
 ```
 
-Build containers and networks whose owning process has exited are removed at startup. Those of another running instance on the same Docker daemon are left alone.
+At startup, build containers and networks are removed once no live build owns them. In the same PID namespace that is when their owning process has exited. A resource from another PID namespace, such as another containerised instance sharing the Docker daemon, is removed only once it is older than any build can run, so a live build of another instance is left alone.
 
 A build that fails or times out is reported in the scan log. Verify then reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
 

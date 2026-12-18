@@ -99,7 +99,7 @@ func TestIntegration_DockerfileBuild(t *testing.T) {
 	}
 
 	leftovers, _ := exec.Command("docker", "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}").Output()
-	if names := buildResourceNames(leftovers); len(names) > 0 {
-		t.Fatalf("build left containers behind: %v", names)
+	if resources := parseBuildResources(leftovers); len(resources) > 0 {
+		t.Fatalf("build left containers behind: %v", resources)
 	}
 }

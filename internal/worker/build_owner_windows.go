@@ -22,3 +22,6 @@ func processRunning(pid int) bool {
 	}
 	return exitCode == stillActive
 }
+
+// pidNamespace is empty on Windows, which has a single process ID space.
+func pidNamespace() string { return "" }

@@ -51,6 +51,13 @@ const (
 	// dockerfileBuildCleanupTimeout bounds each teardown command, so a hung
 	// Docker CLI cannot hold the scan past its deadline.
 	dockerfileBuildCleanupTimeout = 30 * time.Second
+	// dockerfileBuildMaxLifetime is longer than any live build's network and
+	// containers can exist: the build is capped and its teardown is bounded.
+	// Older resources are residue whoever owned them.
+	dockerfileBuildMaxLifetime = dockerfileBuildTimeout + 15*time.Minute
+	// dockerfileBuildOwnerNSLabel records the PID namespace of the process that
+	// created a build resource. Its PID only means something in that namespace.
+	dockerfileBuildOwnerNSLabel = "org.alpha-omega-security.scrutineer.build-owner-pidns"
 	// dockerfileBuildLogTail is how much of the BuildKit progress log a
 	// failed build reports.
 	dockerfileBuildLogTail = 4 << 10
@@ -256,6 +263,7 @@ func (b *DockerfileBuilder) buildIsolated(ctx context.Context, req DockerfileBui
 // bridge has no address on the host and a RUN step cannot reach host services.
 func buildNetworkCreateArgs(network string) []string {
 	return []string{"network", "create", "--internal", "--ipv6=false",
+		"--label", ownerNSLabel(),
 		"--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated",
 		"--opt", "com.docker.network.bridge.gateway_mode_ipv6=isolated",
 		"--", network}
@@ -300,6 +308,7 @@ func buildProxyRunArgs(image, name, network string, cfg container.SidecarConfig)
 	args := []string{"run", "-d",
 		"--name", name,
 		"--network", network,
+		"--label", ownerNSLabel(),
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--read-only",
@@ -379,6 +388,7 @@ func buildKitRunArgs(name, network string, req DockerfileBuildRequest, relabel b
 	return []string{"run", "--rm",
 		"--name", name,
 		"--network", network,
+		"--label", ownerNSLabel(),
 		"--security-opt", "seccomp=unconfined",
 		"--security-opt", "apparmor=unconfined",
 		"--security-opt", "systempaths=unconfined",
@@ -436,7 +446,9 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 // pruneOlderImages keeps only the newest image of a repository, since each
 // can be several GB.
 // Images are listed by ID with -a, because a rebuild under the same tag
-// leaves the previous image untagged and plain image ls hides it.
+// leaves the previous image untagged and plain image ls hides it. Obsolete tags
+// go first: Docker refuses to remove an image by ID while several tags
+// reference it.
 func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
 	keepID, err := boundedOutput(b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", keep)
 	if err != nil || strings.TrimSpace(string(keepID)) == "" {
@@ -444,12 +456,13 @@ func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
 	}
 	out, err := boundedOutput(b.bin(), "image", "ls", "-a", "--no-trunc",
 		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, repositoryID),
-		"--format", "{{.ID}}")
+		"--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}")
 	if err != nil {
 		return
 	}
-	for _, id := range olderBuildImages(out, strings.TrimSpace(string(keepID))) {
-		_, _ = boundedOutput(b.bin(), "image", "rm", "--", id)
+	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep)
+	for _, ref := range append(tags, ids...) {
+		_, _ = boundedOutput(b.bin(), "image", "rm", "--", ref)
 	}
 }
 
@@ -461,38 +474,47 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, bin, args...).Output()
 }
 
-// olderBuildImages returns the listed image IDs other than keepID, once each.
-func olderBuildImages(out []byte, keepID string) []string {
-	var older []string
+// pruneTargets splits image ls output of "ID\trepository:tag" lines into the
+// build tags to untag (all but keepTag) plus the image IDs to remove (all but
+// keepID), each listed once.
+func pruneTargets(out []byte, keepID, keepTag string) (tags, ids []string) {
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		id := strings.TrimSpace(line)
-		if id != "" && id != keepID && !slices.Contains(older, id) {
-			older = append(older, id)
+		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if id == "" {
+			continue
+		}
+		if strings.HasPrefix(tag, dockerfileBuildImageRepo+":") && tag != keepTag && !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
+		if id != keepID && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-	return older
+	return tags, ids
 }
 
-// SweepOrphanDockerfileBuilds removes build containers and networks whose
-// owning process has exited. A live build of another instance on the same
-// daemon is left alone.
+// SweepOrphanDockerfileBuilds removes build containers and networks that no
+// live build owns. A live build of another instance on the same daemon is left
+// alone, including one from another PID namespace.
 func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 	bin := runtimeBin(rt)
+	format := "{{.Names}}\t{{.Label \"" + dockerfileBuildOwnerNSLabel + "\"}}\t{{.CreatedAt}}"
 	removed := 0
-	containers, err := boundedOutput(bin, "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Names}}")
+	containers, err := boundedOutput(bin, "ps", "-a", "--filter", "name="+dockerfileBuildPrefix, "--format", format)
 	if err != nil {
 		return 0, fmt.Errorf("%s ps: %w", bin, err)
 	}
-	for _, name := range orphanBuildResources(buildResourceNames(containers)) {
+	for _, name := range orphanBuildResources(parseBuildResources(containers), time.Now()) {
 		if _, err := boundedOutput(bin, "rm", "-f", "--", name); err == nil {
 			removed++
 		}
 	}
-	networks, err := boundedOutput(bin, "network", "ls", "--filter", "name="+dockerfileBuildPrefix, "--format", "{{.Name}}")
+	networkFormat := strings.Replace(format, "{{.Names}}", "{{.Name}}", 1)
+	networks, err := boundedOutput(bin, "network", "ls", "--filter", "name="+dockerfileBuildPrefix, "--format", networkFormat)
 	if err != nil {
 		return removed, fmt.Errorf("%s network ls: %w", bin, err)
 	}
-	for _, name := range orphanBuildResources(buildResourceNames(networks)) {
+	for _, name := range orphanBuildResources(parseBuildResources(networks), time.Now()) {
 		if _, err := boundedOutput(bin, "network", "rm", "--", name); err == nil {
 			removed++
 		}
@@ -500,20 +522,59 @@ func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 	return removed, nil
 }
 
-// orphanBuildResources keeps the names whose owning process has exited. A name
-// without a readable owner is kept out, so only clear residue is removed. The
-// sweep runs before this process starts any build, so a name carrying its own
-// PID was left by an earlier process that had the same PID.
-func orphanBuildResources(names []string) []string {
+// buildResource is one listed build container or network.
+type buildResource struct {
+	name    string
+	ownerNS string
+	created time.Time
+}
+
+// parseBuildResources reads "name\townerNS\tcreatedAt" lines, keeping only
+// names with the build prefix. The runtime's name filter matches substrings,
+// so a user's container that merely contains the prefix is left alone.
+func parseBuildResources(out []byte) []buildResource {
+	var resources []buildResource
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		name, rest, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if !strings.HasPrefix(name, dockerfileBuildPrefix) {
+			continue
+		}
+		ownerNS, created, _ := strings.Cut(rest, "\t")
+		r := buildResource{name: name, ownerNS: ownerNS}
+		r.created, _ = time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", created)
+		resources = append(resources, r)
+	}
+	return resources
+}
+
+// orphanBuildResources returns the names no live build owns. In this process's
+// PID namespace the owner PID decides: a name carrying this process's own PID
+// was left by an earlier process, since the sweep runs before any build of its
+// own. From another namespace a PID proves nothing, so only age does: nothing
+// live outlasts dockerfileBuildMaxLifetime. A name without a readable owner or
+// creation time is kept, so only clear residue is removed.
+func orphanBuildResources(resources []buildResource, now time.Time) []string {
 	var orphans []string
-	self := os.Getpid()
-	for _, name := range names {
-		if pid, ok := buildOwnerPID(name); ok && (pid == self || !processRunning(pid)) {
-			orphans = append(orphans, name)
+	self, selfNS := os.Getpid(), pidNamespace()
+	for _, r := range resources {
+		pid, ok := buildOwnerPID(r.name)
+		if !ok {
+			continue
+		}
+		var orphan bool
+		if r.ownerNS == selfNS {
+			orphan = pid == self || !processRunning(pid)
+		} else {
+			orphan = !r.created.IsZero() && now.Sub(r.created) > dockerfileBuildMaxLifetime
+		}
+		if orphan {
+			orphans = append(orphans, r.name)
 		}
 	}
 	return orphans
 }
+
+func ownerNSLabel() string { return dockerfileBuildOwnerNSLabel + "=" + pidNamespace() }
 
 // buildOwnerPID reads the owner's process id from a name randomSuffix built.
 func buildOwnerPID(name string) (int, bool) {
@@ -533,19 +594,6 @@ func buildOwnerPID(name string) (int, bool) {
 	}
 	pid, err := strconv.Atoi(pidText)
 	return pid, err == nil && pid > 0
-}
-
-// buildResourceNames keeps the lines that start with dockerfileBuildPrefix.
-// The runtime's name filter matches substrings, so a user's container that
-// merely contains the prefix is left alone.
-func buildResourceNames(out []byte) []string {
-	var names []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if name := strings.TrimSpace(line); strings.HasPrefix(name, dockerfileBuildPrefix) {
-			names = append(names, name)
-		}
-	}
-	return names
 }
 
 // tailBuffer keeps the last limit bytes written to it.
