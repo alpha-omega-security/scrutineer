@@ -20,7 +20,7 @@ Don't paste the tool's output as the report. Write what you actually verified, i
 
 ## Supported versions
 
-Scrutineer is not yet versioned; only the current `main` branch is supported. If you find a problem in an older commit, check whether it still reproduces on `main` before reporting.
+Only the latest release and the current `main` branch are supported. If you find a problem in an older release, check whether it still reproduces on the latest release before reporting.
 
 ## Severity
 
