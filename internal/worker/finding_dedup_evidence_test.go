@@ -21,11 +21,11 @@ func betterEvidenceSetup(t *testing.T, headStatus db.FindingLifecycle) (*Worker,
 	scan, fs := setupDedupRepo(t, gdb, 2)
 	head, member := fs[0], fs[1]
 	gdb.Model(&head).Updates(map[string]any{
-		"status": headStatus, "title": "old title", "location": "a.c:1", "trace": "old trace",
+		"status": headStatus, "title": "old title", "location": "a.c:1", "summary": "old summary", "trace": "old trace",
 		"validation": "old poc", "prior_art": "old prior art", "severity": "Medium", "cwe": "CWE-79",
 	})
 	gdb.Model(&member).Updates(map[string]any{
-		"title": "clean title", "location": "b.c:9", "locations": "b.c:9\nb.c:10", "trace": "clear trace",
+		"title": "clean title", "location": "b.c:9", "locations": "b.c:9\nb.c:10", "summary": "clear summary", "trace": "clear trace",
 		"validation": "tiny poc", "prior_art": "matching prior art", "severity": "Critical", "cwe": "CWE-787",
 	})
 	gdb.First(&head, head.ID)
@@ -56,7 +56,7 @@ func reloadFinding(gdb *gorm.DB, id uint) db.Finding {
 func assertNotPromoted(t *testing.T, gdb *gorm.DB, head db.Finding) {
 	t.Helper()
 	got := reloadFinding(gdb, head.ID)
-	if got.Title != head.Title || got.Trace != head.Trace || got.Validation != head.Validation || got.Location != head.Location {
+	if got.Title != head.Title || got.Summary != head.Summary || got.Trace != head.Trace || got.Validation != head.Validation || got.Location != head.Location {
 		t.Errorf("head body changed: %+v", got)
 	}
 	var n int64
@@ -79,7 +79,7 @@ func TestParseFindingDedup_betterEvidencePromotesOntoCanonical(t *testing.T) {
 	if got.Status != db.FindingNew || got.Severity != "Medium" || got.CWE != "CWE-79" {
 		t.Errorf("assessment changed: status=%s severity=%s cwe=%s", got.Status, got.Severity, got.CWE)
 	}
-	if got.Title != "clean title" || got.Trace != "clear trace" || got.Validation != "tiny poc" ||
+	if got.Title != "clean title" || got.Summary != "clear summary" || got.Trace != "clear trace" || got.Validation != "tiny poc" ||
 		got.PriorArt != "matching prior art" {
 		t.Errorf("body not promoted: %+v", got)
 	}
@@ -139,6 +139,31 @@ func TestParseFindingDedup_betterEvidenceKeepsAnalystEdits(t *testing.T) {
 	}
 }
 
+func TestParseFindingDedup_betterEvidenceClearsSummaryWithoutOne(t *testing.T) {
+	w, scan, head, member := betterEvidenceSetup(t, db.FindingNew)
+	w.DB.Model(&member).Update("summary", "")
+	runBetterEvidence(t, w, scan, head.ID, []uint{member.ID}, member.ID)
+
+	got := reloadFinding(w.DB, head.ID)
+	if got.Validation != "tiny poc" || got.Summary != "" {
+		t.Errorf("validation = %q, summary = %q, want the member's validation and no stale summary", got.Validation, got.Summary)
+	}
+}
+
+func TestParseFindingDedup_betterEvidenceKeepsSummaryWithAnalystValidation(t *testing.T) {
+	w, scan, head, member := betterEvidenceSetup(t, db.FindingNew)
+	w.DB.Create(&db.FindingHistory{FindingID: head.ID, Field: "validation", OldValue: "x", NewValue: "old poc", Source: db.SourceAnalyst, By: "me"})
+	runBetterEvidence(t, w, scan, head.ID, []uint{member.ID}, member.ID)
+
+	got := reloadFinding(w.DB, head.ID)
+	if got.Validation != "old poc" || got.Summary != "old summary" {
+		t.Errorf("validation = %q, summary = %q, want the analyst's validation and its summary", got.Validation, got.Summary)
+	}
+	if got.Trace != "clear trace" {
+		t.Errorf("trace = %q, other fields should still be promoted", got.Trace)
+	}
+}
+
 func TestParseFindingDedup_betterEvidenceSkippedFromReady(t *testing.T) {
 	for _, status := range []db.FindingLifecycle{db.FindingReady, db.FindingReported} {
 		w, scan, head, member := betterEvidenceSetup(t, status)
@@ -187,6 +212,9 @@ func TestParseFindingDedup_betterEvidenceKeepsValidationWithCapturedPoC(t *testi
 	got := reloadFinding(w.DB, head.ID)
 	if got.Validation != "old poc" {
 		t.Errorf("validation = %q, want the text describing the captured PoC", got.Validation)
+	}
+	if got.Summary != "old summary" {
+		t.Errorf("summary = %q, want the summary describing the captured PoC", got.Summary)
 	}
 	if got.Trace != "clear trace" {
 		t.Errorf("trace = %q, other fields should still be promoted", got.Trace)

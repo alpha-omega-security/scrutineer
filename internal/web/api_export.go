@@ -347,6 +347,7 @@ type sharingFinding struct {
 	QualityTier  string `json:"quality_tier,omitempty"`
 	Boundary     string `json:"boundary,omitempty"`
 	Validation   string `json:"validation,omitempty"`
+	Summary      string `json:"summary,omitempty"`
 	PriorArt     string `json:"prior_art,omitempty"`
 	Reach        string `json:"reach,omitempty"`
 	Rating       string `json:"rating,omitempty"`
@@ -472,6 +473,7 @@ func (s *Server) apiExportRepoBundle(w http.ResponseWriter, r *http.Request, rep
 			QualityTier:  f.QualityTier,
 			Boundary:     f.Boundary,
 			Validation:   f.Validation,
+			Summary:      f.Summary,
 			PriorArt:     f.PriorArt,
 			Reach:        f.Reach,
 			Rating:       f.Rating,
@@ -997,6 +999,7 @@ func findingExport(f db.Finding) map[string]any {
 		"mitigation":                      f.Mitigation,
 		"mitigation_semgrep":              f.MitigationSemgrep,
 		"minimized_reproducer":            f.MinimizedReproducer,
+		"summary":                         f.Summary,
 		"trace":                           f.Trace,
 		"boundary":                        f.Boundary,
 		"validation":                      f.Validation,

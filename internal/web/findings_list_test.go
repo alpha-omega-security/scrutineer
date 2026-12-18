@@ -11,7 +11,7 @@ import (
 )
 
 // TestFindingsListDropsSummaryAndShowsCWECategory pins the findings list to the
-// title alone, the scan page excerpt to escaped text without code-span delimiters, and the CWE cell to
+// title alone, the scan page excerpt to escaped text without code-span delimiters, the repository page to the same excerpt, and the CWE cell to
 // the leaf ID plus its category name.
 func TestFindingsListDropsSummaryAndShowsCWECategory(t *testing.T) {
 	s, done := newTestServer(t)
@@ -75,5 +75,14 @@ func TestFindingsListDropsSummaryAndShowsCWECategory(t *testing.T) {
 	}
 	if !strings.Contains(row(escaped.ID), "Runs \\`id\\` through the shell.") {
 		t.Error("scan page summary drops escaped backticks")
+	}
+
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, localReq(http.MethodGet, "/repositories/"+strconv.FormatUint(uint64(repo.ID), 10)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("repository status = %d: %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), "buildQuery formats the column list.") {
+		t.Error("repository page does not show the trace excerpt under a finding")
 	}
 }

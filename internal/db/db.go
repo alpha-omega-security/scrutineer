@@ -1091,6 +1091,11 @@ type Finding struct {
 	// MinimizedReproducer is the minimize skill's confirmed smaller reproduction, kept beside Validation.
 	MinimizedReproducer string `gorm:"type:text"`
 
+	// Summary is the audit agent's four-sentence paragraph stating the
+	// affected package and entry point, the minimum conditions, the bug and
+	// the proof of concept result. Empty for skills that do not emit it.
+	Summary string `gorm:"type:text"`
+
 	// Per-step prose from the six-step audit checklist.
 	Trace      string `gorm:"type:text"`
 	Boundary   string `gorm:"type:text"`
@@ -1122,10 +1127,10 @@ type Finding struct {
 	UpdatedAt time.Time
 }
 
-// Summary gives a one-paragraph digest of the finding: first paragraph of
+// Excerpt gives a one-paragraph digest of the finding: first paragraph of
 // Trace when present, else the Title. Kept as a method so templates can
 // treat it like any other field without callers recomputing it.
-func (f Finding) Summary() string {
+func (f Finding) Excerpt() string {
 	if f.Trace == "" {
 		return f.Title
 	}

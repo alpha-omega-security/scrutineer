@@ -246,6 +246,7 @@
         "id":            { "$ref": "#/$defs/finding_id" },
         "sinks":         { "type": "array", "items": { "$ref": "#/$defs/sink_id" }, "minItems": 1 },
         "title":         { "type": "string" },
+        "summary":       { "type": "string", "minLength": 1, "description": "One plain-prose paragraph of four sentences, shown under the title on the finding page. The first names the affected package, version and entry point, the second the minimum conditions for it to be a security bug, the third what the bug is, and the fourth the proof of concept result with the path it took to the bug and the operating system it ran on. When no reproduction ran, the fourth sentence says so and why instead of naming a result or an operating system. No file paths, line numbers or source-level trace." },
         "severity":      { "$ref": "#/$defs/severity" },
         "confidence":    { "$ref": "#/$defs/confidence" },
         "cwe":           { "$ref": "#/$defs/cwe" },

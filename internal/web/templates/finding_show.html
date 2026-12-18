@@ -43,6 +43,10 @@
   </div>
 </div>
 
+{{with $f.Summary}}
+<section aria-label="Summary" class="prose mb-5">{{md .}}</section>
+{{end}}
+
 {{with fsteps $f.Status}}
 <ol class="flex items-center gap-y-2 rounded-lg border bg-[var(--muted)] px-4 py-3 text-sm mb-5 overflow-x-auto" aria-label="Lifecycle">
   {{range $i, $st := .}}

@@ -56,7 +56,7 @@ func TestAPIFindingResponsesExposeAssessmentFields(t *testing.T) {
 		ScanID: scan.ID, RepositoryID: repo.ID, Title: "populated", Severity: "High", Location: "main.go:12",
 		CVSSv4Vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
 		CVSSv4Score:  9.3, ExploitedInWild: "yes", ExploitedInWildEvidence: "observed by incident response",
-		Mitigation: "Restrict untrusted input.", MitigationSemgrep: "rules: []",
+		Mitigation: "Restrict untrusted input.", MitigationSemgrep: "rules: []", Summary: "In app 1.0, Run executes its argument.",
 	}
 	empty := db.Finding{
 		ScanID: scan.ID, RepositoryID: repo.ID, Title: "empty", Severity: "Low", Location: "other.go:4",
@@ -100,6 +100,7 @@ func TestAPIFindingResponsesExposeAssessmentFields(t *testing.T) {
 		"exploited_in_wild_evidence": populated.ExploitedInWildEvidence,
 		"mitigation":                 populated.Mitigation,
 		"mitigation_semgrep":         populated.MitigationSemgrep,
+		"summary":                    populated.Summary,
 	})
 
 	w = apiReq(t, s, http.MethodGet, fmt.Sprintf("/api/findings/%d", empty.ID), scan.APIToken, "")
@@ -117,6 +118,7 @@ func TestAPIFindingResponsesExposeAssessmentFields(t *testing.T) {
 		"exploited_in_wild_evidence": "",
 		"mitigation":                 "",
 		"mitigation_semgrep":         "",
+		"summary":                    "",
 	})
 
 	otherRepo := db.Repository{URL: "https://example.com/assessment-fields-other", Name: "assessment-fields-other"}

@@ -569,6 +569,40 @@ func TestSecurityDeepDiveSchemaRejectsInvalidCoverage(t *testing.T) {
 	}
 }
 
+// TestSecurityDeepDiveSchemaFindingSummary pins the optional, non-empty
+// string summary on a deep-dive finding.
+func TestSecurityDeepDiveSchemaFindingSummary(t *testing.T) {
+	report := func(summary string) string {
+		return `{
+		"repository":"https://github.com/o/r","commit":"abc1234","spec_version":14,
+		"model":"claude","date":"2026-08-27","languages":["Go"],
+		"boundaries":[{"actor":"caller","trusted":"no","controls":"bytes","source":"README.md:1"}],
+		"method":{"scope":"./src","grep_patterns":[],"inventory_count":1,"ruled_out_count":0,"unresolved_count":0},
+		"inventory":[{"id":"S1","location":"a.go:1","class":"Validation","boundary":"caller","consumes":"bytes"}],
+		"findings":[{"id":"F1","sinks":["S1"],"title":"t","severity":"Low","cwe":"CWE-20","location":"a.go:1",
+		  "reachability":"reachable","quality_tier":"low","trace":"t","boundary":"b","validation":"v","rating":"r"` +
+			summary + `}],
+		"ruled_out":[]}`
+	}
+	schema := loadBundledSchema(t, "../../skills/security-deep-dive/schema.json")
+	for name, summary := range map[string]string{
+		"absent":  "",
+		"present": `,"summary":"In widget 1.2.0, Parse accepts any input. It needs no configuration. It reads past the buffer. The PoC crashed Parse on Linux 6.8."`,
+	} {
+		if got := ValidateReportSchema(schema, report(summary)); got != "" {
+			t.Errorf("%s summary rejected: %s", name, got)
+		}
+	}
+	for name, summary := range map[string]string{
+		"empty":      `,"summary":""`,
+		"not string": `,"summary":["a","b"]`,
+	} {
+		if got := ValidateReportSchema(schema, report(summary)); !strings.Contains(got, "/findings/0/summary") {
+			t.Errorf("%s summary: error = %q, want one at /findings/0/summary", name, got)
+		}
+	}
+}
+
 func TestBundledSchemas_rejectBadShapes(t *testing.T) {
 	cases := []struct {
 		schema string

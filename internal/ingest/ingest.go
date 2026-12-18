@@ -166,6 +166,8 @@ type Finding struct {
 	PriorArt   string
 	Reach      string
 	Rating     string
+	// Summary is the deep dive's paragraph shown under the finding's title.
+	Summary string
 	// FixCommit is the base revision SuggestedFix applies to.
 	FixCommit string
 	// Model is the model id of the scan that produced the finding on the
