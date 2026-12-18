@@ -101,7 +101,7 @@
     <button type="button" role="tab" id="rt1" aria-controls="rp1" aria-selected="true">Summary</button>
     {{if or .Findings .Category}}
       <button type="button" role="tab" id="rt4" aria-controls="rp4" aria-selected="false">
-        Findings <span class="badge-destructive ml-1">{{len .Findings}}</span>
+        Findings <span class="badge-secondary ml-1">{{len .Findings}}</span>
       </button>
     {{end}}
     {{if .ScannerFindings}}

@@ -27,7 +27,7 @@
     </button>
     {{if or .Findings .Category}}
     <button type="button" role="tab" id="ot2" aria-controls="op2" aria-selected="false">
-      Findings <span class="badge-destructive ml-1">{{len .Findings}}</span>
+      Findings <span class="badge-secondary ml-1">{{len .Findings}}</span>
     </button>
     {{end}}
     {{if .Advisories}}
