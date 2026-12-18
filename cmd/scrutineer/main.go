@@ -639,10 +639,13 @@ func isLoopbackListenAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func warnIfNonLoopbackListenAddr(log *slog.Logger, addr string) {
-	if !isLoopbackListenAddr(addr) {
-		log.Warn("a non-loopback bind exposes the UI and API to the network with the operator token as their only credential", "addr", addr)
+// warnIfNonLoopbackListenAddr stays quiet once allowed_hosts is set, since
+// listing a non-loopback Host is the operator opting in to remote access.
+func warnIfNonLoopbackListenAddr(log *slog.Logger, addr string, allowedHosts []string) {
+	if len(allowedHosts) > 0 || isLoopbackListenAddr(addr) {
+		return
 	}
+	log.Warn("a non-loopback bind exposes the UI and API to the network with the operator token as their only credential", "addr", addr)
 }
 
 func configureBackendEnvironment(f *flags, log *slog.Logger) {
@@ -758,6 +761,7 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 	srv.SkillsRepoSHA = skillsRepoSHA
 	srv.ModelProxy = worker.ModelProxyOf(runner)
 	srv.ScanEgressPolicies = slices.Sorted(maps.Keys(cfg.ScanEgressPolicies))
+	srv.AllowedHosts = cfg.AllowedHosts
 	srv.Version = version
 	build := readBuildMetadata()
 	srv.Commit = build.Commit
@@ -866,7 +870,7 @@ func loadConfigFor(f *flags, log *slog.Logger) (*flags, *config.Config, error) {
 	if err := validateEgressPolicies(f, cfg); err != nil {
 		return nil, nil, err
 	}
-	warnIfNonLoopbackListenAddr(log, f.addr)
+	warnIfNonLoopbackListenAddr(log, f.addr, cfg.AllowedHosts)
 	// When --selinux is given explicitly, surface the host's SELinux mode at
 	// startup so the operator can confirm what scrutineer detected (e.g. that an
 	// enforcing host will get the :z relabel, or that --selinux=off on an

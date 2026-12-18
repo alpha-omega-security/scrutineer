@@ -342,7 +342,9 @@ sync fast instead of blocking it on a prompt nobody can answer, and under
 the host cannot rewrite a validated feed remote onto a transport (`ext::`,
 which hands git a shell command) that startup never approved.
 
-Like the rest of the web surface, `/claim-check` sits behind the loopback
-Host check (see [threatmodel.md](../threatmodel.md)). Exposing it to peers is
-a deployment decision: front it with a reverse proxy that forwards only
-`POST /claim-check` and sets `Host: 127.0.0.1:8080`.
+Like the rest of the web surface, `/claim-check` sits behind the Host check,
+which accepts loopback and any `allowed_hosts` entry (see
+[threatmodel.md](../threatmodel.md)), so a name listed for the UI also serves
+it without a token. Exposing it to peers is a deployment decision: front it
+with a reverse proxy that forwards only `POST /claim-check` and sets
+`Host: 127.0.0.1:8080`.

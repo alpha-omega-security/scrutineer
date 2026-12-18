@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,7 +33,11 @@ const DefaultPath = "./scrutineer.yaml"
 // Config mirrors the supported YAML keys. Every field is optional; missing
 // fields leave the corresponding flag at its built-in default.
 type Config struct {
-	Addr         string   `yaml:"addr"`
+	Addr string `yaml:"addr"`
+	// AllowedHosts are hostnames and IP literals the web server accepts in
+	// the Host header alongside the loopback set, for a reverse proxy that
+	// forwards its own name. Config-file-only.
+	AllowedHosts []string `yaml:"allowed_hosts"`
 	Data         string   `yaml:"data"`
 	Effort       string   `yaml:"effort"`
 	DefaultModel string   `yaml:"default_model"`
@@ -338,7 +343,20 @@ var (
 	opencodeProviderID   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	environmentName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	binaryName           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	allowedHostName      = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 )
+
+// validateAllowedHosts accepts exact hostnames and IP literals. A CIDR, a
+// wildcard or a port can never equal the port-stripped Host it is compared
+// with, so it is refused instead of silently matching nothing.
+func validateAllowedHosts(hosts []string) error {
+	for _, h := range hosts {
+		if net.ParseIP(h) == nil && !allowedHostName.MatchString(h) {
+			return fmt.Errorf("allowed_hosts: %q is not a hostname or IP literal", h)
+		}
+	}
+	return nil
+}
 
 var reservedOpencodePassEnv = map[string]bool{
 	"ALL_PROXY":                     true,
@@ -668,6 +686,8 @@ func ValidateEffort(s string) error {
 // Load reads a YAML config from path. Returns (nil, nil) when the file
 // does not exist and the caller passed "" or DefaultPath — making config
 // fully opt-in. Explicit paths that don't exist are an error.
+//
+//nolint:gocognit // flat: one guarded validation per config key
 func Load(path string) (*Config, error) {
 	explicit := path != "" && path != DefaultPath
 	if path == "" {
@@ -693,6 +713,9 @@ func Load(path string) (*Config, error) {
 	// existing configs keep working. Remove after one release.
 	if c.ModelBaseURL == "" && c.LegacyAnthropicBaseURL != "" {
 		c.ModelBaseURL = c.LegacyAnthropicBaseURL
+	}
+	if err := validateAllowedHosts(c.AllowedHosts); err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if err := ValidateClone(c.Clone); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)

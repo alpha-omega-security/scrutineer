@@ -273,6 +273,25 @@ func TestIsLoopbackListenAddr(t *testing.T) {
 	}
 }
 
+func TestWarnIfNonLoopbackListenAddr(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		addr         string
+		allowedHosts []string
+		want         bool
+	}{
+		{name: "non-loopback bind", addr: "0.0.0.0:8080", want: true},
+		{name: "loopback bind", addr: "127.0.0.1:8080", want: false},
+		{name: "non-loopback bind with allowed_hosts", addr: "0.0.0.0:8080", allowedHosts: []string{"scrutineer.internal"}, want: false},
+	} {
+		var out bytes.Buffer
+		warnIfNonLoopbackListenAddr(slog.New(slog.NewTextHandler(&out, nil)), tt.addr, tt.allowedHosts)
+		if got := strings.Contains(out.String(), "non-loopback bind"); got != tt.want {
+			t.Errorf("%s: warned = %v, want %v; log=%q", tt.name, got, tt.want, out.String())
+		}
+	}
+}
+
 func TestFlagsMerge_zeroConfigSeedsModelsFromHarness(t *testing.T) {
 	// run() calls merge with an empty config when no config file exists;
 	// that path must still seed the pick list from the harness defaults so

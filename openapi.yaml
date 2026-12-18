@@ -12,10 +12,11 @@ info:
     is only valid while its originating scan is running, and only grants
     access to the repository the scan was issued against.
 
-    The `/v1/*` paths are the operator's localhost-only export, import and
+    The `/v1/*` paths are the operator's Host-checked export, import and
     delete surface, intended for external scripts (jq, cron, CI dumps). They
     require the operator token from `<data>/operator-token` and the same
-    host-header check as the browser UI; see docs/api.md and threatmodel.md.
+    host-header check as the browser UI, which `allowed_hosts` can extend to
+    named hosts; see docs/api.md and threatmodel.md.
 
 servers:
   - url: http://127.0.0.1:8080/api
@@ -32,10 +33,10 @@ paths:
         Returns the embedded copy of `openapi.yaml`, so a skill or an external
         tool can read the API surface from a running server without a checkout.
 
-        Two ways in. From localhost it is unauthenticated, because a caller
-        discovering the API has no running scan to take a bearer token from;
-        the host check is the boundary, without the operator token the
-        browser UI requires. A skill inside
+        Two ways in. From localhost or an `allowed_hosts` name it is
+        unauthenticated, because a caller discovering the API has no running
+        scan to take a bearer token from; the host check is the boundary,
+        without the operator token the browser UI requires. A skill inside
         the runner container cannot pass that check -- it reaches the server
         through the egress proxy on the host endpoint `api_base` advertises,
         which forwards the original `Host` -- so it authenticates with the
@@ -1137,7 +1138,7 @@ paths:
         repository columns, the latest scan summary, and the same curated
         findings count shown in the UI. Large metadata and ecosystems cache
         blobs are intentionally omitted to keep the payload suitable for
-        automation. Operator token; localhost-only.
+        automation. Operator token; Host-checked.
       operationId: exportRepositories
       security: [{ operatorToken: [] }]
       parameters:
@@ -1153,7 +1154,7 @@ paths:
         '400':
           description: Unsupported format query value, or `encrypt`/`scope`/`include` requested (`scope` is only valid on the per-repository and `/v1/findings` exports, `encrypt`/`include` on per-repository bundle exports).
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
 
   /v1/repositories/{id}:
     get:
@@ -1162,7 +1163,7 @@ paths:
         Returns one repository with the same shape as a line of the
         repositories JSONL export: selected scalar columns, the latest scan
         summary and the curated findings count. Operator token;
-        localhost-only. Not reachable with a per-scan bearer token.
+        Host-checked. Not reachable with a per-scan bearer token.
       operationId: getRepositoryExport
       security: [{ operatorToken: [] }]
       parameters:
@@ -1174,7 +1175,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RepositoryExport' }
         '400': { description: 'Invalid repository id, or an unsupported `format` or an `encrypt`, `scope` or `include` query value' }
-        '403': { description: Host header is not localhost }
+        '403': { description: Host header is neither loopback nor in allowed_hosts }
         '404': { description: Repository not found }
     delete:
       summary: Delete a repository and its linked data
@@ -1191,7 +1192,7 @@ paths:
       responses:
         '204': { description: Repository deleted }
         '400': { description: Invalid repository id }
-        '403': { description: Host header is not localhost }
+        '403': { description: Host header is neither loopback nor in allowed_hosts }
         '404': { description: Repository not found }
         '409': { description: Repository has queued or running scans, or a linked paused scan on another repository }
         '500': { description: Delete failed }
@@ -1232,7 +1233,7 @@ paths:
         communications are never included, and each result records its latest
         `verify` outcome (or `unverified`) apart from the audit's own evidence.
         See docs/sarif-export.md for the field mapping. Operator token;
-        localhost-only.
+        Host-checked.
       operationId: exportRepositoryFindings
       security: [{ operatorToken: [] }]
       parameters:
@@ -1303,7 +1304,7 @@ paths:
         '400':
           description: Unsupported `format`, `encrypt`/`include` without `format=bundle`, an unknown `scope`/`include` value, or encryption requested with no recipients configured.
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
         '404':
           description: Repository not found
 
@@ -1312,7 +1313,7 @@ paths:
       summary: Export findings across all repositories (JSONL or SARIF)
       description: |
         Returns one JSON object per line (`application/x-ndjson`). Operator
-        token; localhost-only. Each line is a `FindingExport` carrying the
+        token; Host-checked. Each line is a `FindingExport` carrying the
         full set of `db.Finding` columns. `format=sarif` returns a validated
         SARIF 2.1.0 log with one run per repository and observed revision.
         SARIF is built in memory, so exports with more than 10,000 findings
@@ -1380,7 +1381,7 @@ paths:
         '400':
           description: Invalid or empty repository_id, since or updated_since, unknown scope value, unsupported format query value, `encrypt`/`include` requested, or SARIF selection exceeds 10,000 findings. Validation and SARIF bounds checking complete before the response is written.
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
 
   /v1/findings/{id}:
     get:
@@ -1388,7 +1389,7 @@ paths:
       description: |
         Returns one finding with the same shape as a line of the findings
         JSONL export, carrying the full set of `db.Finding` columns. Operator
-        token; localhost-only. Not reachable with a per-scan bearer token.
+        token; Host-checked. Not reachable with a per-scan bearer token.
       operationId: getFindingExport
       security: [{ operatorToken: [] }]
       parameters:
@@ -1403,7 +1404,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FindingExport' }
         '400': { description: 'Invalid finding id, or an unsupported `format` or an `encrypt`, `scope` or `include` query value' }
-        '403': { description: Host header is not localhost }
+        '403': { description: Host header is neither loopback nor in allowed_hosts }
         '404': { description: Finding not found }
     delete:
       summary: Delete one finding and its linked data
@@ -1423,7 +1424,7 @@ paths:
       responses:
         '204': { description: Finding deleted }
         '400': { description: Invalid finding id }
-        '403': { description: Host header is not localhost }
+        '403': { description: Host header is neither loopback nor in allowed_hosts }
         '404': { description: Finding not found }
         '409': { description: Finding has queued, running, or paused scans }
         '500': { description: Delete failed }
@@ -1433,7 +1434,7 @@ paths:
       summary: Export scans across all repositories as JSONL
       description: |
         Returns one JSON object per line (`application/x-ndjson`). Operator
-        token; localhost-only. Each line is a `ScanExport` carrying the full
+        token; Host-checked. Each line is a `ScanExport` carrying the full
         set of `db.Scan` columns minus `api_token` (the per-scan bearer must
         not leak through an instance-wide export).
       operationId: exportScans
@@ -1477,7 +1478,7 @@ paths:
         '400':
           description: Invalid or empty repository_id or since, unsupported format query value, or `encrypt`/`scope`/`include` requested (`scope` is only valid on the per-repository and `/v1/findings` exports, `encrypt`/`include` on per-repository bundle exports). Validation completes before streaming starts.
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
 
   /v1/import:
     post:
@@ -1503,7 +1504,7 @@ paths:
         or binary) are transparently decrypted first when an identity file or
         plugin is configured (`-identity-file` or `-identity-plugin`); plaintext
         bodies pass through untouched.
-        Operator token; localhost-only. See docs/import.md for the per-format
+        Operator token; Host-checked. See docs/import.md for the per-format
         field mapping.
       operationId: importFindings
       security: [{ operatorToken: [] }]
@@ -1569,7 +1570,7 @@ paths:
         '400':
           description: Body unreadable or empty, or `revalidate` is not a boolean
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
         '413':
           description: Body exceeds 16 MiB
         '422':
@@ -1593,7 +1594,7 @@ paths:
         written to `suggested_fix`. Other directories (`seeds/`,
         `harnesses/`, ...) and rejected entries are reported in `skipped`.
         The archive carries no target provenance, so `repo` and `commit` are
-        required. Operator token; localhost-only. See docs/import.md.
+        required. Operator token; Host-checked. See docs/import.md.
       operationId: importOSSCRS
       security: [{ operatorToken: [] }]
       parameters:
@@ -1629,7 +1630,7 @@ paths:
         '400':
           description: Missing `repo` or `commit`, a `run` longer than 200 characters or carrying control characters, or `revalidate` is not a boolean
         '403':
-          description: Host header is not localhost
+          description: Host header is neither loopback nor in allowed_hosts
         '413':
           description: Body exceeds 256 MiB, the archive exceeds 100000 entries, 2 GiB expanded, or 64 MiB of retained files, or its associations would write more than 64 MiB because a file is stored once per associated finding
         '422':
@@ -1638,7 +1639,7 @@ paths:
   /v1/repositories/{id}/import-artifacts:
     get:
       summary: List a repository's imported artifacts
-      description: Metadata for every retained import artifact, without the bytes. Operator token; localhost-only.
+      description: Metadata for every retained import artifact, without the bytes. Operator token; Host-checked.
       operationId: listImportArtifacts
       security: [{ operatorToken: [] }]
       parameters:
@@ -1656,7 +1657,7 @@ paths:
   /v1/import-artifacts/{id}:
     get:
       summary: Download an imported artifact
-      description: The original bytes as an attachment. Operator token; localhost-only.
+      description: The original bytes as an attachment. Operator token; Host-checked.
       operationId: downloadImportArtifact
       security: [{ operatorToken: [] }]
       parameters:

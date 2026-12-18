@@ -56,6 +56,35 @@ func TestRequireOperatorKeepsHostCheck(t *testing.T) {
 	}
 }
 
+// An allowed_hosts entry lets its Host through to the UI and /api/v1, where
+// the operator token is still required, and every other Host stays refused.
+func TestAllowedHostReachesOperatorRoutes(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	s.AllowedHosts = []string{"scrutineer.internal"}
+
+	for _, path := range []string{"/repositories", "/api/v1/repositories"} {
+		for _, tc := range []struct {
+			host string
+			auth string
+			want int
+		}{
+			{"scrutineer.internal", "Bearer " + testOperatorToken, http.StatusOK},
+			{"scrutineer.internal", "", http.StatusUnauthorized},
+			{"evil.example", "Bearer " + testOperatorToken, http.StatusForbidden},
+		} {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = tc.host
+			if tc.auth != "" {
+				r.Header.Set("Authorization", tc.auth)
+			}
+			if w := serve(s, r); w.Code != tc.want {
+				t.Errorf("%s Host %s auth %q: status %d, want %d", path, tc.host, tc.auth, w.Code, tc.want)
+			}
+		}
+	}
+}
+
 func TestRequireOperatorFailsClosedWithoutToken(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()

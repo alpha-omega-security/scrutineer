@@ -379,6 +379,23 @@ func TestLoad_hostSkills(t *testing.T) {
 	}
 }
 
+func TestLoad_allowedHosts(t *testing.T) {
+	c, err := Load(write(t, "allowed_hosts:\n  - scrutineer.internal\n  - Scrutineer-1.Example.com\n  - 10.0.0.5\n  - fd00::5\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"scrutineer.internal", "Scrutineer-1.Example.com", "10.0.0.5", "fd00::5"}; !slices.Equal(c.AllowedHosts, want) {
+		t.Errorf("allowed_hosts = %q, want %q", c.AllowedHosts, want)
+	}
+
+	for _, entry := range []string{"10.0.0.0/8", "scrutineer.internal:8080", "*.example.com", "[fd00::5]", "", "-bad.example"} {
+		_, err := Load(write(t, "allowed_hosts:\n  - '"+entry+"'\n"))
+		if err == nil || !strings.Contains(err.Error(), "allowed_hosts") {
+			t.Errorf("allowed_hosts %q: err = %v, want an allowed_hosts error", entry, err)
+		}
+	}
+}
+
 func TestLoad_noContainerAlias(t *testing.T) {
 	// no_docker is the retained pre-rename alias; Load folds it into NoContainer.
 	aliasOnly, err := Load(write(t, "no_docker: true\n"))
