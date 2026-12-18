@@ -23,3 +23,6 @@
 # Codex backend
 /internal/worker/codex_*         @p-linnane @andrew @alexandre-daubois
 /docs/codex.md                   @p-linnane @andrew @alexandre-daubois
+
+# Apple container runtime
+/docs/apple.md                   @p-linnane @andrew @alexandre-daubois
