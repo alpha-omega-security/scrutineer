@@ -1188,7 +1188,7 @@ type FindingNote struct {
 	ID        uint   `gorm:"primarykey"`
 	FindingID uint   `gorm:"index;not null"`
 	Body      string `gorm:"type:text"`
-	By        string // free-text author; scrutineer is single-user so usually empty
+	By        string // free-text author: the writing skill, or analyst from the finding page
 
 	CreatedAt time.Time
 }

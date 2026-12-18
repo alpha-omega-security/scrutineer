@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"scrutineer/internal/db"
 )
@@ -237,6 +238,37 @@ func TestFindingCommunications(t *testing.T) {
 	s.DB.Where("finding_id = ?", f.ID).Order("id").Find(&rows)
 	if len(rows) != 2 || rows[1].At.IsZero() {
 		t.Errorf("second communication = %+v, want non-zero At", rows)
+	}
+}
+
+// TestFindingNotes pins the analyst author on finding-page notes, the refusal
+// of an empty note, and the timestamp-only line of a note saved without one.
+func TestFindingNotes(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	f := seedFindingForForm(t, s)
+	legacy := db.FindingNote{FindingID: f.ID, Body: "legacy note", CreatedAt: time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)}
+	s.DB.Create(&legacy)
+	path := fmt.Sprintf("/findings/%d/notes", f.ID)
+
+	if w := postForm(t, s, path, url.Values{"body": {"  "}}); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("empty note: status = %d, want 422", w.Code)
+	}
+	if w := postForm(t, s, path, url.Values{"body": {"checked the parser"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303; body=%s", w.Code, w.Body)
+	}
+	var rows []db.FindingNote
+	s.DB.Where("finding_id = ?", f.ID).Order("id").Find(&rows)
+	if len(rows) != 2 || rows[1].Body != "checked the parser" || rows[1].By != "analyst" {
+		t.Fatalf("notes = %+v, want the legacy note plus one by analyst", rows)
+	}
+
+	body := getPage(t, s, fmt.Sprintf("/findings/%d", f.ID)).Body.String()
+	if want := "analyst · " + rows[1].CreatedAt.Format("2006-01-02 15:04"); !strings.Contains(body, want) {
+		t.Errorf("page missing %q", want)
+	}
+	if want := ">2026-01-02 03:04</div>"; !strings.Contains(body, want) {
+		t.Errorf("legacy note line missing %q", want)
 	}
 }
 

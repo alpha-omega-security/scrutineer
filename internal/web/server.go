@@ -2002,7 +2002,7 @@ func (s *Server) findingNotes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := db.AddFindingNote(s.DB, f.ID, r.FormValue("body"), ""); err != nil {
+	if _, err := db.AddFindingNote(s.DB, f.ID, r.FormValue("body"), "analyst"); err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

@@ -396,7 +396,7 @@ Timestamped internal notes on a finding. Replaced the old `findings.notes` colum
 | id | integer PK | |
 | finding_id | integer FK | Cascade delete. |
 | body | text | |
-| by | text | Free-text author. |
+| by | text | Free-text author: the skill name for a note a skill writes, `analyst` for one added from the finding page. Empty when the writer gave none. |
 | created_at | datetime | |
 
 ## finding_reviews
