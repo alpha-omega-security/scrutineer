@@ -1,0 +1,19 @@
+.github/CODEOWNERS
+  s_11ecd5023a7fcd::t_4bf20b331ffee5 26-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e3db4a95ac1167f5d75ffa3d98cf627ed1f0a54a",
+  "prompts": {},
+  "sessions": {
+    "s_11ecd5023a7fcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59652f21-68b9-4f8d-a95a-ece3789423f6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mirko Swillus <mirko@alpha-omega.dev>"
+    }
+  }
+}
