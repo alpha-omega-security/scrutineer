@@ -36,7 +36,7 @@ GET {api_base}/findings/{finding_id}
 Authorization: Bearer {token}
 ```
 
-The response has the title, CWE, location, trace, boundary and `validation`. When `./poc-manifest.json` exists, the captured files in `./poc/` are the reproduction. Otherwise reconstruct only the scripts and inputs supplied in `validation`, keeping their filenames. Do not invent a different attack when the supplied reproduction is incomplete.
+The response has the title, CWE, location, trace, boundary and `validation`. When `./poc-manifest.json` exists, the captured files in `./poc/` are the reproduction. Otherwise reconstruct only the scripts and inputs supplied in `validation`, keeping their filenames. Do not invent a different attack when the supplied reproduction is incomplete. Files under `./poc/exploit/`, and an `### Exploit` section of `validation`, are an optional exploit rather than the reproduction: leave them out of the baseline, the reduction and every line count.
 
 If `finding_id` is missing or the fetch fails, emit `status: not_attempted` and say why in `notes`.
 
@@ -70,7 +70,7 @@ Copy the reproduction to `.minimize/original/` and run it unchanged, as above. R
 
 - `failure_class`: the observed failure, such as heap-buffer-overflow, command injection, unhandled exception or timeout.
 - `crash_site`: the first-party function or `path:line` where the failure happens.
-- `lines`: the total number of lines across the reproduction's script and input files, excluding `README.md` and recorded output.
+- `lines`: the total number of lines across the reproduction's script and input files, excluding `README.md`, anything under `exploit/` and recorded output.
 
 If the build fails, a dependency is missing or the harness dies before reaching the target, emit `status: not_attempted` and prefix `notes` with `env-blocked:`. If the target runs but the original reproduction does not trigger the bug, emit `status: not_reproduced`. There is nothing to minimize in either case.
 
