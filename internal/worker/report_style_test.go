@@ -159,6 +159,7 @@ func TestReportStyleSchema(t *testing.T) {
 		styleReport("Lead with the reproduction."),
 		`{"style":"Keep it short.","notes":"Only four samples."}`,
 		`{"error":"report-style reads github.com repositories only"}`,
+		`{"error":"GitHub API: HTTP Error 429","transient":true}`,
 	} {
 		if detail := ValidateReportSchema(schema, report); detail != "" {
 			t.Errorf("valid report %s rejected: %s", report, detail)
@@ -168,6 +169,7 @@ func TestReportStyleSchema(t *testing.T) {
 		`{}`,
 		`{"style":""}`,
 		`{"style":"ok","severity":"High"}`,
+		`{"error":"x","transient":"yes"}`,
 		`{"style":"` + strings.Repeat("a", 8001) + `"}`,
 	} {
 		if ValidateReportSchema(schema, report) == "" {
@@ -320,5 +322,118 @@ func TestDiscloseScanStagesReportStyleThroughDoSkill(t *testing.T) {
 	runPoCTestJob(t, w, &scan)
 	if !ran {
 		t.Fatalf("runner not invoked, status=%s: %s", scan.Status, scan.Error)
+	}
+}
+
+func TestParseReportStyleOutput(t *testing.T) {
+	if err := parseReportStyleOutput(`{"error":"GitHub API: HTTP Error 403: rate limit exceeded","transient":true}`); err == nil ||
+		!strings.Contains(err.Error(), "rate limit exceeded") {
+		t.Fatalf("transient error = %v, want the scan to fail", err)
+	}
+	for _, report := range []string{
+		styleReport("Lead with the reproduction."),
+		`{"error":"report-style reads github.com repositories only"}`,
+		`{"error":"GitHub API: HTTP Error 404: Not Found","transient":false}`,
+		`not json`,
+	} {
+		if err := parseReportStyleOutput(report); err != nil {
+			t.Errorf("%s failed the scan: %v", report, err)
+		}
+	}
+}
+
+// A rate-limited run fails, so the next triage enqueues report-style again
+// instead of waiting for a new commit. A permanent error still finishes done.
+func TestReportStyleScanStatusFollowsTransientErrors(t *testing.T) {
+	for _, tc := range []struct {
+		report string
+		want   db.ScanStatus
+	}{
+		{`{"error":"GitHub API: HTTP Error 429: Too Many Requests","transient":true}`, db.ScanFailed},
+		{`{"error":"GitHub API: HTTP Error 404: Not Found","transient":false}`, db.ScanDone},
+		{`{"error":"report-style reads github.com repositories only"}`, db.ScanDone},
+	} {
+		gdb := dbtest.Open(t)
+		repo := db.Repository{URL: "https://github.com/example/project", Name: "project"}
+		skill := db.Skill{Name: reportStyleSkillName, Body: "report-style", OutputFile: "report.json", OutputKind: "report_style", Active: true}
+		for _, row := range []any{&repo, &skill} {
+			if err := gdb.Create(row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := &Worker{DB: gdb, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		w.PrepareRepoSrc = stubPrepareRepoSrc
+		w.Runner = pocTestRunner{run: func(SkillJob) SkillResult { return SkillResult{Report: tc.report} }}
+		scan := db.Scan{RepositoryID: repo.ID, Kind: JobSkill, Status: db.ScanQueued, SkillID: &skill.ID}
+		runPoCTestJob(t, w, &scan)
+		if scan.Status != tc.want {
+			t.Errorf("%s: status %s (%s), want %s", tc.report, scan.Status, scan.Error, tc.want)
+		}
+	}
+}
+
+// The script marks a rate limit, a server error and a network failure as
+// transient. A missing repository and a non-GitHub host are not.
+func TestReportStyleSampleScriptClassifiesGitHubFailures(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	script, err := filepath.Abs("../../skills/report-style/scripts/sample.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const check = `
+import importlib.util, io, json, os, sys, tempfile, urllib.error
+spec = importlib.util.spec_from_file_location("sample", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+def run(url, exc):
+    os.chdir(tempfile.mkdtemp())
+    with open("context.json", "w") as f:
+        json.dump({"repository": {"url": url}}, f)
+    def fail(path):
+        raise exc
+    m.get = fail
+    code = m.main()
+    with open("samples.json") as f:
+        out = json.load(f)
+    return {"code": code, "error": out.get("error", ""), "transient": out.get("transient")}
+
+def http(code):
+    return urllib.error.HTTPError("https://api.github.com/x", code, "status", {}, io.BytesIO(b""))
+
+gh = "https://github.com/o/r"
+print(json.dumps({
+    "403": run(gh, http(403)),
+    "429": run(gh, http(429)),
+    "500": run(gh, http(502)),
+    "network": run(gh, urllib.error.URLError("connection refused")),
+    "timeout": run(gh, TimeoutError("timed out")),
+    "404": run(gh, http(404)),
+    "gitlab": run("https://gitlab.com/o/r", http(403)),
+}))
+`
+	out, err := exec.Command(python, "-I", "-c", check, script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("python: %v\n%s", err, out)
+	}
+	var got map[string]struct {
+		Code      int    `json:"code"`
+		Error     string `json:"error"`
+		Transient *bool  `json:"transient"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
+	}
+	for name, want := range map[string]bool{"403": true, "429": true, "500": true, "network": true, "timeout": true, "404": false} {
+		r := got[name]
+		if r.Code != 0 || r.Error == "" || r.Transient == nil || *r.Transient != want {
+			t.Errorf("%s: code %d, error %q, transient %v; want transient=%v", name, r.Code, r.Error, r.Transient, want)
+		}
+	}
+	if g := got["gitlab"]; g.Transient != nil || !strings.Contains(g.Error, "github.com repositories only") {
+		t.Errorf("non-GitHub host = %+v, want a permanent error", g)
 	}
 }

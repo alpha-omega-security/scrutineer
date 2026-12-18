@@ -47,6 +47,7 @@ var repoWideProjectionKinds = map[string]bool{
 	"posture":       true,
 	"compliance":    true,
 	"finding_dedup": true,
+	"report_style":  true,
 }
 
 // scanScopeHard reports whether this scan should be hard-scoped: its workspace

@@ -14,6 +14,10 @@
     "sampled_issues": {"type": "integer", "minimum": 0},
     "sampled_pull_requests": {"type": "integer", "minimum": 0},
     "notes": {"type": "string"},
-    "error": {"type": "string", "minLength": 1}
+    "error": {"type": "string", "minLength": 1},
+    "transient": {
+      "type": "boolean",
+      "description": "True when the GitHub API was rate limited or unreachable. The scan then fails so the next triage runs it again."
+    }
   }
 }
