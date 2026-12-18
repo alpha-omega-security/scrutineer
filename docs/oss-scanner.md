@@ -62,7 +62,7 @@ One image per repository accumulates under `scrutineer-oss-build`. Each can be s
 docker image rm -f $(docker image ls -a -q --filter label=org.alpha-omega-security.scrutineer.oss-build.repository | sort -u)
 ```
 
-At startup, build containers and networks are removed once no live build owns them. In the same PID namespace that is when their owning process has exited. A resource from another PID namespace, such as another containerised instance sharing the Docker daemon, is removed only once it is older than any build can run, so a live build of another instance is left alone.
+At startup, build containers and networks are removed once no live build owns them. In the same PID namespace that is when their owning process has exited. A resource from another PID namespace, such as another containerised instance sharing the Docker daemon, or one whose namespace cannot be read, is removed only once it is older than any build can run, so a live build of another instance is left alone. While Scrutineer runs it checks every 30 minutes for build resources past that age and removes them.
 
 A build that fails or times out is reported in the scan log. Verify then reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
 

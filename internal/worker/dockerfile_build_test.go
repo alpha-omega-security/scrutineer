@@ -341,6 +341,27 @@ func TestOrphanBuildResources(t *testing.T) {
 	if got := orphanBuildResources(resources, now); !slices.Equal(got, want) {
 		t.Fatalf("orphans = %v, want %v", got, want)
 	}
+	// An unknown namespace never matches, even an unknown one: two instances
+	// that cannot read their namespace may both be PID 1, so a young resource
+	// named with the sweep's own PID survives and only age removes it.
+	unknown := []buildResource{
+		{name: dockerfileBuildProxyPrefix + self + "-" + id, ownerNS: "", created: young},
+		{name: dockerfileBuildPrefix + dead + "-" + id, ownerNS: "", created: young},
+		{name: dockerfileBuildKitPrefix + self + "-" + id, ownerNS: "", created: old},
+	}
+	if got := orphansFor(unknown, now, os.Getpid(), ""); !slices.Equal(got, []string{unknown[2].name}) {
+		t.Fatalf("orphans with an unknown namespace = %v, want only the expired one", got)
+	}
+	if got := orphansFor(unknown[:1], now, os.Getpid(), "pid:[1]"); len(got) != 0 {
+		t.Fatalf("an unlabelled young resource was removed: %v", got)
+	}
+
+	// The periodic sweep goes by age alone, in any namespace and for this
+	// process's own names, since no live build can be that old.
+	if got := expiredBuildResources(resources, now); !slices.Equal(got, []string{resources[1].name, resources[8].name}) {
+		t.Fatalf("expired = %v", got)
+	}
+
 	suffix, err := randomSuffix()
 	if err != nil {
 		t.Fatal(err)
@@ -367,5 +388,20 @@ func TestEngineMajor(t *testing.T) {
 	}
 	if _, ok := engineMajor("dev"); ok {
 		t.Error("engineMajor(dev) ok")
+	}
+}
+
+func TestStartExpiredSweepStopsWithContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		(&DockerfileBuilder{}).StartExpiredSweep(ctx, nil)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("StartExpiredSweep did not return after its context ended")
 	}
 }

@@ -813,6 +813,9 @@ func run(log *slog.Logger) error {
 	go srv.StartRepositoryHealthScorer(ctx)
 	go srv.StartFederation(ctx)
 	go srv.StartAkritesPoller(ctx)
+	if b := a.worker.DockerfileBuilder; b != nil {
+		go b.StartExpiredSweep(ctx, log)
+	}
 
 	httpSrv := &http.Server{Addr: f.addr, Handler: srv.Handler(), ReadHeaderTimeout: shutdownTimeout}
 	go func() {

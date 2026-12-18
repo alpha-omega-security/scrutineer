@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -55,6 +56,9 @@ const (
 	// containers can exist: the build is capped and its teardown is bounded.
 	// Older resources are residue whoever owned them.
 	dockerfileBuildMaxLifetime = dockerfileBuildTimeout + 15*time.Minute
+	// dockerfileBuildRecheck is how often StartExpiredSweep looks for build
+	// resources that have outlived dockerfileBuildMaxLifetime.
+	dockerfileBuildRecheck = 30 * time.Minute
 	// dockerfileBuildOwnerNSLabel records the PID namespace of the process that
 	// created a build resource. Its PID only means something in that namespace.
 	dockerfileBuildOwnerNSLabel = "org.alpha-omega-security.scrutineer.build-owner-pidns"
@@ -494,9 +498,40 @@ func pruneTargets(out []byte, keepID, keepTag string) (tags, ids []string) {
 }
 
 // SweepOrphanDockerfileBuilds removes build containers and networks that no
-// live build owns. A live build of another instance on the same daemon is left
-// alone, including one from another PID namespace.
+// live build owns. It runs at startup, before this process starts a build. A
+// live build of another instance on the same daemon is left alone, including
+// one from another PID namespace.
 func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
+	return sweepDockerfileBuilds(rt, orphanBuildResources)
+}
+
+// StartExpiredSweep removes build resources older than any live build can be,
+// every dockerfileBuildRecheck until ctx ends. The startup sweep keeps a young
+// build from another PID namespace, so one that crashed is reclaimed here
+// once it has aged. Age alone is safe while this process builds, since none
+// of its live builds can be that old.
+func (b *DockerfileBuilder) StartExpiredSweep(ctx context.Context, log *slog.Logger) {
+	ticker := time.NewTicker(dockerfileBuildRecheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		removed, err := sweepDockerfileBuilds(b.Runtime, expiredBuildResources)
+		switch {
+		case err != nil && log != nil:
+			log.Warn("expired Dockerfile build sweep failed", "err", err)
+		case removed > 0 && log != nil:
+			log.Info("removed expired Dockerfile build containers and networks", "count", removed)
+		}
+	}
+}
+
+// sweepDockerfileBuilds removes the build containers, then the networks, that
+// pick selects.
+func sweepDockerfileBuilds(rt ContainerRuntime, pick func([]buildResource, time.Time) []string) (int, error) {
 	bin := runtimeBin(rt)
 	format := "{{.Names}}\t{{.Label \"" + dockerfileBuildOwnerNSLabel + "\"}}\t{{.CreatedAt}}"
 	removed := 0
@@ -504,7 +539,7 @@ func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s ps: %w", bin, err)
 	}
-	for _, name := range orphanBuildResources(parseBuildResources(containers), time.Now()) {
+	for _, name := range pick(parseBuildResources(containers), time.Now()) {
 		if _, err := boundedOutput(bin, "rm", "-f", "--", name); err == nil {
 			removed++
 		}
@@ -514,7 +549,7 @@ func SweepOrphanDockerfileBuilds(rt ContainerRuntime) (int, error) {
 	if err != nil {
 		return removed, fmt.Errorf("%s network ls: %w", bin, err)
 	}
-	for _, name := range orphanBuildResources(parseBuildResources(networks), time.Now()) {
+	for _, name := range pick(parseBuildResources(networks), time.Now()) {
 		if _, err := boundedOutput(bin, "network", "rm", "--", name); err == nil {
 			removed++
 		}
@@ -550,28 +585,48 @@ func parseBuildResources(out []byte) []buildResource {
 // orphanBuildResources returns the names no live build owns. In this process's
 // PID namespace the owner PID decides: a name carrying this process's own PID
 // was left by an earlier process, since the sweep runs before any build of its
-// own. From another namespace a PID proves nothing, so only age does: nothing
-// live outlasts dockerfileBuildMaxLifetime. A name without a readable owner or
-// creation time is kept, so only clear residue is removed.
+// own. From another namespace, or when the namespace is unknown, a PID proves
+// nothing, so only age does: nothing live outlasts dockerfileBuildMaxLifetime.
+// A name without a readable owner or creation time is kept, so only clear
+// residue is removed.
 func orphanBuildResources(resources []buildResource, now time.Time) []string {
+	return orphansFor(resources, now, os.Getpid(), pidNamespace())
+}
+
+func orphansFor(resources []buildResource, now time.Time, self int, selfNS string) []string {
 	var orphans []string
-	self, selfNS := os.Getpid(), pidNamespace()
 	for _, r := range resources {
 		pid, ok := buildOwnerPID(r.name)
 		if !ok {
 			continue
 		}
 		var orphan bool
-		if r.ownerNS == selfNS {
+		if selfNS != "" && r.ownerNS == selfNS {
 			orphan = pid == self || !processRunning(pid)
 		} else {
-			orphan = !r.created.IsZero() && now.Sub(r.created) > dockerfileBuildMaxLifetime
+			orphan = expired(r, now)
 		}
 		if orphan {
 			orphans = append(orphans, r.name)
 		}
 	}
 	return orphans
+}
+
+// expiredBuildResources returns the names older than any live build can be,
+// whatever namespace owns them.
+func expiredBuildResources(resources []buildResource, now time.Time) []string {
+	var names []string
+	for _, r := range resources {
+		if _, ok := buildOwnerPID(r.name); ok && expired(r, now) {
+			names = append(names, r.name)
+		}
+	}
+	return names
+}
+
+func expired(r buildResource, now time.Time) bool {
+	return !r.created.IsZero() && now.Sub(r.created) > dockerfileBuildMaxLifetime
 }
 
 func ownerNSLabel() string { return dockerfileBuildOwnerNSLabel + "=" + pidNamespace() }

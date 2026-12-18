@@ -5,6 +5,7 @@ package worker
 import (
 	"errors"
 	"os"
+	"runtime"
 	"syscall"
 )
 
@@ -20,12 +21,15 @@ func processRunning(pid int) bool {
 }
 
 // pidNamespace identifies this process's PID namespace, such as
-// "pid:[4026531836]" on Linux. It is empty where /proc has no namespace link,
-// as on macOS, which has a single PID namespace.
+// "pid:[4026531836]" on Linux. It is empty when Linux hides the namespace
+// link, which the sweep treats as unknown. Other systems, such as macOS, have
+// a single PID namespace named after the system.
 func pidNamespace() string {
-	ns, err := os.Readlink("/proc/self/ns/pid")
-	if err != nil {
+	if ns, err := os.Readlink("/proc/self/ns/pid"); err == nil {
+		return ns
+	}
+	if runtime.GOOS == "linux" {
 		return ""
 	}
-	return ns
+	return runtime.GOOS
 }
