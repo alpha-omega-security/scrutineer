@@ -10,7 +10,7 @@ Scrutineer is hosted by [Alpha-Omega](https://alpha-omega.dev), which holds the 
 
 - **Contributors:** anyone who opens or reviews an issue, discussion or pull request.
 - **Area owners:** contributors who own a part of the repository. They are listed against those paths in [.github/CODEOWNERS](.github/CODEOWNERS), and review and approve pull requests that change their area.
-- **Maintainers:** people with merge rights to the whole repository. They cut releases, make the decisions described under [Decision making](#decision-making), and own the default entry in CODEOWNERS.
+- **Maintainers:** the people listed under [Current maintainers](#current-maintainers). They cut releases, make the decisions described under [Decision making](#decision-making), and own the default entry in CODEOWNERS.
 
 The project keeps at least two active maintainers, so that no change depends on one person.
 
@@ -21,11 +21,11 @@ The project keeps at least two active maintainers, so that no change depends on 
 
 ## Contributing changes
 
-Every pull request needs one approving review from a maintainer, or from an owner of the area it changes, who is not its author. The approval must come after the last change to the pull request. Once approved, the author may merge it, including through auto-merge. Automated dependency updates that pass CI, and changelog entries written when a release is cut, may be merged by a maintainer without a second review.
+Every pull request needs one approving review from someone who is not its author: a maintainer or, when every file it changes is inside one area, an owner of that area. The approval must come after the last change to the pull request. Once approved, the author may merge it. Automated dependency updates that pass CI, and changelog entries written when a release is cut, may be merged by a maintainer without a second review.
 
 Changes to skills, prompts, threat-model handling or scan orchestration must link evidence that they do not make results worse, such as a run of the skill evals in [evals/](evals/README.md) comparing the change with the current version, or a candidate-scan result.
 
-Changes to sandboxing, network egress, scan API tokens, authentication or remote access need an approval from a maintainer, even when an area owner has already approved.
+Changes to sandboxing, network egress, scan API tokens, authentication, remote access, or CI and release workflows need an approval from a maintainer, even when an area owner has already approved.
 
 ### AI-assisted contributions
 
