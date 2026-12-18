@@ -72,7 +72,7 @@ Before enqueueing anything, check what already ran so a re-trigger does not doub
 
 Get the commit you are running at: `git -C ./src rev-parse HEAD`. Then fetch `GET {api_base}/repositories/{repository_id}/scans`, which returns every scan on this repository with `skill_name`, `status`, `commit`, `ref` and `sub_path`. If that fetch fails, treat the skip set as empty and carry on. Consider only scans whose `ref` and `sub_path` match the current `scrutineer.scan_ref` and `scrutineer.scan_subpath`, treating absent fields as empty. Otherwise a scan of a sibling subproject could suppress this scope's audit. Build a set of skill names to skip: a skill goes in the skip set if it has a compatible scan with `status` in {`queued`, `running`}, or a compatible scan with `status="done"` whose `commit` equals the current HEAD. A `done` scan at any other commit does not count; the repository has moved since then and the skill should run again. `failed` scans are re-enqueued.
 
-Classify each skill in the list below into exactly one bucket, checking in this order and stopping at the first match: `gated` (its `has_code`/`has_packages`/`has_python`/`has_workflows`/`has_embedded_native` flag is false), `already_done` (it is in the skip set), `triggered` (enqueue it). Enqueue with `POST {api_base}/repositories/{id}/skills/{name}/run` and an `Authorization: Bearer {token}` header. Order does not matter; the scrutineer worker runs them as they come in. A 404 response moves the skill from `triggered` to `skipped`.
+Classify each skill in the list below into exactly one bucket, checking in this order and stopping at the first match: `gated` (its `has_code`/`has_packages`/`has_python`/`has_workflows`/`has_embedded_native` flag is false, or for `report-style` the repository is not on `github.com`), `already_done` (it is in the skip set), `triggered` (enqueue it). Enqueue with `POST {api_base}/repositories/{id}/skills/{name}/run` and an `Authorization: Bearer {token}` header. Order does not matter; the scrutineer worker runs them as they come in. A 404 response moves the skill from `triggered` to `skipped`.
 
 If `scrutineer.scan_ref` is set in `context.json`, include it in the POST body as `{"ref": "<value>"}` so child scans clone the same branch. If `scrutineer.scan_subpath` is set, also include `"sub_path": "<value>"` in the same body so every child stays scoped to the same monorepo sub-package — a scan submitted as `repo#sub/dir` (or a `/tree/<branch>/<sub/dir>` URL) sets this, and without forwarding it the pipeline would silently widen back to the whole repository. Combine them when both are present, e.g. `{"ref": "main", "sub_path": "activesupport"}`. When both are empty, send an empty JSON body or omit it. Verify runs (below) always send `{}`; they are finding-scoped and take neither.
 
@@ -82,6 +82,10 @@ Always:
 - `repo-overview`
 - `packages`
 - `advisories`
+
+Only when the `repository.url` host is `github.com`:
+
+- `report-style`
 
 Only when `has_workflows`:
 

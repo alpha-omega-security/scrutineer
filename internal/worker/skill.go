@@ -109,6 +109,12 @@ type skillContextScrutineer struct {
 	// OSSScanner describes the project's Anthropic OSS Scanner enrolment and
 	// the maintainer files staged under ./oss_scanner/. Omitted when none.
 	OSSScanner *skillContextOSSScanner `json:"oss_scanner,omitempty"`
+	// ReportStyleFile is ./report_style.md, the layout, length and tone the
+	// report-style skill derived from the repository's issues and pull
+	// requests. Staged for disclose and public-issue only when the project has
+	// no maintainer report guidelines. ReportStyleScanID is the run it came from.
+	ReportStyleFile   string `json:"report_style_file,omitempty"`
+	ReportStyleScanID uint   `json:"report_style_scan_id,omitempty"`
 	// Recon is the latest completed focus-area map. It is staged only for the
 	// threat-model skill, which incorporates it into a complete scan-config
 	// proposal without letting recon overwrite analyst configuration directly.
@@ -253,6 +259,7 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 		return "", err
 	}
 	w.attachOSSScanner(ctx, workRoot, skillDir, scan, &skill, &document, emit)
+	w.attachReportStyle(workRoot, skillDir, scan, &skill, &document, emit)
 
 	prompt := buildLoggedPrompt(&skill, scan.Backend)
 	scan.Prompt = prompt
