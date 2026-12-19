@@ -3,7 +3,7 @@ name: Release
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 17 * * *"
+    - cron: "17 17 * * 1"
 
 defaults:
   run:
