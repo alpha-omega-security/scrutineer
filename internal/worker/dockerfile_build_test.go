@@ -304,11 +304,15 @@ func TestPruneTargetsAndBuildResources(t *testing.T) {
 
 	listed := []byte("scrutineer-build-1-0123456789ab\tpid:[1]\t2026-12-18 15:45:01 +0000 UTC\n" +
 		"my-scrutineer-build-x\t\t2026-12-18 15:45:01 +0000 UTC\n" +
-		"scrutineer-build-proxy-2-0123456789ab\t\t2026-12-18 15:45:01.123456789 +0000 UTC\n")
+		"scrutineer-build-proxy-2-0123456789ab\t\t2026-12-18 15:45:01.123456789 +0000 UTC\n" +
+		"scrutineer-build-kit-3-0123456789ab\t\t2026-12-18 19:15:01 +0330 +0330\n")
 	got := parseBuildResources(listed)
-	if len(got) != 2 || got[0].name != "scrutineer-build-1-0123456789ab" || got[0].ownerNS != "pid:[1]" ||
+	if len(got) != 3 || got[0].name != "scrutineer-build-1-0123456789ab" || got[0].ownerNS != "pid:[1]" ||
 		got[0].created.IsZero() || got[1].created.IsZero() || got[1].ownerNS != "" {
 		t.Errorf("parsed = %+v", got)
+	}
+	if len(got) == 3 && !got[2].created.Equal(got[0].created) {
+		t.Errorf("created with an offset-named zone = %v, want %v", got[2].created, got[0].created)
 	}
 }
 
@@ -341,7 +345,7 @@ func TestOrphanBuildResources(t *testing.T) {
 	if got := orphanBuildResources(resources, now); !slices.Equal(got, want) {
 		t.Fatalf("orphans = %v, want %v", got, want)
 	}
-	// An unknown namespace never matches, even an unknown one: two instances
+	// An unknown namespace never matches, even another unknown one: two instances
 	// that cannot read their namespace may both be PID 1, so a young resource
 	// named with the sweep's own PID survives and only age removes it.
 	unknown := []buildResource{

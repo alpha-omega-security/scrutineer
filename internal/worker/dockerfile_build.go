@@ -576,7 +576,12 @@ func parseBuildResources(out []byte) []buildResource {
 		}
 		ownerNS, created, _ := strings.Cut(rest, "\t")
 		r := buildResource{name: name, ownerNS: ownerNS}
-		r.created, _ = time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", created)
+		// The trailing zone name is dropped: time.Parse rejects one like
+		// "+0330", which zones without an abbreviation print.
+		if i := strings.LastIndexByte(created, ' '); i > 0 {
+			created = created[:i]
+		}
+		r.created, _ = time.Parse("2006-01-02 15:04:05.999999999 -0700", created)
 		resources = append(resources, r)
 	}
 	return resources
