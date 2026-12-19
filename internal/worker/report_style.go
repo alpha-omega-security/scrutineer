@@ -83,6 +83,22 @@ func (w *Worker) latestReportStyle(repoID uint) (string, uint, bool) {
 	return "", 0, false
 }
 
+// parseReportStyleOutput fails a run that could not reach GitHub. Triage only
+// enqueues report-style again after the repository's HEAD moves past its last
+// done scan, so a rate limit recorded as done would hold until the next commit.
+// A failed scan is enqueued by the next triage, unless an earlier run already
+// finished done at the same HEAD, whose result then stands.
+func parseReportStyleOutput(report string) error {
+	var result struct {
+		Error     string `json:"error"`
+		Transient bool   `json:"transient"`
+	}
+	if json.Unmarshal([]byte(report), &result) != nil || !result.Transient {
+		return nil
+	}
+	return fmt.Errorf("report-style: GitHub was rate limited or unreachable: %s", result.Error)
+}
+
 func (w *Worker) reportStyleWarn(emit func(Event), what string, err error) {
 	emit(Event{Kind: KindText, Text: fmt.Sprintf("report-style: %s (%v); continuing without it", what, err)})
 	if w.Log != nil {

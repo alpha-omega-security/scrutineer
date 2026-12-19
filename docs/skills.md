@@ -27,7 +27,7 @@ These live in `skills/` and are embedded in the Scrutineer executable. At startu
 | `sbom` | Generates a CycloneDX SBOM with `git-pkgs sbom`. |
 | `subprojects` | Enumerates monorepo packages and workspaces so deep-dive scans can be scoped to a subpath. |
 | `maintainers` | Identifies who actually maintains the repo and the best contact route for a security report, distinguishing leads from drive-by contributors and bots. |
-| `report-style` | Samples a github.com repository's recent closed issues and merged pull requests, with fenced code blocks collapsed and long bodies cut. It writes a short style file with the layout, length and tone of its reports. `disclose` and `public-issue` shape their drafts to the newest one when the project has no maintainer report guidelines. It covers presentation only. Triage runs it for github.com repositories. |
+| `report-style` | Samples a github.com repository's recent closed issues and merged pull requests, with fenced code blocks collapsed and long bodies cut. It writes a short style file with the layout, length and tone of its reports. `disclose` and `public-issue` shape their drafts to the newest one when the project has no maintainer report guidelines. It covers presentation only. Triage runs it for github.com repositories. A rate-limited or unreachable GitHub API fails the scan. The next triage runs it again unless an earlier run already finished at the same commit, whose result then stands. A non-GitHub host or too few samples finish with an error report. |
 | `posture` | Scores readiness to receive a vulnerability report: SECURITY.md, private vulnerability reporting, prior advisories, scanning workflows. |
 | `compliance` | Audits the repository against the OpenSSF Baseline controls with `darnit`, resolves the controls darnit defers to LLM analysis or could not verify without a forge token, and records the per-control verdicts plus the attained Baseline level on the repository. Run on demand. |
 | `forensics` | Builds a read-only compromise timeline and evidence bundle from local Git history and public forge/archive records. Run on demand after suspected maintainer, account, release, or source-history compromise. |
@@ -385,6 +385,7 @@ Declaring `scrutineer.paths` replaces this skip list entirely: the skill sees on
 | `release_watch` | `release_tag`, `release_url`, `released_at` on one Finding (with history rows), plus a `FindingReference` tagged `upstream-release`. |
 | `threat_model` | Raw on the scan row; rendered on the repository's Threat Model tab. |
 | `exposure` | One CSAF product_status verdict upserted into a `finding_dependents` row keyed by `(finding_id, dependent_id)`. |
+| `report_style` | Raw on the scan row. A report with `transient: true` fails the scan. |
 
 If you need an output shape that is not in this list, see "When you need Go changes" in [development.md](development.md). For most custom skills `freeform` (store the JSON as-is, render it on the scan's Data tab) or `findings` (surface as triaged vulnerabilities) is enough.
 

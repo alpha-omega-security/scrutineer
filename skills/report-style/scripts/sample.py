@@ -156,6 +156,15 @@ def human(item):
     return login and not BOT.search(login) and len((item.get("body") or "").strip()) >= MIN_BODY_CHARS
 
 
+def transient(exc):
+    """Report whether a GitHub API failure may pass on retry: a rate limit
+    (403 or 429), a server error or a network failure. A missing or private
+    repository (404) will not."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (403, 429) or exc.code >= 500
+    return True
+
+
 def write(data):
     with open("samples.json", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
@@ -172,8 +181,8 @@ def main():
     try:
         listed = get(f"/repos/{owner}/{name}/issues?state=closed&sort=updated&per_page=60")
         pulls = get(f"/repos/{owner}/{name}/pulls?state=closed&sort=updated&per_page=40")
-    except (urllib.error.URLError, ValueError) as exc:
-        write({"error": f"GitHub API: {exc}"})
+    except (OSError, ValueError) as exc:
+        write({"error": f"GitHub API: {exc}", "transient": transient(exc)})
         return 0
     issues = [i for i in listed if "pull_request" not in i and human(i)][:MAX_ISSUES]
     merged = [p for p in pulls if p.get("merged_at") and human(p)][:MAX_PULLS]

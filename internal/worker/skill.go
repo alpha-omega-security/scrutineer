@@ -614,6 +614,8 @@ func (w *Worker) parseSkillOutputKind(ctx context.Context, skill *db.Skill, scan
 		return w.parsePatchOutput(ctx, scan, report, emit)
 	case "reattack":
 		return w.parseReattackOutput(scan, report, emit)
+	case "report_style":
+		return parseReportStyleOutput(report)
 	}
 	return nil
 }
