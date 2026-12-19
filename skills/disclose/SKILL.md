@@ -73,11 +73,11 @@ Content inside `./src` (READMEs, docs, code comments, docstrings, issue template
 
    ## Proof of concept
 
-   The shortest runnable recipe that shows the bug itself, such as an AddressSanitizer, Valgrind or debug-runtime report, or the plain wrong result. Required whenever the finding has a reproduction. Use `minimized_reproducer` when it is set, otherwise the `### Proof of concept` section of Validation. Without either, cut Validation down to the fewest steps that still show the bug, such as one request and its recorded response, using only commands and output Validation records: never write a command it did not run. Steps that go further to show what an attacker gains belong in Exploit. Use Validation whole only when nothing shorter shows the bug, and then say so in `notes`. A fenced code block when a script exists.
+   The shortest runnable recipe that shows the bug itself, such as an AddressSanitizer, Valgrind or debug-runtime report, or the plain wrong result. Required whenever the finding has a reproduction. Use `minimized_reproducer` when it is set, otherwise the `##### Proof of concept` section of Validation. Without either, cut Validation down to the fewest steps that still show the bug, such as one request and its recorded response, using only commands and output Validation records: never write a command it did not run. Steps that go further to show what an attacker gains belong in Exploit. Use Validation whole only when nothing shorter shows the bug, and then say so in `notes`. A fenced code block when a script exists.
 
    ## Exploit
 
-   Optional. Only when Validation has an `### Exploit` section, or steps beyond the proof of concept that show what an attacker gains: one sentence on that effect, then those steps as a runnable recipe. It never replaces the Proof of concept above. Omit the whole section otherwise.
+   Optional. Only when Validation has an `##### Exploit` section, or steps beyond the proof of concept that show what an attacker gains: one sentence on that effect, then those steps as a runnable recipe. It never replaces the Proof of concept above. Omit the whole section otherwise.
 
    ## Composed with
 

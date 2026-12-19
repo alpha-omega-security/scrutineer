@@ -36,7 +36,7 @@ GET {api_base}/findings/{finding_id}
 Authorization: Bearer {token}
 ```
 
-The response has the title, CWE, location, trace, boundary and `validation`. When `./poc-manifest.json` exists, the captured files in `./poc/` are the reproduction. Otherwise reconstruct only the scripts and inputs supplied in `validation`, keeping their filenames. Do not invent a different attack when the supplied reproduction is incomplete. Files under `./poc/exploit/`, and an `### Exploit` section of `validation`, are an optional exploit rather than the reproduction: leave them out of the baseline, the reduction and every line count.
+The response has the title, CWE, location, trace, boundary and `validation`. When `./poc-manifest.json` exists, the captured files in `./poc/` are the reproduction. Otherwise reconstruct only the scripts and inputs supplied in `validation`, keeping their filenames. Do not invent a different attack when the supplied reproduction is incomplete. Files under `./poc/exploit/`, and an `##### Exploit` section of `validation`, are an optional exploit rather than the reproduction: leave them out of the baseline, the reduction and every line count.
 
 If `finding_id` is missing or the fetch fails, emit `status: not_attempted` and say why in `notes`.
 

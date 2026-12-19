@@ -212,7 +212,7 @@ Write a reproduction script and run it. Into the finding's `validation` field, p
 
 Keep the proof of concept apart from any exploit. The proof of concept is the shortest reproduction that shows the bug itself: under AddressSanitizer, Valgrind or a debug runtime for a memory-safety or undefined-behaviour bug, or the plain wrong result, exception or unauthorised response otherwise. It is required whenever a reproduction exists. An exploit shows what an attacker can do with the bug, such as turning a use-after-free into a write-anywhere primitive. It is optional. An exploit never stands in for the proof of concept: if you built the exploit first, cut it down to a proof of concept as well.
 
-Start `validation` with a `### Proof of concept` heading followed by its files, command and output. Only when you have an exploit, add an `### Exploit` heading after it with the exploit's files, command and output, and one sentence on the effect it achieves.
+Start `validation` with a `##### Proof of concept` heading followed by its files, command and output. Only when you have an exploit, add an `##### Exploit` heading after it with the exploit's files, command and output, and one sentence on the effect it achieves.
 
 Write and run those files from `./poc/<finding-id>/`, outside `./src`, using the finding's report-local ID such as `F001`. Include `README.md` with prerequisites, the exact invocation and expected result, plus a `run.sh` that accepts the fresh target checkout or executable path explicitly. `README.md` and `run.sh` run the proof of concept, since verify and minimize re-run that. Put exploit files under `exploit/`, with their own `exploit/run.sh`. Keep the scripts, source and crafted inputs needed to rebuild the reproduction; omit dependencies, caches, credentials and unrelated build products. Scrutineer captures this directory when the finding is first persisted, including when you publish it mid-scan. Finish and run the reproduction before publishing, then leave its files unchanged. The first successful capture is retained until the finding is deleted. Captures allow at most 64 regular files, 1 MiB per file and 2 MiB total; links and special files are refused. Continue to include the fenced reproduction in `validation` for readers and older consumers, with filenames relative to this directory.
 
@@ -223,7 +223,7 @@ Keep each finding's `validation` to at most 64 code fences in total, including n
 For example, this validation text supplies one input file and its driver:
 
 ````markdown
-### Proof of concept
+##### Proof of concept
 
 ```text filename=input.txt
 crafted input
@@ -243,7 +243,7 @@ Observed target output goes here.
 ```
 ````
 
-With an exploit, an `### Exploit` section follows in the same form, with files such as `exploit/run.sh`.
+With an exploit, an `##### Exploit` section follows in the same form, with files such as `exploit/run.sh`.
 
 Before concluding you cannot reproduce, enumerate the mechanisms that produce the kind of value the sink consumes. If the sink takes a path: argv, environment, glob expansion, archive extraction. If the sink takes an identifier: dynamic-definition primitives, struct-from-hash, deserialisation that turns keys into accessors, ORM attribute generation. If the sink takes a host: user input, redirect targets, DNS, service discovery. Write the list. Try each.
 
