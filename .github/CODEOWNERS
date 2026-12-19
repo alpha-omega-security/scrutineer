@@ -1,0 +1,28 @@
+# Code owners for Scrutineer. See GOVERNANCE.md for what area owners and
+# maintainers do and how to become one.
+#
+# The last matching pattern wins and replaces the owners of earlier lines,
+# so every area line also lists the maintainers.
+
+# Maintainers own everything by default.
+*                                @andrew @alexandre-daubois
+
+# Runner profiles
+/docker/profiles/php/            @edorian @andrew @alexandre-daubois
+/docker/profiles/php-ext/        @edorian @andrew @alexandre-daubois
+/docker/profiles/rust/           @walterhpearce @andrew @alexandre-daubois
+/docker/profiles/ruby/           @dkw-oss @andrew @alexandre-daubois
+/docker/profiles/ruby-ext/       @dkw-oss @andrew @alexandre-daubois
+/docker/profiles/ruby-rails/     @dkw-oss @andrew @alexandre-daubois
+
+# CI, release automation, dependency updates and the runner image
+/.github/workflows/              @p-linnane @andrew @alexandre-daubois
+/renovate.json                   @p-linnane @andrew @alexandre-daubois
+/Dockerfile.runner               @p-linnane @andrew @alexandre-daubois
+
+# Codex backend
+/internal/worker/codex_*         @p-linnane @andrew @alexandre-daubois
+/docs/codex.md                   @p-linnane @andrew @alexandre-daubois
+
+# Apple container runtime
+/docs/apple.md                   @p-linnane @andrew @alexandre-daubois
