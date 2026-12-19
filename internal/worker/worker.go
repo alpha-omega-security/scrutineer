@@ -189,6 +189,9 @@ type Worker struct {
 	// PrepareOSSScannerRegistry overrides fetching the registry clone. Tests
 	// set it to a fixture directory; nil uses the shared clone cache.
 	PrepareOSSScannerRegistry func(ctx context.Context, url string, emit func(Event)) (string, error)
+	// DockerfileBuilder builds the staged OSS Scanner Dockerfile for verify
+	// scans. Nil, the default, leaves the Dockerfile as guidance only.
+	DockerfileBuilder *DockerfileBuilder
 
 	// VIDCommand overrides the vid binary name for computeVID. Tests
 	// point it at a stub; empty falls through to "vid" on PATH.
