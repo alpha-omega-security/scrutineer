@@ -237,9 +237,16 @@ func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj 
 		emit(Event{Kind: KindText, Text: "oss-scanner: verify runs in the runner image: " + reason})
 		return "", noop
 	}
+	if s, ok := w.Runner.(HostSplitRunner); ok && s.runsOnHost(sj.Name) {
+		// host_skills runs verify on the host, not in any container, so the
+		// usual fallback line would overstate its isolation.
+		emit(Event{Kind: KindText, Text: "oss-scanner: verify runs on the host (host_skills), so the maintainer image is not used and the Dockerfile is read as guidance"})
+		return "", noop
+	}
 	d, ok := containerRunnerForSkill(w.Runner, sj.Name)
 	if !ok || w.DockerfileBuilder == nil {
-		return fallback("the scan does not run in a container")
+		emit(Event{Kind: KindText, Text: "oss-scanner: verify does not run in a container, so the maintainer image is not used and the Dockerfile is read as guidance"})
+		return "", noop
 	}
 	if reason := maintainerImageUnsuitable(d, sj); reason != "" {
 		return fallback(reason)

@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -479,9 +478,10 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 		return
 	}
 	if len(out) >= runtimeOutputCap {
-		// The output was cut from the front, so its first line is partial.
-		_, rest, _ := bytes.Cut(out, []byte("\n"))
-		out = rest
+		// The listing was cut, so a held tag or a foreign tag on an image may
+		// be missing from it. Pruning from a partial view could remove an image
+		// still in use. Skip it this time.
+		return
 	}
 	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, b.heldAgentTags())
 	for _, ref := range append(tags, ids...) {
@@ -544,6 +544,9 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 func pruneTargets(out []byte, keepID, keepTag string, held []string) (tags, ids []string) {
 	repo, _, _ := strings.Cut(keepTag, ":")
 	heldIDs := heldImageIDs(out, held)
+	// An image that also carries a tag outside this repository belongs to
+	// someone else as well. Its obsolete tag here can go but the image stays.
+	foreignIDs := foreignTaggedIDs(out, repo)
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		if id == "" || (!strings.HasPrefix(tag, "<none>") && !strings.HasPrefix(tag, repo+":")) {
@@ -552,11 +555,24 @@ func pruneTargets(out []byte, keepID, keepTag string, held []string) (tags, ids 
 		if strings.HasPrefix(tag, repo+":") && tag != keepTag && !slices.Contains(held, tag) && !slices.Contains(tags, tag) {
 			tags = append(tags, tag)
 		}
-		if id != keepID && !slices.Contains(heldIDs, id) && !slices.Contains(ids, id) {
+		if id != keepID && !slices.Contains(heldIDs, id) && !slices.Contains(foreignIDs, id) && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 	return tags, ids
+}
+
+// foreignTaggedIDs returns the ids that image ls output lists with a tag
+// outside repo.
+func foreignTaggedIDs(out []byte, repo string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if id != "" && !strings.HasPrefix(tag, "<none>") && !strings.HasPrefix(tag, repo+":") && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // heldImageIDs returns the ids that image ls output lists for the held tags.

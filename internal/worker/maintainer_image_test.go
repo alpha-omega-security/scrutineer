@@ -371,14 +371,19 @@ func TestMaintainerScanImage(t *testing.T) {
 	})
 	t.Run("not a container runner", func(t *testing.T) {
 		got, log := run(t, &fakeRuntime{}, fakeRunner{}, verify)
-		if got != "" || !strings.Contains(log, fallback) {
+		if got != "" || !strings.Contains(log, "verify does not run in a container") || strings.Contains(log, fallback) {
 			t.Fatalf("image = %q, log = %q", got, log)
 		}
 	})
 	t.Run("verify runs on the host", func(t *testing.T) {
 		split := HostSplitRunner{Container: container, Host: fakeRunner{}, HostSkills: []string{verifySkillName}}
-		if got, _ := run(t, &fakeRuntime{}, split, verify); got != "" {
+		got, log := run(t, &fakeRuntime{}, split, verify)
+		if got != "" {
 			t.Fatalf("image = %q for a host skill", got)
+		}
+		// A host run must not claim it runs in the runner image.
+		if !strings.Contains(log, "verify runs on the host (host_skills)") || strings.Contains(log, fallback) {
+			t.Errorf("log = %q, want the host message and no runner image claim", log)
 		}
 		split.HostSkills = nil
 		if got, _ := run(t, &fakeRuntime{}, split, verify); got == "" {
@@ -600,5 +605,37 @@ func TestMaintainerScanImageFallbacks(t *testing.T) {
 	}
 	if got, log := run(oc, SkillJob{Name: verifySkillName, Model: "nope/m"}); got != "" || !strings.Contains(log, fallback+"the OpenCode provider") {
 		t.Errorf("an unknown provider: image = %q, log = %q", got, log)
+	}
+}
+
+// TestPruneSkipsTruncatedListing removes nothing when image ls hits the output
+// cap, since the missing rows could name a held or foreign-tagged image.
+func TestPruneSkipsTruncatedListing(t *testing.T) {
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	f.imageLs = pruneListing + strings.Repeat("x", runtimeOutputCap)
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	for _, c := range f.calls {
+		if c[1] == "rm" {
+			t.Fatalf("removed %v from a truncated listing", c)
+		}
+	}
+}
+
+// TestPruneTargetsKeepsForeignTaggedImages removes an obsolete agent tag but
+// not the image when that image also carries a tag outside the repository.
+func TestPruneTargetsKeepsForeignTaggedImages(t *testing.T) {
+	out := []byte(strings.Join([]string{
+		"sha256:new\tscrutineer-oss-agent:new",
+		"sha256:old\tscrutineer-oss-agent:old",
+		"sha256:old\tbackup/agent:keep",
+		"sha256:gone\t<none>:<none>",
+	}, "\n"))
+	tags, ids := pruneTargets(out, "sha256:new", "scrutineer-oss-agent:new", nil)
+	if !slices.Equal(tags, []string{"scrutineer-oss-agent:old"}) {
+		t.Errorf("tags = %v, want the obsolete agent tag", tags)
+	}
+	if !slices.Equal(ids, []string{"sha256:gone"}) {
+		t.Errorf("ids = %v, want only the untagged image, not the foreign-tagged one", ids)
 	}
 }
