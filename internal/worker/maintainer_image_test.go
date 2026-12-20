@@ -71,7 +71,7 @@ func checkAgentDockerfile(t *testing.T, backend, binary string, want, not []stri
 		t.Errorf("Dockerfile must start from the maintainer image:\n%s", got)
 	}
 	ca := "COPY --from=" + testRunnerID + " " + agentCASource + " " + agentCAPath + "\n"
-	for _, w := range append([]string{ca, "ENTRYPOINT []\n", "CMD []\n", "ENV PATH=$PATH:/usr/local/bin\n"}, want...) {
+	for _, w := range append([]string{ca, "ENTRYPOINT []\n", "CMD []\n", "ENV PATH=/usr/local/bin:$PATH\n"}, want...) {
 		if !strings.Contains(got, w) {
 			t.Errorf("Dockerfile missing %q:\n%s", w, got)
 		}
@@ -162,6 +162,10 @@ type fakeRuntime struct {
 	ids      map[string]string // image reference to id, for images that exist
 	buildErr error
 	probeErr error
+	// imageLs is what image ls prints, for the prune tests.
+	imageLs string
+	// onBuild is the JSON the ONBUILD inspect returns. Empty means null.
+	onBuild string
 }
 
 func (f *fakeRuntime) run(_ context.Context, stdin string, args ...string) (stdout, stderr []byte, err error) {
@@ -171,12 +175,21 @@ func (f *fakeRuntime) run(_ context.Context, stdin string, args ...string) (stdo
 	f.stdins = append(f.stdins, stdin)
 	switch args[0] {
 	case "image":
+		if args[1] == "inspect" && slices.Contains(args, "{{json .Config.OnBuild}}") {
+			if f.onBuild == "" {
+				return []byte("null\n"), nil, nil
+			}
+			return []byte(f.onBuild + "\n"), nil, nil
+		}
 		if args[1] == "inspect" {
 			ref := args[len(args)-1]
 			if id, ok := f.ids[ref]; ok {
 				return []byte(id + "\n"), nil, nil
 			}
 			return nil, []byte("no such image"), errors.New("exit status 1")
+		}
+		if args[1] == "ls" {
+			return []byte(f.imageLs), nil, nil
 		}
 		return nil, nil, nil
 	case "build":
@@ -216,7 +229,7 @@ func TestAgentImageBuildsProbesAndCaches(t *testing.T) {
 	var logged []string
 	emit := func(e Event) { logged = append(logged, e.Text) }
 
-	tag, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, emit)
+	tag, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, emit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +252,7 @@ func TestAgentImageBuildsProbesAndCaches(t *testing.T) {
 		}
 	}
 
-	again, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, emit)
+	again, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, emit)
 	if err != nil || again != tag {
 		t.Fatalf("second call = %q, %v; want %q", again, err, tag)
 	}
@@ -247,7 +260,7 @@ func TestAgentImageBuildsProbesAndCaches(t *testing.T) {
 		t.Errorf("a cached agent image and probe were repeated: %v", f.calls)
 	}
 
-	other, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", CodexHarness{}, emit)
+	other, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", CodexHarness{}, emit)
 	if err != nil || other == tag {
 		t.Fatalf("codex = %q, %v; want a separate image from %q", other, err, tag)
 	}
@@ -281,7 +294,7 @@ func TestAgentImageErrors(t *testing.T) {
 			f := &fakeRuntime{}
 			b := newFakeAgentBuilder(f)
 			c.setup(f)
-			tag, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", c.h, noEmit)
+			tag, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", c.h, noEmit)
 			if err == nil || !strings.Contains(err.Error(), c.want) || tag != "" {
 				t.Fatalf("got %q, %v; want an error containing %q", tag, err, c.want)
 			}
@@ -293,12 +306,12 @@ func TestAgentImageErrors(t *testing.T) {
 	// A failed probe removes the container and is not cached.
 	f := &fakeRuntime{probeErr: errors.New("exit status 127")}
 	b := newFakeAgentBuilder(f)
-	_, _ = b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit)
+	_, _, _ = b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit)
 	if f.count("rm") != 1 {
 		t.Errorf("calls = %v, want the probe container removed", f.calls)
 	}
 	f.probeErr = nil
-	if _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit); err != nil {
+	if _, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit); err != nil {
 		t.Errorf("a fixed base must probe again: %v", err)
 	}
 }
@@ -310,11 +323,11 @@ func TestPruneTargetsLeavesOtherRepositoryImages(t *testing.T) {
 		"sha256:old\tscrutineer-oss-build:old",
 		"",
 	}, "\n"))
-	tags, ids := pruneTargets(out, "sha256:build", "scrutineer-oss-build:keep")
+	tags, ids := pruneTargets(out, "sha256:build", "scrutineer-oss-build:keep", nil)
 	if !slices.Equal(tags, []string{"scrutineer-oss-build:old"}) || !slices.Equal(ids, []string{"sha256:old"}) {
 		t.Errorf("tags = %v, ids = %v; the agent image must be left to its own prune", tags, ids)
 	}
-	tags, ids = pruneTargets(out, "sha256:agent", "scrutineer-oss-agent:k")
+	tags, ids = pruneTargets(out, "sha256:agent", "scrutineer-oss-agent:k", nil)
 	if len(tags) != 0 || len(ids) != 0 {
 		t.Errorf("agent prune: tags = %v, ids = %v", tags, ids)
 	}
@@ -327,7 +340,8 @@ func TestMaintainerScanImage(t *testing.T) {
 		t.Helper()
 		w := &Worker{Runner: runner, DockerfileBuilder: newFakeAgentBuilder(f)}
 		var logged []string
-		got := w.maintainerScanImage(t.Context(), 9, sj, "scrutineer-oss-build:m", func(e Event) { logged = append(logged, e.Text) })
+		got, release := w.maintainerScanImage(t.Context(), 9, sj, "scrutineer-oss-build:m", func(e Event) { logged = append(logged, e.Text) })
+		release()
 		return got, strings.Join(logged, "\n")
 	}
 	const fallback = "oss-scanner: verify runs in the runner image: "
@@ -417,5 +431,174 @@ func TestResolveScanImagesUsesJobImage(t *testing.T) {
 		if !slices.Contains(run, flag) {
 			t.Errorf("scan args lost %s: %v", flag, run)
 		}
+	}
+}
+
+const pruneListing = "sha256:new\tscrutineer-oss-agent:new\n" +
+	"sha256:old\tscrutineer-oss-agent:old\n" +
+	"sha256:gone\t<none>:<none>\n"
+
+// pruneBuilder returns a builder whose runtime would fail if pruning reached
+// the real docker, so every command has to go through the seam.
+func pruneBuilder(f *fakeRuntime) *DockerfileBuilder {
+	f.ids = map[string]string{"scrutineer-oss-agent:new": "sha256:new"}
+	f.imageLs = pruneListing
+	return &DockerfileBuilder{Runtime: ContainerRuntime{Bin: "/nonexistent/docker"}, runCmd: f.run}
+}
+
+func TestPruneOlderImagesUsesRuntimeSeam(t *testing.T) {
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	want := [][]string{
+		{"image", "inspect", "--format", "{{.Id}}", "--", "scrutineer-oss-agent:new"},
+		{"image", "ls", "-a", "--no-trunc", "--filter", "label=" + dockerfileAgentRepoLabel + "=9", "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}"},
+		{"image", "rm", "--", "scrutineer-oss-agent:old"},
+		{"image", "rm", "--", "sha256:old"},
+		{"image", "rm", "--", "sha256:gone"},
+	}
+	if !slices.EqualFunc(f.calls, want, slices.Equal) {
+		t.Errorf("calls = %v\nwant %v", f.calls, want)
+	}
+}
+
+func TestPruneLeavesHeldAgentImage(t *testing.T) {
+	removed := func(f *fakeRuntime) []string {
+		var refs []string
+		for _, c := range f.calls {
+			if c[1] == "rm" {
+				refs = append(refs, c[3])
+			}
+		}
+		return refs
+	}
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	first := b.holdAgentImage("scrutineer-oss-agent:old")
+	second := b.holdAgentImage("scrutineer-oss-agent:old")
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	if got := removed(f); !slices.Equal(got, []string{"sha256:gone"}) {
+		t.Errorf("removed %v while the image was in use, want only the untagged one", got)
+	}
+
+	// Two holders: the image stays until the last one lets go.
+	first()
+	first()
+	f.calls = nil
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	if got := removed(f); !slices.Equal(got, []string{"sha256:gone"}) {
+		t.Errorf("removed %v with one holder left", got)
+	}
+	second()
+	f.calls = nil
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	if got := removed(f); !slices.Equal(got, []string{"scrutineer-oss-agent:old", "sha256:old", "sha256:gone"}) {
+		t.Errorf("removed %v after release, want the old image gone", got)
+	}
+}
+
+func TestAgentImageHoldsUntilRelease(t *testing.T) {
+	f := &fakeRuntime{}
+	b := newFakeAgentBuilder(f)
+	tag, release, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.heldAgentTags(); !slices.Equal(got, []string{tag}) {
+		t.Fatalf("held = %v, want %q", got, tag)
+	}
+	release()
+	release()
+	if got := b.heldAgentTags(); len(got) != 0 {
+		t.Errorf("held after release = %v", got)
+	}
+	// A failed call holds nothing and hands back a callable release.
+	f.probeErr = errors.New("exit status 127")
+	f.ids = map[string]string{"scrutineer-oss-build:m": testMaintainerID, "runner:1": testRunnerID}
+	b2 := newFakeAgentBuilder(f)
+	_, rel, err := b2.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", CodexHarness{}, noEmit)
+	if err == nil || rel == nil {
+		t.Fatalf("err = %v, release nil = %v", err, rel == nil)
+	}
+	rel()
+	if got := b2.heldAgentTags(); len(got) != 0 {
+		t.Errorf("held after a failure = %v", got)
+	}
+}
+
+func TestAgentImageRefusesOnBuildTriggers(t *testing.T) {
+	f := &fakeRuntime{onBuild: `["RUN echo x"]`}
+	b := newFakeAgentBuilder(f)
+	tag, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit)
+	if err == nil || !strings.Contains(err.Error(), "ONBUILD triggers") || tag != "" {
+		t.Fatalf("got %q, %v; want an ONBUILD refusal", tag, err)
+	}
+	if f.count("build") != 0 || f.count("run") != 0 {
+		t.Errorf("calls = %v, want no build or probe", f.calls)
+	}
+	for _, onBuild := range []string{"null", "[]"} {
+		f := &fakeRuntime{onBuild: onBuild}
+		if _, _, err := newFakeAgentBuilder(f).AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit); err != nil || f.count("build") != 1 {
+			t.Errorf("onBuild %s: err = %v, calls = %v; want a build", onBuild, err, f.calls)
+		}
+	}
+	// An unreadable answer fails closed.
+	f = &fakeRuntime{onBuild: "not json"}
+	if _, _, err := newFakeAgentBuilder(f).AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, noEmit); err == nil || f.count("build") != 0 {
+		t.Errorf("err = %v, calls = %v; want a refusal without a build", err, f.calls)
+	}
+}
+
+// The real runtime path keeps only the tail of each stream while the command
+// runs. sh stands in for the runtime binary.
+func TestRuntimeBoundsOutput(t *testing.T) {
+	b := &DockerfileBuilder{Runtime: ContainerRuntime{Bin: "sh"}}
+	script := "yes out | head -c 5000000; yes err | head -c 5000000 >&2; printf END"
+	stdout, stderr, err := b.runtime(t.Context(), "", "-c", script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stdout) > runtimeOutputCap || len(stderr) > runtimeOutputCap {
+		t.Errorf("kept %d and %d bytes, want at most %d each", len(stdout), len(stderr), runtimeOutputCap)
+	}
+	if !strings.HasSuffix(string(stdout), "END") || !strings.HasPrefix(string(stderr), "err") {
+		t.Errorf("want the tail of stdout and the stderr stream, got %q and %q", tailString(string(stdout), 8), tailString(string(stderr), 8))
+	}
+}
+
+func TestMaintainerScanImageFallbacks(t *testing.T) {
+	const fallback = "oss-scanner: verify runs in the runner image: "
+	run := func(d ContainerRunner, sj SkillJob) (string, string) {
+		w := &Worker{Runner: d, DockerfileBuilder: newFakeAgentBuilder(&fakeRuntime{})}
+		var logged []string
+		got, release := w.maintainerScanImage(t.Context(), 9, sj, "scrutineer-oss-build:m", func(e Event) { logged = append(logged, e.Text) })
+		release()
+		return got, strings.Join(logged, "\n")
+	}
+	base := ContainerRunner{Image: "runner:1"}
+	for _, profile := range []string{"python", "default"} {
+		got, log := run(base, SkillJob{Name: verifySkillName, Profile: profile})
+		if got != "" || !strings.Contains(log, fallback+"the scan pins a runner profile") {
+			t.Errorf("profile %q: image = %q, log = %q", profile, got, log)
+		}
+	}
+	oc := base
+	oc.Harness = OpencodeHarness{}
+	if got, log := run(oc, SkillJob{Name: verifySkillName, Model: "anthropic/claude-x"}); got == "" || strings.Contains(log, fallback) {
+		t.Errorf("a stock provider: image = %q, log = %q", got, log)
+	}
+	for name, cfg := range map[string]OpencodeProviderConfig{
+		"own image":    {RunnerImage: "provider:1"},
+		"binaries":     {RequiredBinaries: []string{"aws"}},
+		"unresolvable": {APIKeyEnv: "SCRUTINEER_TEST_UNSET_PROVIDER_KEY"},
+	} {
+		d := oc
+		d.OpencodeProviders = map[string]OpencodeProviderConfig{"groq": cfg}
+		if got, log := run(d, SkillJob{Name: verifySkillName, Model: "groq/m"}); got != "" || !strings.Contains(log, fallback+"the OpenCode provider") {
+			t.Errorf("%s: image = %q, log = %q", name, got, log)
+		}
+	}
+	if got, log := run(oc, SkillJob{Name: verifySkillName, Model: "nope/m"}); got != "" || !strings.Contains(log, fallback+"the OpenCode provider") {
+		t.Errorf("an unknown provider: image = %q, log = %q", got, log)
 	}
 }

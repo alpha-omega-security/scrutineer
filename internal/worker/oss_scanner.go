@@ -225,28 +225,51 @@ const ossScannerProfile = "oss-scanner"
 // tag and returns the image verify's scan container should run, or "" when
 // verify keeps the runner image and reads the Dockerfile as guidance. The
 // reason for any fallback goes to the scan log. An empty tag means no image
-// was built, which the build step already reported.
-func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj SkillJob, tag string, emit func(Event)) string {
+// was built, which the build step already reported. The release function
+// keeps the image from being pruned until the scan is done with it. It is
+// never nil.
+func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj SkillJob, tag string, emit func(Event)) (string, func()) {
+	noop := func() {}
 	if tag == "" {
-		return ""
+		return "", noop
 	}
-	fallback := func(reason string) string {
+	fallback := func(reason string) (string, func()) {
 		emit(Event{Kind: KindText, Text: "oss-scanner: verify runs in the runner image: " + reason})
-		return ""
+		return "", noop
 	}
 	d, ok := containerRunnerForSkill(w.Runner, sj.Name)
 	if !ok || w.DockerfileBuilder == nil {
 		return fallback("the scan does not run in a container")
 	}
-	if sj.RequiresProfile != "" || len(sj.RequiresCommands) > 0 || len(sj.RequiresFeatures) > 0 {
-		return fallback("the skill requires a profile or tools the maintainer image is not known to carry")
+	if reason := maintainerImageUnsuitable(d, sj); reason != "" {
+		return fallback(reason)
 	}
-	image, err := w.DockerfileBuilder.AgentImage(ctx, repositoryID, tag, d.harness(), emit)
+	image, release, err := w.DockerfileBuilder.AgentImage(ctx, repositoryID, tag, d.harness(), emit)
 	if err != nil {
 		return fallback(err.Error())
 	}
 	emit(Event{Kind: KindText, Text: "oss-scanner: verify runs in " + image})
-	return image
+	return image, release
+}
+
+// maintainerImageUnsuitable returns why the scan cannot use the maintainer
+// image, or "" when it can. The layer carries the agent binary only, so a scan
+// that pins a profile or needs more than that stays on the runner image.
+func maintainerImageUnsuitable(d ContainerRunner, sj SkillJob) string {
+	if sj.Profile != "" {
+		return "the scan pins a runner profile"
+	}
+	if sj.RequiresProfile != "" || len(sj.RequiresCommands) > 0 || len(sj.RequiresFeatures) > 0 {
+		return "the skill requires a profile or tools the maintainer image is not known to carry"
+	}
+	provider, err := d.resolveOpencodeProvider(sj.Model)
+	if err != nil {
+		return "the OpenCode provider could not be resolved: " + err.Error()
+	}
+	if provider.RunnerImage != d.image() || len(provider.RequiredBinaries) > 0 {
+		return "the OpenCode provider needs its own runner image or tools the agent layer does not carry"
+	}
+	return ""
 }
 
 // containerRunnerForSkill returns the container runner that would run the

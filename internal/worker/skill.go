@@ -288,7 +288,9 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 	w.applyResume(scan, &sj, emit)
 	w.configureCapabilityPreflight(ctx, scan, &skill, &sj, document)
 	w.configureBackendPreflight(ctx, scan, &sj, document)
-	sj.Image = w.maintainerScanImage(ctx, scan.RepositoryID, sj, maintainerTag, emit)
+	image, release := w.maintainerScanImage(ctx, scan.RepositoryID, sj, maintainerTag, emit)
+	defer release()
+	sj.Image = image
 	return w.runAndParseSkill(ctx, scan, &skill, sj, workRoot, hardScope, emit)
 }
 

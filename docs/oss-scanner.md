@@ -70,7 +70,7 @@ A build that fails or times out is reported in the scan log. Verify then runs in
 
 ## Running verify in the built image
 
-When the build succeeds, scrutineer adds the agent to the maintainer's image and runs the verify scan in the result, so verify sees the toolchain and system packages the maintainer chose. The agent layer is built with the runtime's `build` on top of the image's local tag, with `--network none` and `--pull=false`, an empty context and no `RUN` step. No maintainer code runs while it builds. It copies from the local runner image:
+When the build succeeds, scrutineer adds the agent to the maintainer's image and runs the verify scan in the result, so verify sees the toolchain and system packages the maintainer chose. The agent layer is built with the runtime's `build` on top of the image's local tag, with `--network none` and `--pull=false`, an empty context and no `RUN` step. No maintainer code runs while it builds, because an image that declares `ONBUILD` triggers is refused: the isolated build records them without running them, but the layer build would. It copies from the local runner image:
 
 | Backend | Copied |
 |---|---|
@@ -82,14 +82,16 @@ When the build succeeds, scrutineer adds the agent to the maintainer's image and
 
 The layer build fails and verify falls back for a backend whose files the runner image does not ship.
 
-The runner's CA bundle is copied to `/usr/local/share/scrutineer/ca-certificates.crt`, so the agent can verify TLS even when the maintainer's image has no CA certificates. The agent is pointed at it with `NODE_EXTRA_CA_CERTS` (`claude`, `opencode`, `copilot`), `CODEX_CA_CERTIFICATE` (`codex`) or `SSL_CERT_FILE` (`antigravity`). Where the variable only adds to the built-in roots, the maintainer's own trust store is left alone. The layer also clears the image's `ENTRYPOINT` and `CMD` and appends `/usr/local/bin` to `PATH`. System libraries are not copied. The agent needs the image's own shell and tools such as `curl` for the skill API.
+The runner's CA bundle is copied to `/usr/local/share/scrutineer/ca-certificates.crt`, so the agent can verify TLS even when the maintainer's image has no CA certificates. The agent is pointed at it with `NODE_EXTRA_CA_CERTS` (`claude`, `opencode`, `copilot`), `CODEX_CA_CERTIFICATE` (`codex`) or `SSL_CERT_FILE` (`antigravity`). Where the variable only adds to the built-in roots, the maintainer's own trust store is left alone. The layer also clears the image's `ENTRYPOINT` and `CMD` and puts `/usr/local/bin` first on `PATH`, so the copied agent wins over a maintainer binary of the same name. System libraries are not copied. The agent needs the image's own shell and tools such as `curl` for the skill API.
 
-The scan keeps the same sandbox as any other: `--cap-drop ALL`, `no-new-privileges`, a read-only root filesystem, the non-root user, the same mounts and egress only through the proxy. The egress proxy sidecar, the network checks and the harness state preparation still run from the runner image. The scan log shows `oss-scanner: verify runs in scrutineer-oss-agent:<key>`. The scan's profile is recorded as `oss-scanner`.
+The scan container gets the same options as any other scan in the same mode. In every mode that is `--cap-drop ALL`, the non-root user, a `noexec` `/tmp` tmpfs, the same mounts and the proxy environment variables. The read-only root filesystem, `no-new-privileges` and enforced egress need `--hardened` (the first two also apply under `--hardened-runtime-only`). In the default mode the root filesystem is writable and egress through the proxy is cooperative, so code in the maintainer's image can write anywhere in its own filesystem and can dial out directly, as the cloned repository's code can (see T13 in `threatmodel.md`). Run with `--hardened` to contain it. The startup probe always uses the hardened flags, whatever the mode. The egress proxy sidecar, the network checks and the harness state preparation still run from the runner image. The scan log shows `oss-scanner: verify runs in scrutineer-oss-agent:<key>`. The scan keeps the profile it had before: the `oss-scanner` profile is not stored on the scan. The log line identifies this path.
 
-Before the scan, scrutineer starts the image once with the scan's hardening and no network to run `<agent> --version`. The result is cached per image. Verify falls back to the runner image, reading the Dockerfile as guidance. It logs `oss-scanner: verify runs in the runner image: <reason>` when:
+Before the scan, scrutineer starts the image once with the scan's hardening and no network to run `<agent> --version`. The result is cached per image. Verify falls back to the runner image, reading the Dockerfile as guidance. A failed or timed out Dockerfile build logs `oss-scanner: Dockerfile build failed, verify reads it as guidance` with the error. No image is passed on, so the next line is not logged for it. In the other cases it logs `oss-scanner: verify runs in the runner image: <reason>` when:
 
-- the Dockerfile build fails or times out.
 - the layer build fails.
+- the built image declares `ONBUILD` triggers.
+- the scan pins a runner profile (`default` included). Only automatic profile selection can use the maintainer image.
+- the backend is OpenCode and the model's provider has its own runner image or required binaries, or its configuration cannot be resolved.
 - the agent exits at startup, such as on a musl base (Alpine) or one without the libraries the agent links, like `libstdc++` for `opencode` and `copilot`.
 - the skill requires a profile or commands, which the maintainer image is not known to carry.
 

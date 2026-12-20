@@ -156,7 +156,7 @@ func TestIntegration_AgentImage(t *testing.T) {
 	emit := func(Event) {}
 
 	glibc := buildIntegrationImage(t, b, 4343, integrationGlibcDockerfile)
-	tag, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
+	tag, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
 	if err != nil {
 		t.Fatalf("agent image on a glibc base: %v", err)
 	}
@@ -176,13 +176,42 @@ func TestIntegration_AgentImage(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), ".") {
 		t.Fatalf("claude --version in the agent image = %q, %v", out, err)
 	}
-	if again, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit); err != nil || again != tag {
+	if again, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit); err != nil || again != tag {
 		t.Fatalf("second call = %q, %v; want the cached %q", again, err, tag)
 	}
 
 	musl := buildIntegrationImage(t, b, 4344, integrationMuslDockerfile)
-	muslTag, err := b.AgentImage(t.Context(), 4344, musl, ClaudeHarness{}, emit)
+	muslTag, _, err := b.AgentImage(t.Context(), 4344, musl, ClaudeHarness{}, emit)
 	if err == nil || muslTag != "" || !strings.Contains(err.Error(), "exited at startup") {
 		t.Fatalf("agent image on a musl base = %q, %v; want the startup probe to fail", muslTag, err)
+	}
+}
+
+// An ONBUILD trigger is recorded by the isolated build and would run in the
+// agent layer's ordinary runtime build, so the layer is refused.
+func TestIntegration_AgentImageRefusesOnBuild(t *testing.T) {
+	image := os.Getenv("SCRUTINEER_TEST_RUNNER_IMAGE")
+	if image == "" {
+		t.Skip("set SCRUTINEER_TEST_RUNNER_IMAGE to run the agent image integration")
+	}
+	rt, ok := container.DetectRuntime("docker")
+	if !ok {
+		t.Skip("docker is unavailable")
+	}
+	b := &DockerfileBuilder{Runtime: rt, RunnerImage: image}
+	if err := b.SupportError(); err != nil {
+		t.Skip(err)
+	}
+	const repositoryID = 4345
+	maintainer := buildIntegrationImage(t, b, repositoryID, integrationMuslDockerfile+"ONBUILD RUN touch /pwned\n")
+	tag, release, err := b.AgentImage(t.Context(), repositoryID, maintainer, ClaudeHarness{}, func(Event) {})
+	if err == nil || tag != "" || !strings.Contains(err.Error(), "ONBUILD") {
+		t.Fatalf("agent image on an ONBUILD base = %q, %v; want a refusal", tag, err)
+	}
+	release()
+	built, _ := exec.Command("docker", "image", "ls", "-a", "-q", "--no-trunc",
+		"--filter", fmt.Sprintf("label=%s=%d", dockerfileAgentRepoLabel, repositoryID)).Output()
+	if strings.TrimSpace(string(built)) != "" {
+		t.Errorf("an agent image was built on an ONBUILD base: %s", built)
 	}
 }

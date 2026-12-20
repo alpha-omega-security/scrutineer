@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +26,10 @@ const (
 	agentImageTimeout = 10 * time.Minute
 	// agentOutputTail is how much command output an error reports.
 	agentOutputTail = 2 << 10
+	// runtimeOutputCap bounds what one runtime command keeps of each output
+	// stream while it runs. The startup probe runs untrusted code, so it must
+	// not be able to grow this process's memory.
+	runtimeOutputCap = 64 << 10
 	// agentProbeTmpfs mirrors the scan's /tmp: HOME=/tmp and noexec.
 	agentProbeTmpfs = "/tmp:rw,noexec,nosuid,size=64m"
 
@@ -84,7 +89,8 @@ func agentLayerFor(binary string) (agentLayer, error) {
 // fails to pull it. The ids go into the cache key instead (agentImageKey). There
 // is no RUN step, so no maintainer code executes while it builds. The
 // maintainer's ENTRYPOINT and CMD are cleared because the scan appends the agent
-// argv to the image. /usr/local/bin is added to PATH for the same reason.
+// argv to the image. /usr/local/bin is put first on PATH so the copied agent
+// wins over a maintainer binary of the same name.
 func agentDockerfile(maintainerRef, runnerRef string, l agentLayer) string {
 	var sb strings.Builder
 	sb.WriteString("FROM " + maintainerRef + "\n")
@@ -92,7 +98,7 @@ func agentDockerfile(maintainerRef, runnerRef string, l agentLayer) string {
 		sb.WriteString("COPY --from=" + runnerRef + " " + c.src + " " + c.dst + "\n")
 	}
 	sb.WriteString("COPY --from=" + runnerRef + " " + agentCASource + " " + agentCAPath + "\n")
-	for _, e := range append([]string{"PATH=$PATH:/usr/local/bin", l.caEnv + "=" + agentCAPath}, l.env...) {
+	for _, e := range append([]string{"PATH=/usr/local/bin:$PATH", l.caEnv + "=" + agentCAPath}, l.env...) {
 		sb.WriteString("ENV " + e + "\n")
 	}
 	sb.WriteString("ENTRYPOINT []\nCMD []\n")
@@ -127,65 +133,113 @@ func agentProbeArgs(rt ContainerRuntime, name, image, binary string) []string {
 	return append(args, "--", image, binary, "--version")
 }
 
-// runtime runs one runtime command and returns its output.
+// runtime runs one runtime command and returns its output. The real path
+// keeps only the last runtimeOutputCap bytes of each stream.
 func (b *DockerfileBuilder) runtime(ctx context.Context, stdin string, args ...string) (stdout, stderr []byte, err error) {
 	if b.runCmd != nil {
 		return b.runCmd(ctx, stdin, args...)
 	}
-	cmd := exec.CommandContext(ctx, b.bin(), args...)
+	return runBounded(ctx, b.bin(), stdin, args...)
+}
+
+// runBounded runs bin with bounded output collectors.
+func runBounded(ctx context.Context, bin, stdin string, args ...string) (stdout, stderr []byte, err error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
+	out, errOut := &tailBuffer{limit: runtimeOutputCap}, &tailBuffer{limit: runtimeOutputCap}
+	cmd.Stdout, cmd.Stderr = out, errOut
 	err = cmd.Run()
-	return out.Bytes(), errOut.Bytes(), err
+	return out.buf, errOut.buf, err
 }
 
 // AgentImage layers the selected agent CLI onto the maintainer image and
 // returns the tag of the result. The CLI is copied from the runner image, the
 // way the registry's tools/check installs Claude Code into its built image.
 // The layer build has no RUN step and no network, so no maintainer code runs
-// in it. The result is cached. A startup probe under the scan's hardening
-// proves the CLI starts on this base. The caller falls back to the runner
-// image when it returns an error.
-func (b *DockerfileBuilder) AgentImage(ctx context.Context, repositoryID uint, maintainerTag string, h Harness, emit func(Event)) (string, error) {
+// in it. An image that declares ONBUILD triggers is refused, since the layer
+// build would run them outside the isolated build. The result is cached. A
+// startup probe under the scan's hardening proves the CLI starts on this base.
+// The caller falls back to the runner image when it returns an error.
+//
+// The returned release function marks the tag as in use until it is called,
+// so another build's prune leaves the image alone. It is never nil and is safe
+// to call more than once.
+func (b *DockerfileBuilder) AgentImage(ctx context.Context, repositoryID uint, maintainerTag string, h Harness, emit func(Event)) (string, func(), error) {
+	noop := func() {}
 	layer, err := agentLayerFor(h.Binary())
 	if err != nil {
-		return "", err
+		return "", noop, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentImageTimeout)
 	defer cancel()
+	// The lock comes first so the ids read below name the images the layer is
+	// built from, not ones another build for this repository is replacing.
+	unlock, err := b.lockRepository(ctx, repositoryID)
+	if err != nil {
+		return "", noop, fmt.Errorf("wait for this repository's other build: %w", err)
+	}
+	defer unlock()
 	maintainerID, err := b.imageID(ctx, maintainerTag)
 	if err != nil {
-		return "", fmt.Errorf("maintainer image %s: %w", maintainerTag, err)
+		return "", noop, fmt.Errorf("maintainer image %s: %w", maintainerTag, err)
 	}
 	runnerID, err := b.imageID(ctx, b.RunnerImage)
 	if err != nil {
-		return "", fmt.Errorf("runner image %s: %w", b.RunnerImage, err)
+		return "", noop, fmt.Errorf("runner image %s: %w", b.RunnerImage, err)
 	}
 	dockerfile := agentDockerfile(maintainerTag, b.RunnerImage, layer)
 	tag := dockerfileAgentImageRepo + ":" + agentImageKey(dockerfile, maintainerID, runnerID)
-	unlock, err := b.lockRepository(ctx, repositoryID)
-	if err != nil {
-		return "", fmt.Errorf("wait for this repository's other build: %w", err)
+	release := b.holdAgentImage(tag)
+	id, err := b.ensureAgentImage(ctx, repositoryID, maintainerTag, tag, dockerfile, h.Binary(), emit)
+	if err == nil {
+		err = b.probeAgentImage(ctx, tag, id, h.Binary())
 	}
-	defer unlock()
-	id, err := b.imageID(ctx, tag)
 	if err != nil {
-		emit(Event{Kind: KindText, Text: "oss-scanner: adding " + h.Binary() + " to the built image as " + tag})
-		if err := b.buildAgentImage(ctx, repositoryID, tag, dockerfile); err != nil {
-			return "", err
-		}
-		if id, err = b.imageID(ctx, tag); err != nil {
-			return "", err
-		}
-		b.pruneOlderImages(dockerfileAgentRepoLabel, repositoryID, tag)
+		release()
+		return "", noop, err
 	}
-	if err := b.probeAgentImage(ctx, tag, id, h.Binary()); err != nil {
+	return tag, release, nil
+}
+
+// ensureAgentImage returns the id of the agent image tag, building it from the
+// maintainer image when it does not exist yet.
+func (b *DockerfileBuilder) ensureAgentImage(ctx context.Context, repositoryID uint, maintainerTag, tag, dockerfile, binary string, emit func(Event)) (string, error) {
+	if id, err := b.imageID(ctx, tag); err == nil {
+		return id, nil
+	}
+	if err := b.refuseOnBuild(ctx, maintainerTag); err != nil {
 		return "", err
 	}
-	return tag, nil
+	emit(Event{Kind: KindText, Text: "oss-scanner: adding " + binary + " to the built image as " + tag})
+	if err := b.buildAgentImage(ctx, repositoryID, tag, dockerfile); err != nil {
+		return "", err
+	}
+	id, err := b.imageID(ctx, tag)
+	if err != nil {
+		return "", err
+	}
+	b.pruneOlderImages(dockerfileAgentRepoLabel, repositoryID, tag)
+	return id, nil
+}
+
+// refuseOnBuild returns an error when the image declares ONBUILD triggers or
+// they cannot be read. The isolated build records the triggers without running
+// them, but a FROM in the ordinary runtime builder would run them.
+func (b *DockerfileBuilder) refuseOnBuild(ctx context.Context, image string) error {
+	out, _, err := b.runtime(ctx, "", "image", "inspect", "--format", "{{json .Config.OnBuild}}", "--", image)
+	if err != nil {
+		return fmt.Errorf("could not read the ONBUILD triggers of %s: %w", image, err)
+	}
+	var triggers []string
+	if err := json.Unmarshal(bytes.TrimSpace(out), &triggers); err != nil {
+		return fmt.Errorf("could not read the ONBUILD triggers of %s: %w", image, err)
+	}
+	if len(triggers) > 0 {
+		return fmt.Errorf("the built image declares ONBUILD triggers, which the agent layer build would run outside the isolated build")
+	}
+	return nil
 }
 
 func (b *DockerfileBuilder) buildAgentImage(ctx context.Context, repositoryID uint, tag, dockerfile string) error {
