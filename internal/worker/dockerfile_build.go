@@ -90,6 +90,13 @@ type DockerfileBuilder struct {
 	// list. Nil uses net.InterfaceAddrs; tests replace it.
 	hostAddrs func() ([]net.Addr, error)
 	repoLocks sync.Map
+
+	// runCmd runs one runtime command for the agent layer steps and
+	// image lookups. Nil runs the runtime binary. Tests replace it.
+	runCmd func(ctx context.Context, stdin string, args ...string) (stdout, stderr []byte, err error)
+	// probed remembers the agent images whose startup probe passed, by image
+	// id, so scans after the first skip the probe container.
+	probed sync.Map
 }
 
 // DockerfileBuildRequest is one build: the staged Dockerfile, built against
@@ -177,7 +184,7 @@ func (b *DockerfileBuilder) Build(ctx context.Context, req DockerfileBuildReques
 		return "", err
 	}
 	emit(Event{Kind: KindText, Text: fmt.Sprintf("oss-scanner: built %s in %s", tag, time.Since(started).Round(time.Second))})
-	b.pruneOlderImages(req.RepositoryID, tag)
+	b.pruneOlderImages(dockerfileBuildRepoLabel, req.RepositoryID, tag)
 	return tag, nil
 }
 
@@ -230,7 +237,7 @@ func randomSuffix() (string, error) {
 func (b *DockerfileBuilder) bin() string { return runtimeBin(b.Runtime) }
 
 func (b *DockerfileBuilder) imageID(ctx context.Context, image string) (string, error) {
-	out, err := exec.CommandContext(ctx, b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", image).Output()
+	out, _, err := b.runtime(ctx, "", "image", "inspect", "--format", "{{.Id}}", "--", image)
 	if err != nil {
 		return "", fmt.Errorf("image inspect: %w", err)
 	}
@@ -453,13 +460,13 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 // leaves the previous image untagged and plain image ls hides it. Obsolete tags
 // go first: Docker refuses to remove an image by ID while several tags
 // reference it.
-func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
+func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, keep string) {
 	keepID, err := boundedOutput(b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", keep)
 	if err != nil || strings.TrimSpace(string(keepID)) == "" {
 		return
 	}
 	out, err := boundedOutput(b.bin(), "image", "ls", "-a", "--no-trunc",
-		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, repositoryID),
+		"--filter", fmt.Sprintf("label=%s=%d", label, repositoryID),
 		"--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}")
 	if err != nil {
 		return
@@ -479,15 +486,18 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 }
 
 // pruneTargets splits image ls output of "ID\trepository:tag" lines into the
-// build tags to untag (all but keepTag) plus the image IDs to remove (all but
-// keepID), each listed once.
+// tags to untag (all but keepTag) plus the image IDs to remove (all but
+// keepID), each listed once. Only keepTag's repository and untagged images are
+// considered: an agent image layered on a build image inherits its labels, so
+// it shows up in the build image listing and must be left to its own prune.
 func pruneTargets(out []byte, keepID, keepTag string) (tags, ids []string) {
+	repo, _, _ := strings.Cut(keepTag, ":")
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if id == "" {
+		if id == "" || (!strings.HasPrefix(tag, "<none>") && !strings.HasPrefix(tag, repo+":")) {
 			continue
 		}
-		if strings.HasPrefix(tag, dockerfileBuildImageRepo+":") && tag != keepTag && !slices.Contains(tags, tag) {
+		if strings.HasPrefix(tag, repo+":") && tag != keepTag && !slices.Contains(tags, tag) {
 			tags = append(tags, tag)
 		}
 		if id != keepID && !slices.Contains(ids, id) {

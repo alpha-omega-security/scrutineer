@@ -106,13 +106,14 @@ func (w *Worker) ossScannerRegistryRoot(ctx context.Context, emit func(Event)) (
 }
 
 // attachOSSScanner stages the OSS Scanner files and records them in the
-// context document, rewriting context.json when anything was found.
+// context document, rewriting context.json when anything was found. It returns
+// the tag of the image built from the staged Dockerfile, or "" when none was.
 func (w *Worker) attachOSSScanner(
 	ctx context.Context, workRoot, skillDir string, scan *db.Scan, skill *db.Skill, document *skillContext, emit func(Event),
-) {
+) string {
 	staged := w.stageOSSScanner(ctx, workRoot, scan, skill, emit)
 	if staged == nil {
-		return
+		return ""
 	}
 	document.Scrutineer.OSSScanner = staged
 	if err := writeSkillContext(workRoot, skillDir, *document); err != nil {
@@ -121,8 +122,9 @@ func (w *Worker) attachOSSScanner(
 	// Runs after stageOSSScanner has released the registry lock, which every
 	// other remote scan that stages maintainer files waits on.
 	if skill.Name == verifySkillName && staged.DockerfileFile != "" {
-		w.buildOSSScannerDockerfile(ctx, workRoot, staged.DockerfileFile, scan, skill, emit)
+		return w.buildOSSScannerDockerfile(ctx, workRoot, staged.DockerfileFile, scan, skill, emit)
 	}
+	return ""
 }
 
 func (w *Worker) ossScannerWarn(emit func(Event), what string, err error) {
@@ -187,28 +189,77 @@ const (
 )
 
 // buildOSSScannerDockerfile builds the staged Dockerfile against the checkout
-// when oss_scanner_build is on. It never fails the scan: on any error verify
-// reads the Dockerfile as guidance, as it does without the build.
+// when oss_scanner_build is on and returns the built image's tag. It never
+// fails the scan: on any error it returns "" and verify reads the Dockerfile as
+// guidance, as it does without the build.
 func (w *Worker) buildOSSScannerDockerfile(
 	ctx context.Context, workRoot, rel string, scan *db.Scan, skill *db.Skill, emit func(Event),
-) {
+) string {
 	if w.DockerfileBuilder == nil {
-		return
+		return ""
 	}
 	ctx, cancel, ok := ossScannerBuildBudget(ctx)
 	if !ok {
 		emit(Event{Kind: KindText, Text: "oss-scanner: too little scan time left to build the Dockerfile; verify reads it as guidance"})
-		return
+		return ""
 	}
 	defer cancel()
 	req, err := ossScannerBuildRequest(workRoot, rel, scan, skill, w.scanScopeHard(scan, skill.OutputKind))
 	if err != nil {
 		w.ossScannerWarn(emit, "could not read the staged Dockerfile for the build", err)
-		return
+		return ""
 	}
-	if _, err := w.DockerfileBuilder.Build(ctx, req, emit); err != nil {
+	tag, err := w.DockerfileBuilder.Build(ctx, req, emit)
+	if err != nil {
 		w.ossScannerWarn(emit, "Dockerfile build failed, verify reads it as guidance", err)
+		return ""
 	}
+	return tag
+}
+
+// ossScannerProfile is the SkillResult profile of a verify scan that ran in
+// the maintainer's image, in place of a runner profile.
+const ossScannerProfile = "oss-scanner"
+
+// maintainerScanImage layers the agent onto the maintainer image built from
+// tag and returns the image verify's scan container should run, or "" when
+// verify keeps the runner image and reads the Dockerfile as guidance. The
+// reason for any fallback goes to the scan log. An empty tag means no image
+// was built, which the build step already reported.
+func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj SkillJob, tag string, emit func(Event)) string {
+	if tag == "" {
+		return ""
+	}
+	fallback := func(reason string) string {
+		emit(Event{Kind: KindText, Text: "oss-scanner: verify runs in the runner image: " + reason})
+		return ""
+	}
+	d, ok := containerRunnerForSkill(w.Runner, sj.Name)
+	if !ok || w.DockerfileBuilder == nil {
+		return fallback("the scan does not run in a container")
+	}
+	if sj.RequiresProfile != "" || len(sj.RequiresCommands) > 0 || len(sj.RequiresFeatures) > 0 {
+		return fallback("the skill requires a profile or tools the maintainer image is not known to carry")
+	}
+	image, err := w.DockerfileBuilder.AgentImage(ctx, repositoryID, tag, d.harness(), emit)
+	if err != nil {
+		return fallback(err.Error())
+	}
+	emit(Event{Kind: KindText, Text: "oss-scanner: verify runs in " + image})
+	return image
+}
+
+// containerRunnerForSkill returns the container runner that would run the
+// skill, looking through a HostSplitRunner unless the skill runs on the host.
+func containerRunnerForSkill(r SkillRunner, skill string) (ContainerRunner, bool) {
+	if s, ok := r.(HostSplitRunner); ok {
+		if s.runsOnHost(skill) {
+			return ContainerRunner{}, false
+		}
+		r = s.Container
+	}
+	d, ok := r.(ContainerRunner)
+	return d, ok
 }
 
 // ossScannerBuildBudget caps the build at a share of the scan's remaining

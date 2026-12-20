@@ -45,7 +45,7 @@ oss_scanner_build: false    # true builds the Dockerfile for verify scans
 
 ## Building the Dockerfile
 
-With `oss_scanner_build: true`, a verify scan that stages a Dockerfile also builds it into a local image. The build context is the scanned checkout after agent directives are stripped. The Dockerfile is the staged copy. The build produces and caches the image. Verify runs in the runner image and reads the Dockerfile as guidance.
+With `oss_scanner_build: true`, a verify scan that stages a Dockerfile also builds it into a local image. The build context is the scanned checkout after agent directives are stripped. The Dockerfile is the staged copy. The build produces and caches the image. Verify then runs in that image with the agent added (see below), or reads the Dockerfile as guidance in the runner image when that is not possible.
 
 The build needs Docker Engine 28 or newer. On podman, Apple's runtime or an older Docker it is skipped with a warning at startup. Each build:
 
@@ -66,7 +66,40 @@ docker image rm -f $(docker image ls -a -q --filter label=org.alpha-omega-securi
 
 At startup, build containers and networks are removed once no live build owns them. In the same PID namespace that is when their owning process has exited. A resource from another PID namespace, such as another containerised instance sharing the Docker daemon, or one whose namespace cannot be read, is removed only once it is older than any build can run, so a live build of another instance is left alone. While Scrutineer runs it checks every 30 minutes for build resources past that age and removes them.
 
-A build that fails or times out is reported in the scan log. Verify then reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
+A build that fails or times out is reported in the scan log. Verify then runs in the runner image and reads the Dockerfile as guidance as it does without the build. Rootless BuildKit creates a user namespace, so on a host that restricts unprivileged user namespaces through AppArmor (Ubuntu 23.10 and later) the build fails until `kernel.apparmor_restrict_unprivileged_userns` is set to 0.
+
+## Running verify in the built image
+
+When the build succeeds, scrutineer adds the agent to the maintainer's image and runs the verify scan in the result, so verify sees the toolchain and system packages the maintainer chose. The agent layer is built with the runtime's `build` on top of the image's local tag, with `--network none` and `--pull=false`, an empty context and no `RUN` step. No maintainer code runs while it builds. It copies from the local runner image:
+
+| Backend | Copied |
+|---|---|
+| `claude` | `/usr/local/bin/claude` |
+| `codex` | `/usr/local/bin/codex` and `/usr/local/bin/codex-code-mode-host` |
+| `opencode` | `/usr/local/bin/opencode` |
+| `copilot` | `/usr/local/bin/copilot` and its unpacked package directory `/usr/local/lib/copilot`, with `COPILOT_PKG_CACHE_HOME` pointing at it |
+| `antigravity` | `/usr/local/bin/agy` |
+
+The layer build fails and verify falls back for a backend whose files the runner image does not ship.
+
+The runner's CA bundle is copied to `/usr/local/share/scrutineer/ca-certificates.crt`, so the agent can verify TLS even when the maintainer's image has no CA certificates. The agent is pointed at it with `NODE_EXTRA_CA_CERTS` (`claude`, `opencode`, `copilot`), `CODEX_CA_CERTIFICATE` (`codex`) or `SSL_CERT_FILE` (`antigravity`). Where the variable only adds to the built-in roots, the maintainer's own trust store is left alone. The layer also clears the image's `ENTRYPOINT` and `CMD` and appends `/usr/local/bin` to `PATH`. System libraries are not copied. The agent needs the image's own shell and tools such as `curl` for the skill API.
+
+The scan keeps the same sandbox as any other: `--cap-drop ALL`, `no-new-privileges`, a read-only root filesystem, the non-root user, the same mounts and egress only through the proxy. The egress proxy sidecar, the network checks and the harness state preparation still run from the runner image. The scan log shows `oss-scanner: verify runs in scrutineer-oss-agent:<key>`. The scan's profile is recorded as `oss-scanner`.
+
+Before the scan, scrutineer starts the image once with the scan's hardening and no network to run `<agent> --version`. The result is cached per image. Verify falls back to the runner image, reading the Dockerfile as guidance. It logs `oss-scanner: verify runs in the runner image: <reason>` when:
+
+- the Dockerfile build fails or times out.
+- the layer build fails.
+- the agent exits at startup, such as on a musl base (Alpine) or one without the libraries the agent links, like `libstdc++` for `opencode` and `copilot`.
+- the skill requires a profile or commands, which the maintainer image is not known to carry.
+
+The layer is tagged `scrutineer-oss-agent:<key>`. The key hashes the layer Dockerfile (the backend's files) with the maintainer and runner image ids, so a newer runner or maintainer image gets a new layer. It carries the label `org.alpha-omega-security.scrutineer.oss-agent.repository`. A newer agent image of a repository replaces the older one. To remove them all:
+
+```sh
+docker image rm -f $(docker image ls -a -q --filter label=org.alpha-omega-security.scrutineer.oss-agent.repository | sort -u)
+```
+
+Remove the agent images before the build images, since each is layered on one. The build image filter above also lists them, because labels are inherited.
 
 ## Safety
 
@@ -75,4 +108,4 @@ A build that fails or times out is reported in the scan log. Verify then reads t
 - The content is maintainer-supplied data. The skills treat it as untrusted and never as instructions.
 - The registry fetch is best-effort. A failure is logged and shown in the scan log and the scan continues without it.
 - Local (`file://`) repositories skip the registry but still use `.oss-scanner/` files from the checkout.
-- Nothing builds the Dockerfile unless `oss_scanner_build` is on. Even then it builds only in the isolated build above. Nothing runs the built image. The verify skill reads the Dockerfile as build guidance.
+- Nothing builds the Dockerfile unless `oss_scanner_build` is on. Even then it builds only in the isolated build above. The built image runs only as the verify scan container, under the same sandbox as any other scan, with the maintainer's binaries treated as untrusted code like the cloned repository. Where it cannot be used, the verify skill reads the Dockerfile as build guidance.
