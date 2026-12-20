@@ -16,23 +16,16 @@
 #       -f docker/profiles/php/Dockerfile \
 #       --build-arg RUNNER_IMAGE=scrutineer-runner:local \
 #       docker/profiles/php
-#
-#   # 3. Smoke-test it:
-#   docker run --rm --entrypoint sh scrutineer-profile-php \
-#       -c 'php -v && composer --version && pie --version'
 
 ARG RUNNER_IMAGE=ghcr.io/alpha-omega-security/scrutineer-runner:latest
 
-FROM composer:2.11.3 AS composer
+FROM composer:2.11.4 AS composer
 
 FROM ${RUNNER_IMAGE}
 
 USER root
 
-# Generic PHP 8.4 from sury (signed-by keyring, no apt-key). Packages are
-# intentionally unpinned: sury's apt repo only serves the latest build of
-# each package, so a version pin 404s as soon as sury rolls forward. Tracking
-# the current 8.4.x build keeps the profile building over time.
+# Sury replaces old package builds, so pin only the PHP minor series.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gnupg lsb-release \
  && install -d -m 0755 /etc/apt/keyrings \
@@ -43,48 +36,47 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         > /etc/apt/sources.list.d/sury-php.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-        php8.4-cli \
-        php8.4-common \
-        php8.4-dev \
-        php8.4-bcmath \
-        php8.4-bz2 \
-        php8.4-curl \
-        php8.4-dba \
-        php8.4-gd \
-        php8.4-gmp \
-        php8.4-intl \
-        php8.4-ldap \
-        php8.4-mbstring \
-        php8.4-mysql \
-        php8.4-opcache \
-        php8.4-pgsql \
-        php8.4-snmp \
-        php8.4-soap \
-        php8.4-sqlite3 \
-        php8.4-tidy \
-        php8.4-xml \
-        php8.4-xsl \
-        php8.4-zip \
-        php8.4-amqp \
-        php8.4-apcu \
-        php8.4-grpc \
-        php8.4-igbinary \
-        php8.4-imagick \
-        php8.4-imap \
-        php8.4-memcached \
-        php8.4-mongodb \
-        php8.4-msgpack \
-        php8.4-protobuf \
-        php8.4-rdkafka \
-        php8.4-redis \
-        php8.4-yaml \
+        php8.6-cli \
+        php8.6-common \
+        php8.6-dev \
+        php8.6-bcmath \
+        php8.6-bz2 \
+        php8.6-curl \
+        php8.6-dba \
+        php8.6-gd \
+        php8.6-gmp \
+        php8.6-intl \
+        php8.6-ldap \
+        php8.6-mbstring \
+        php8.6-mysql \
+        php8.6-pgsql \
+        php8.6-snmp \
+        php8.6-soap \
+        php8.6-sqlite3 \
+        php8.6-tidy \
+        php8.6-xml \
+        php8.6-xsl \
+        php8.6-zip \
+        php8.6-amqp \
+        php8.6-apcu \
+        php8.6-grpc \
+        php8.6-igbinary \
+        php8.6-imagick \
+        php8.6-imap \
+        php8.6-memcached \
+        php8.6-mongodb \
+        php8.6-msgpack \
+        php8.6-protobuf \
+        php8.6-rdkafka \
+        php8.6-redis \
+        php8.6-yaml \
         build-essential autoconf libtool pkg-config re2c \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
-ARG PIE_VERSION=1.4.5
-ARG PIE_SHA256=6cdc03b8861b290d4e2a61147082a9f21dac5af572c66f0d121f266361499662
+ARG PIE_VERSION=1.6.4
+ARG PIE_SHA256=16e87b4e3870dc3045690afaf0b6833dab4af23b418cebd121aedb96ffe1946d
 RUN install -d /usr/local/lib/pie && \
     curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 --retry-all-errors -o /usr/local/lib/pie/pie.phar \
         "https://github.com/php/pie/releases/download/${PIE_VERSION}/pie.phar" && \
@@ -105,7 +97,7 @@ RUN chmod +x /usr/local/bin/pie
 # memory_limit: Avoid OOMs from default limits
 # date.timezone: otherwise every CLI run prints an implicit-tz warning that leaks into findings.
 # phar.readonly: lets a PoC build a hostile phar to confirm a deserialization sink, not just read one.
-COPY <<'INI' /etc/php/8.4/cli/conf.d/99-scrutineer.ini
+COPY <<'INI' /etc/php/8.6/cli/conf.d/99-scrutineer.ini
 zend.assertions=0
 phar.readonly=0
 memory_limit=-1
@@ -116,8 +108,6 @@ INI
 # The runtime user is the host's uid (docker --user $(id -u):$(id -g)), not the
 # image's runner, so make both paths writable by any uid. Container is ephemeral
 # and --rm'd after the scan, so the blast radius of a malicious write is zero.
-RUN chmod 1777 /usr/lib/php/20240924 /etc/php/8.4/cli/conf.d
-
-RUN php -v && composer --version && pie --version
+RUN chmod 1777 "$(php-config --extension-dir)" /etc/php/8.6/cli/conf.d
 
 USER runner

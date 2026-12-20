@@ -26,9 +26,9 @@
 
 ARG RUNNER_IMAGE=ghcr.io/alpha-omega-security/scrutineer-runner:latest
 ARG PHP_GIT_URL=https://github.com/php/php-src.git
-ARG PHP_GIT_REF=php-8.5.6
+ARG PHP_GIT_REF=php-8.6.1
 
-FROM composer:2.11.3 AS composer
+FROM composer:2.11.4 AS composer
 
 FROM ${RUNNER_IMAGE}
 ARG PHP_GIT_URL

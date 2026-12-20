@@ -1,44 +1,41 @@
-# PHP scanning container
+# PHP container
 
-The repository under `./src` is a PHP project.
+`./src` holds the PHP application or Composer package. The active skill sets the scope, execution rules and
+output. Static reviews need no setup.
 
 ## Runtime
 
-- **PHP 8.4** — `php`
-- **`composer`** 2.x on PATH. Use `--no-interaction --no-progress`.
-- **`phpize`, `php-config`** on PATH (from `php8.4-dev`) for projects that build their own native extensions.
-- **`pie`** on PATH. Installs PIE-compatible PHP extensions at scan time, e.g. `pie install xdebug/xdebug`.
+- PHP 8.6 CLI, Composer, PIE, `phpize` and `php-config` are on PATH. The separate `php-ext` profile provides
+  a debug build with sanitizers for native extensions.
+- Installed modules include curl, GD, intl, mbstring, XML, ZIP, MySQL, PostgreSQL, SQLite, Redis, MongoDB,
+  AMQP, gRPC, Imagick and Protobuf.
+- The CLI runs in UTC with assertions disabled (`zend.assertions=0`), PHAR creation enabled
+  (`phar.readonly=0`) and no PHP memory limit (`memory_limit=-1`). Record any setting the result depends on.
 
-## Operating procedure
+## Dependencies
 
-### Code scanning preparations
+When the skill allows execution, install missing tools, packages and extensions as needed.
+For Composer dependencies, review `composer.json` and run in the target package directory.
+Loading `vendor/autoload.php` can execute code even with plugins and scripts disabled.
 
-Before deeper analysis, `./src/composer.lock` exists, install dependencies first:
-
-```bash
-cd src && composer install --no-interaction --no-progress
+```sh
+composer install --no-plugins --no-scripts --no-interaction --no-progress
 ```
 
-If only `composer.json` exists (no lock), call out the missing lock in the report but try anyway. If composer fails
-with `Could not resolve host` the scan is offline — proceed without vendored deps and note which checks you had to
-skip.
+Use the committed lock when present. Without one, record the resolved versions.
 
-### Creating reproducers
+- Missing extension — check `php --ri NAME`. Use `pie install vendor/package` for a trusted
+  extension and retry. PIE needs a writable image and package access.
+- Missing generated files — review the required script and run `composer --no-plugins run-script NAME`.
+  For a required plugin, allowlist only the reviewed plugin and retry without `--no-plugins`, keeping `--no-scripts`.
+- Offline or still blocked — use available dependencies or isolate a dependency-free case where valid.
+  Continue source review and record the error and untested paths.
 
-Every finding ships with a reproducer — a small piece of code that, when run in this container, actually triggers the
-issue. Paste the exact command you ran and the verbatim output (error message, return value, observable side effect)
-into the finding. Reasoning-only or "this would" reproducers do not count; if you couldn't run it here, say so
-explicitly instead of inventing one.
+## Evidence
 
-- One-liner: `php -r '<code>'`
-- Multi-line: write to `/tmp/poc.php`, run `php /tmp/poc.php`
-- If the reproducer depends on the project's autoloader or classes, run from `./src` after `composer install` so
-  `vendor/autoload.php` resolves
-- For framework- or HTTP-routed bugs, isolate the vulnerable call and invoke it directly with the malicious input
-  rather than spinning up a server — keeps the reproducer minimal and the evidence trivial to verify
-- If you need an extension not in `php -m`, `pie install <vendor>/<package>` first and note that in the finding
-
-## Out of scope
-
-- `./src/vendor/` after `composer install` — third-party code, not the target of this scan unless a finding
-   specifically pivots there.
+- For a quick probe, use `php -r` without `<?php`. For a saved reproducer, run `php poc.php "$1"` from
+  `run.sh` in the skill's reproduction directory. Load the supplied package with
+  `require $argv[1] . '/vendor/autoload.php';`
+- Call the public API directly for library bugs. For HTTP findings, exercise routing, request parsing and
+  middleware through the framework's test client. Record the input, command, observed effect and any
+  reliance on dev dependencies.
