@@ -63,11 +63,18 @@ cadence() {
   run_days=$(printf '%s\n' "$run_fields" | awk -F '\t' '{ print $3 }')
 
   release_due=true
+  if [ "$event" = schedule ]; then
+    # Anchor the fortnight to the first Monday release.
+    anchor_days=$(date_fields 2026-05-04 | awk -F '\t' '{ print $3 }')
+    if [ $(((run_days - anchor_days) % 14)) -ne 0 ]; then
+      release_due=false
+    fi
+  fi
   if [ "$event" = schedule ] && [ -n "$last_published_at" ]; then
     published_fields=$(date_fields "$last_published_at") || \
       fail "invalid last published_at: $last_published_at"
     published_days=$(printf '%s\n' "$published_fields" | awk -F '\t' '{ print $3 }')
-    if [ "$run_days" -lt $((published_days + 14)) ]; then
+    if [ "$run_days" -le "$published_days" ]; then
       release_due=false
     fi
   fi

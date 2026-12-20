@@ -68,14 +68,20 @@ refs/tags/v2026.07.17.8\t$sha_b\tcommit\t$sha_b\tpublished\n"
 output=$(resolve 2026.07.17 "$sha_a" "$rows")
 assert_eq $'version=2026.07.17.9\ntag=v2026.07.17.9' "$output" 'sequence parsing rejects invalid suffixes and is decimal safe'
 
-output=$("$resolver" cadence schedule 2026-07-17T00:01:00Z '')
-assert_eq $'run_date=2026-07-17\nversion_date=2026.07.17\nrelease_due=true' "$output" 'first scheduled release is due'
+output=$("$resolver" cadence schedule 2026-05-04T17:17:00Z '')
+assert_eq $'run_date=2026-05-04\nversion_date=2026.05.04\nrelease_due=true' "$output" 'first Monday release is due'
 
-output=$("$resolver" cadence schedule 2026-07-14T00:00:00Z 2026-07-01T23:59:59Z)
-assert_eq $'run_date=2026-07-14\nversion_date=2026.07.14\nrelease_due=false' "$output" 'scheduled release is not due before UTC boundary'
+output=$("$resolver" cadence schedule 2026-09-26T17:21:00Z 2026-09-12T22:56:30Z)
+assert_eq $'run_date=2026-09-26\nversion_date=2026.09.26\nrelease_due=false' "$output" 'manual release does not move releases to Saturday'
 
-output=$("$resolver" cadence schedule 2026-07-15T00:00:00Z 2026-07-01T23:59:59Z)
-assert_eq $'run_date=2026-07-15\nversion_date=2026.07.15\nrelease_due=true' "$output" 'scheduled release is due at fourteen calendar days'
+output=$("$resolver" cadence schedule 2026-12-28T17:17:00Z 2026-12-19T17:24:22Z)
+assert_eq $'run_date=2026-12-28\nversion_date=2026.12.28\nrelease_due=true' "$output" 'recent release does not postpone the scheduled Monday'
+
+output=$("$resolver" cadence schedule 2027-01-04T17:17:00Z 2026-12-19T17:24:22Z)
+assert_eq $'run_date=2027-01-04\nversion_date=2027.01.04\nrelease_due=false' "$output" 'missed release does not shift the fortnight'
+
+output=$("$resolver" cadence schedule 2027-01-11T17:17:00Z 2027-01-11T10:00:00Z)
+assert_eq $'run_date=2027-01-11\nversion_date=2027.01.11\nrelease_due=false' "$output" 'skip a second release on the same Monday'
 
 output=$("$resolver" cadence workflow_dispatch 2026-07-02T00:00:00Z 2026-07-01T23:59:59Z)
 assert_eq $'run_date=2026-07-02\nversion_date=2026.07.02\nrelease_due=true' "$output" 'manual dispatch is always due'
