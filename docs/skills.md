@@ -269,10 +269,13 @@ value is refused.
 
 The worker tracks a running cost estimate from the agent's usage events. Once
 the estimate reaches the cap it stops the run at the next usage event, then
-resumes the saved session for a short finalize turn (at most 3 turns) that asks
-the agent to write its report from the work so far. The scan finishes as done
-with a "cost cap" badge, partial coverage and the reason `cost_cap`. Actual
-spend can exceed the cap by one call plus the finalize turn.
+resumes the saved session for a short finalize turn that asks the agent to
+write its report from the work so far. The finalize turn is limited to 3 turns
+on the claude and copilot backends and to 10 minutes on every backend. If it is
+stopped at 10 minutes, the scan uses the report written before the finalize
+turn. The scan finishes as done with a "cost cap" badge, partial coverage and
+the reason `cost_cap`. Actual spend can exceed the cap by one call plus the
+finalize turn.
 
 The cap does not apply to the codex backend because it emits no usage events,
 so a codex scan always runs to completion. The cap only charges the cost the

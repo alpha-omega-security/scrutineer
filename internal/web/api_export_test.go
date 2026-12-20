@@ -1246,7 +1246,7 @@ func TestExportBundleRoundTripPreservesModel(t *testing.T) {
 // first) fails here instead of silently importing findings unattributed.
 func TestBundleImportPreservesBuiltinModelIDs(t *testing.T) {
 	var checked int
-	for _, backend := range []string{"claude", "codex", "opencode", "copilot"} {
+	for _, backend := range []string{"claude", "codex", "opencode", "copilot", "antigravity"} {
 		h, err := worker.HarnessByName(backend)
 		if err != nil {
 			continue // backend not registered in this build

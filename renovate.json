@@ -74,6 +74,18 @@
     },
     {
       "customType": "regex",
+      "description": "Update Antigravity CLI release assets and SHA-256 pins",
+      "managerFilePatterns": ["/^Dockerfile\\.runner$/"],
+      "matchStrings": [
+        "ARG ANTIGRAVITY_(?:AMD64|ARM64)_LOCK=(?<currentValue>\\d+\\.\\d+\\.\\d+)@sha256:(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "packageNameTemplate": "google-antigravity/antigravity-cli",
+      "depNameTemplate": "google-antigravity/antigravity-cli",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
       "description": "Update the Claude Code image version from GitHub releases",
       "managerFilePatterns": ["/^Dockerfile$/"],
       "matchStrings": [
@@ -303,6 +315,12 @@
       "description": "Keep both GitHub Copilot CLI release assets on one GitHub release",
       "matchPackageNames": ["github/copilot-cli"],
       "groupName": "GitHub Copilot CLI",
+      "minimumGroupSize": 2
+    },
+    {
+      "description": "Keep both Antigravity CLI release assets on one GitHub release",
+      "matchPackageNames": ["google-antigravity/antigravity-cli"],
+      "groupName": "Antigravity CLI",
       "minimumGroupSize": 2
     },
     {

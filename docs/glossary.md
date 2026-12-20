@@ -100,7 +100,7 @@ These definitions describe terms as they appear in Scrutineer's interface and re
 
 | Term | Meaning |
 | --- | --- |
-| Backend / harness | The agent command-line program used to run work with a model, such as Claude Code, Codex, OpenCode, or Copilot. |
+| Backend / harness | The agent command-line program used to run work with a model, such as Claude Code, Codex, OpenCode, Copilot, or Antigravity. |
 | Container runtime / runner profile | The runtime launches scan containers. A runner profile supplies the language tools and system dependencies available inside a scan's container. |
 | Egress policy | Rules controlling outbound network access from a scan, including allowed destinations. See [egress policies](egress-policies.md). |
 | Federation / claim-check | Exchange between separate Scrutineer installations. Before reporting a finding, a claim-check asks the other installations whether they already have it, so reporters can coordinate without sharing the vulnerability details. See [interchange](interchange.md). |

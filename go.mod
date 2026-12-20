@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/alpha-omega-security/harness v0.1.22
+	github.com/alpha-omega-security/harness v0.1.23
 	github.com/ecosyste-ms/ecosystems-go v0.5.1
 	github.com/git-pkgs/clone v0.8.0
 	github.com/git-pkgs/clone/gogit v0.1.2

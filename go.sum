@@ -13,8 +13,8 @@ github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA
 github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
 github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
 github.com/RaveNoX/go-jsoncommentstrip v1.0.0/go.mod h1:78ihd09MekBnJnxpICcwzCMzGrKSKYe4AqU6PDYYpjk=
-github.com/alpha-omega-security/harness v0.1.22 h1:O2yq/ApiQEu9mfM4YuxPaVlFbiDoR2PC3cdaWsfb1o0=
-github.com/alpha-omega-security/harness v0.1.22/go.mod h1:Z8p8pZ6flh66aYDnleg6IpzOzQj1QZiRNgfLpvTbvpQ=
+github.com/alpha-omega-security/harness v0.1.23 h1:MUOGOMC1M4Bxkt0mPD+T/dMJZR849I6Zdp2udOpLukI=
+github.com/alpha-omega-security/harness v0.1.23/go.mod h1:sRBO6eSfo/kD5rhIjQZdkD24YpwiOSSMQ26fwRT00oo=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0 h1:axGnT1gRIfimI7gJifB699GoE/oq+F2MU7Dml6nw9rQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP2+08jFMw88y4klk=
 github.com/bmatcuk/doublestar v1.1.1/go.mod h1:UD6OnuiIn0yFxxA2le/rnRU1G4RaI4UvFv1sNto9p6w=

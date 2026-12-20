@@ -457,6 +457,63 @@ func TestCopilotArgsNeverCarryMaxEffort(t *testing.T) {
 	}
 }
 
+func TestHarnessByName_antigravity(t *testing.T) {
+	h, err := HarnessByName("antigravity")
+	if err != nil {
+		t.Fatalf("HarnessByName(antigravity): %v", err)
+	}
+	if _, ok := h.(AntigravityHarness); !ok {
+		t.Fatalf("antigravity resolved to %T", h)
+	}
+	if got := HarnessName(h); got != "antigravity" {
+		t.Errorf("HarnessName = %q, want antigravity", got)
+	}
+	if !strings.Contains(HarnessNames(), "antigravity") {
+		t.Errorf("HarnessNames() = %q, want antigravity listed", HarnessNames())
+	}
+}
+
+// TestAntigravityArgv runs the backend through the argv the container execs:
+// the harness lowers effort to a default model's top level and a model outside
+// that table keeps it. The missing turn cap means MaxTurns is never forwarded.
+func TestAntigravityArgv(t *testing.T) {
+	effort := func(model string) string {
+		sj := SkillJob{Name: "demo", WorkRoot: t.TempDir(), OutputFile: "report.json", MaxTurns: 7, Model: model}
+		args := ContainerRunner{Harness: AntigravityHarness{}, Effort: "max"}.harnessArgv(sj)
+		for _, a := range args {
+			if strings.Contains(a, "max-turns") || a == "7" {
+				t.Errorf("antigravity argv carries a turn cap: %v", args)
+			}
+		}
+		i := slices.Index(args, "--effort")
+		if i < 0 || i == len(args)-1 {
+			t.Fatalf("antigravity argv has no --effort: %v", args)
+		}
+		return args[i+1]
+	}
+	// agy 1.5.31 rejects max on Carbon (low, medium, high only).
+	if got := effort("gemini-4-carbon"); got != "high" {
+		t.Errorf("effort for gemini-4-carbon = %q, want high", got)
+	}
+	if got := effort("my-tuned-gemini"); got != "max" {
+		t.Errorf("effort for a custom model = %q, want max passed through", got)
+	}
+}
+
+func TestAntigravityEnvAndState(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "key")
+	d := ContainerRunner{Harness: AntigravityHarness{}, ModelBaseURL: "https://gemini.proxy.example"}
+	got := d.buildRunArgs("img:latest", hardenedNet{}, "/data/cfg/scan-7")
+	for _, want := range []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL=https://gemini.proxy.example", "HOME=/harness-state"} {
+		if !containsEnvFlag(got, want) {
+			t.Errorf("antigravity run args missing %q: %v", want, got)
+		}
+	}
+	if containsEnvFlag(got, "CLAUDE_CONFIG_DIR=/harness-state") {
+		t.Errorf("antigravity leaked CLAUDE_CONFIG_DIR: %v", got)
+	}
+}
+
 func TestInjectProfileGuide_nestedGuideStaysInsideWorkspace(t *testing.T) {
 	profilesDir := t.TempDir()
 	profileDir := filepath.Join(profilesDir, "ruby")
