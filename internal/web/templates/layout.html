@@ -232,8 +232,8 @@
 {{end}}
 
 {{define "findings-badge"}}
-  {{if gt . 0}}<span class="badge-destructive">{{.}}</span>
-  {{else}}<span class="badge-secondary">0</span>{{end}}
+  {{if gt . 0}}<span class="badge-secondary">{{.}}</span>
+  {{else}}<span class="badge-outline">0</span>{{end}}
 {{end}}
 
 {{define "finding-summary"}}<div class="{{.Class}}">{{unmark .Text}}</div>{{end}}

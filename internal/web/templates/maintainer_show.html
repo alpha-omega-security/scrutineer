@@ -67,7 +67,7 @@
     <button type="button" role="tab" id="mt1" aria-controls="mp1" aria-selected="true">Repositories</button>
     {{if .Findings}}
     <button type="button" role="tab" id="mt2" aria-controls="mp2" aria-selected="false">
-      Findings <span class="badge-destructive ml-1">{{len .Findings}}</span>
+      Findings <span class="badge-secondary ml-1">{{len .Findings}}</span>
     </button>
     {{end}}
   </nav>
@@ -106,7 +106,7 @@
           <td>{{template "severity-badge" .Severity}}</td>
           <td class="min-w-0">
             <a href="/findings/{{.ID}}" class="font-medium">{{.Title}}</a>
-            {{template "finding-summary" (dict "Text" .Summary "Class" "text-xs text-muted-foreground line-clamp-1")}}
+            {{template "finding-summary" (dict "Text" .Excerpt "Class" "text-xs text-muted-foreground line-clamp-1")}}
           </td>
           <td class="truncate">{{$repo.Name}}</td>
           <td>{{template "finding-status" (fstatus .Status)}}</td>

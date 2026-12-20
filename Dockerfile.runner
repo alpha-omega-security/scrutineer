@@ -7,27 +7,27 @@
 # update the selected asset and checksum atomically. A mismatched tag/digest in
 # a Renovate PR fails sha256sum below and usually means asset identification
 # failed upstream.
-ARG CLAUDE_AMD64_LOCK=v2.1.339@sha256:49394a248b4e554e3ddf3cf7540a118bebaa89de09414bc2c0ce73329a926cab
-ARG CLAUDE_ARM64_LOCK=v2.1.339@sha256:1cedf4b791bdc652e4cfc251821b5678921c5101fb5adf85713b67d1d2592866
+ARG CLAUDE_AMD64_LOCK=v2.1.346@sha256:60f9a09285b5e4cc8dad9c9851a59ddd9d51012f6cb5b6fa0e2584fc29f1ad6e
+ARG CLAUDE_ARM64_LOCK=v2.1.346@sha256:e586b14e6a44af84be0b100b4409324c37e8e4064c94e9c00757725e0c850373
 
-ARG CODEX_AMD64_LOCK=rust-v0.174.0@sha256:c354d08714521549f1b7f68de00c1eceab1672ef621f421e803ba056a7a51013
-ARG CODEX_ARM64_LOCK=rust-v0.174.0@sha256:9f1bb312a958178ac3e08a1cadb39a9f1a7eaa8db49de69108e53c4500a5e90a
+ARG CODEX_AMD64_LOCK=rust-v0.177.3@sha256:385ad23ba6e5c83fecd3dba8e01f03b1aa3f86d183e0828a0e7af8699f0db850
+ARG CODEX_ARM64_LOCK=rust-v0.177.3@sha256:a2cc80cb84f729216d0c52304acb358cde6f0899b15306bbc81e995ecee55002
 
-ARG OPENCODE_AMD64_LOCK=v2.4.6@sha256:fea03236fe825c9fcdebe879dc227d88031580656769fb38742ccdd7cce90fa9
-ARG OPENCODE_ARM64_LOCK=v2.4.6@sha256:80cc40d5e38bdd55b70582cb640b94a2f66d336868d3683d1265304119df65b1
+ARG OPENCODE_AMD64_LOCK=v2.5.1@sha256:44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def
+ARG OPENCODE_ARM64_LOCK=v2.5.1@sha256:6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372
 
-ARG COPILOT_AMD64_LOCK=v1.0.122@sha256:c9ec5266742fda0c9f0bcdf7c68bb5a8cb85780ebbcbf58108f2070fd1f47de6
-ARG COPILOT_ARM64_LOCK=v1.0.122@sha256:64cd036c115c1accb2a4bf5225e2c1656b4afe46554d69004d12ab46b7c45db8
+ARG COPILOT_AMD64_LOCK=v1.0.125@sha256:46e3bfbc9d783da4c7013a49cd99528a3f02aa5496ba4e7bfce6397d3f2740e5
+ARG COPILOT_ARM64_LOCK=v1.0.125@sha256:8d5dd92fcebe4c68a49683710bd212fc156a791efdf2087cb07c901bc2385781
 
 ARG ANTIGRAVITY_AMD64_LOCK=1.5.31@sha256:5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076
 ARG ANTIGRAVITY_ARM64_LOCK=1.5.31@sha256:821aa8ed33fc494b53f178b1a77b6fb9e9bbb4fd3f9e41ea32fb6ded19be4d08
 
-ARG SEMGREP_VERSION=1.188.0
+ARG SEMGREP_VERSION=1.189.0
 
 ARG BANDIT_VERSION=1.9.4
 ARG DARNIT_VERSION=0.1.1
 
-FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS go-tools
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go-tools
 
 COPY scripts/retry-build-command.sh /usr/local/bin/retry-build-command.sh
 # Go proxy/checksum requests can fail transiently.
@@ -49,7 +49,7 @@ RUN rustup component add rust-src && \
 # The runner image carries the proxy commands used by Scrutineer and by
 # harness/container consumers. Both are built CGO-free so they can be copied
 # into the slim runtime without a glibc dependency.
-FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS scrutineer-build
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS scrutineer-build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

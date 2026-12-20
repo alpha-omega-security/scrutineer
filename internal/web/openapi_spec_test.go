@@ -147,3 +147,20 @@ func TestOpenAPISpecNonLocalHostNeedsValidToken(t *testing.T) {
 		}
 	}
 }
+
+// A Host listed in allowed_hosts passes the same check as loopback, so it gets
+// the spec without a scan token.
+func TestOpenAPISpecServedToAllowedHost(t *testing.T) {
+	s, cleanup := newTestServer(t)
+	defer cleanup()
+	s.AllowedHosts = []string{"scrutineer.internal"}
+
+	r := httptest.NewRequest(http.MethodGet, "/api/openapi.yaml", nil)
+	r.Host = "scrutineer.internal"
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte("openapi:")) {
+		t.Errorf("status = %d, want %d with the spec; body=%s", w.Code, http.StatusOK, w.Body)
+	}
+}

@@ -143,6 +143,15 @@ jobs:
           SCRUTINEER_TEST_RUNNER_IMAGE: scrutineer-runner:ci
         run: go test ./internal/worker -run '^TestIntegration_FocusProfile$' -count=1 -v
 
+      # Rootless BuildKit creates a user namespace, which Ubuntu 24.04 restricts
+      # through AppArmor by default.
+      - name: Test isolated Dockerfile build
+        env:
+          SCRUTINEER_TEST_RUNNER_IMAGE: scrutineer-runner:ci
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          go test ./internal/worker -run '^TestIntegration_DockerfileBuild$' -count=1 -v
+
       # Push by digest only; the merge job assembles the tagged multi-arch
       # manifest. Reuses the buildx cache from the smoke build above.
       - name: Push image by digest

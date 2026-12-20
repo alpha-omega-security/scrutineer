@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"scrutineer/internal/db"
+	"scrutineer/internal/worker"
 )
 
 // TestFindingDisclosureHTML_inlineStyles checks the Gmail-ready disclosure view:
@@ -206,26 +207,28 @@ func TestFindingDisclosureMarkdown_emptyDraftNotFound(t *testing.T) {
 	}
 }
 
-// TestFindingShow_disclosureHintMatchesDraftButton pins the empty-draft hint to
-// the states where the Draft disclosure button is actually rendered.
+// TestFindingShow_disclosureHintMatchesDraftButton pins the empty-draft hint and
+// the Draft disclosure button to the same states.
 func TestFindingShow_disclosureHintMatchesDraftButton(t *testing.T) {
 	const (
 		offered = "or use Draft disclosure to generate one."
-		pending = "Draft disclosure can generate one once the finding is triaged."
+		manual  = "Write or paste a disclosure draft below.</p>"
 	)
 	cases := []struct {
 		name      string
 		status    db.FindingLifecycle
 		viability string
-		want      string
-		absent    []string
+		button    bool
 	}{
-		{"new", db.FindingNew, "", pending, []string{offered}},
-		{"enriched", db.FindingEnriched, "", pending, []string{offered}},
-		{"enriched blocked", db.FindingEnriched, db.ProductionViabilityNonViable, "Write or paste a disclosure draft below.</p>", []string{offered, pending}},
-		{"triaged", db.FindingTriaged, "", offered, []string{pending}},
-		{"triaged blocked", db.FindingTriaged, db.ProductionViabilityNonViable, "Write or paste a disclosure draft below.</p>", []string{offered, pending}},
-		{"ready", db.FindingReady, "", "Write or paste a disclosure draft below.</p>", []string{offered, pending}},
+		{"new", db.FindingNew, "", true},
+		{"new blocked", db.FindingNew, db.ProductionViabilityNonViable, false},
+		{"enriched", db.FindingEnriched, "", true},
+		{"enriched blocked", db.FindingEnriched, db.ProductionViabilityNonViable, false},
+		{"triaged", db.FindingTriaged, "", true},
+		{"triaged blocked", db.FindingTriaged, db.ProductionViabilityNonViable, false},
+		{"ready", db.FindingReady, "", false},
+		{"rejected", db.FindingRejected, "", false},
+		{"not_security", db.FindingNotSecurity, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -242,14 +245,75 @@ func TestFindingShow_disclosureHintMatchesDraftButton(t *testing.T) {
 			w := httptest.NewRecorder()
 			s.Handler().ServeHTTP(w, localReq("GET", "/findings/"+strconv.FormatUint(uint64(f.ID), 10)))
 			body := w.Body.String()
-			if w.Code != http.StatusOK || !strings.Contains(body, tc.want) {
-				t.Fatalf("status %d, body missing %q", w.Code, tc.want)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d", w.Code)
 			}
-			for _, a := range tc.absent {
-				if strings.Contains(body, a) {
-					t.Errorf("body contains %q", a)
-				}
+			want, absent := manual, offered
+			if tc.button {
+				want, absent = offered, manual
+			}
+			if !strings.Contains(body, want) || strings.Contains(body, absent) {
+				t.Errorf("hint: want %q without %q", want, absent)
+			}
+			action := `hx-post="/findings/` + strconv.FormatUint(uint64(f.ID), 10) + `/disclose"`
+			if got := strings.Contains(body, action); got != tc.button {
+				t.Errorf("Draft disclosure action rendered = %v, want %v", got, tc.button)
+			}
+			if !tc.button && strings.Contains(body, "Draft disclosure also starts a model scan") {
+				t.Error("workflow copy names a Draft disclosure button the page does not render")
 			}
 		})
+	}
+}
+
+// TestFindingShow_earlyDisclosureRegenerateAndInFlight pins the regenerate
+// confirmation and the in-flight lock on the Draft disclosure button before triage.
+func TestFindingShow_earlyDisclosureRegenerateAndInFlight(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+
+	repo := db.Repository{Name: "thing"}
+	s.DB.Create(&repo)
+	scan := db.Scan{RepositoryID: repo.ID, Status: db.ScanDone}
+	s.DB.Create(&scan)
+	noDraft := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "no draft", Status: db.FindingNew}
+	withDraft := db.Finding{ScanID: scan.ID, RepositoryID: repo.ID, Title: "drafted", Status: db.FindingEnriched, DisclosureDraft: "## Summary\n\nShort.\n"}
+	s.DB.Create(&noDraft)
+	s.DB.Create(&withDraft)
+
+	render := func(f db.Finding) (string, string) {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, localReq("GET", "/findings/"+strconv.FormatUint(uint64(f.ID), 10)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("finding %d status %d", f.ID, w.Code)
+		}
+		return w.Body.String(), `hx-post="/findings/` + strconv.FormatUint(uint64(f.ID), 10) + `/disclose"`
+	}
+
+	body, action := render(withDraft)
+	if !strings.Contains(body, action) || !strings.Contains(body, "Regenerate draft") ||
+		!strings.Contains(body, `hx-confirm="Regenerating may overwrite the latest saved disclosure edits. Continue?"`) {
+		t.Errorf("enriched finding with a draft does not offer a confirmed regeneration")
+	}
+	if !strings.Contains(body, "Regenerate draft also starts a model scan") || strings.Contains(body, "Draft disclosure also starts a model scan") {
+		t.Errorf("workflow copy does not name the Regenerate draft button the page renders")
+	}
+
+	for _, f := range []db.Finding{noDraft, withDraft} {
+		s.DB.Create(&db.Scan{
+			RepositoryID: repo.ID, Kind: worker.JobSkill, SkillName: discloseSkillName,
+			FindingID: &f.ID, Status: db.ScanQueued, StatusPriority: db.StatusPriorityFor(db.ScanQueued),
+		})
+	}
+	body, action = render(noDraft)
+	if !strings.Contains(body, "Drafting disclosure") || strings.Contains(body, action) {
+		t.Errorf("queued first draft on a new finding did not disable the disclosure enqueue")
+	}
+	if strings.Contains(body, "or use Draft disclosure to generate one.") {
+		t.Errorf("empty-draft hint offers Draft disclosure while the button is disabled")
+	}
+	body, action = render(withDraft)
+	if !strings.Contains(body, "Regeneration in progress") || strings.Contains(body, action) {
+		t.Errorf("queued regeneration on an enriched finding did not disable the disclosure enqueue")
 	}
 }

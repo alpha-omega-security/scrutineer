@@ -20,6 +20,7 @@ var dedupEvidenceFields = []struct {
 }{
 	{"title", func(f *db.Finding) string { return f.Title }},
 	{"sinks", func(f *db.Finding) string { return f.Sinks }},
+	{"summary", func(f *db.Finding) string { return f.Summary }},
 	{"trace", func(f *db.Finding) string { return f.Trace }},
 	{"boundary", func(f *db.Finding) string { return f.Boundary }},
 	{"validation", func(f *db.Finding) string { return f.Validation }},
@@ -62,10 +63,21 @@ func (w *Worker) promoteDedupEvidence(head, member db.Finding, reason string) (b
 			analyst[f] = true
 		}
 
+		promotes := func(name, old, nv string) bool {
+			return nv != "" && nv != old && !analyst[name] && (name != "validation" || capture == nil)
+		}
+		// The summary states the PoC result, so it moves only with the
+		// validation it describes, and is cleared when the member has none.
+		withValidation := promotes("validation", cur.Validation, member.Validation)
+
 		updates := map[string]any{}
 		for _, f := range dedupEvidenceFields {
 			old, nv := f.get(&cur), f.get(&member)
-			if nv == "" || nv == old || analyst[f.name] || (f.name == "validation" && capture != nil) {
+			ok := promotes(f.name, old, nv)
+			if f.name == "summary" {
+				ok = withValidation && nv != old && !analyst[f.name]
+			}
+			if !ok {
 				continue
 			}
 			updates[f.name] = nv

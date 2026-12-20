@@ -132,8 +132,13 @@ type Server struct {
 
 	MaxAgentAPIOpenScansPerRepository int
 
+	// AllowedHosts are the allowed_hosts entries securityHeaders accepts in
+	// the Host header besides the loopback set. That check wraps every route
+	// except the scan-token ones under /api/ and the model proxy.
+	AllowedHosts []string
+
 	// OperatorToken is the credential the browser UI and /api/v1 require on
-	// top of the loopback Host check. Empty refuses every such request.
+	// top of the Host check. Empty refuses every such request.
 	OperatorToken string
 	// OperatorTokenFile is where OperatorToken is stored, named in the 401
 	// so an operator without the cookie can find it.
@@ -703,18 +708,18 @@ func (s *Server) Handler() http.Handler {
 	// API routes get bearer-auth middleware and skip the browser CSRF checks;
 	// skills call these from inside a scan workspace, not from a browser.
 	// /api/v1/* are the operator's export, import and delete endpoints and
-	// share the browser's boundary: loopback Host plus the operator token;
+	// share the browser's boundary: the Host check plus the operator token;
 	// see threatmodel.md.
 	root := http.NewServeMux()
-	root.Handle("/api/v1/", securityHeaders(s.requireOperator(http.StripPrefix(exportPrefix, s.exportHandler()))))
+	root.Handle("/api/v1/", s.securityHeaders(s.requireOperator(http.StripPrefix(exportPrefix, s.exportHandler()))))
 	// Reachable without the operator token: the login page has to be, and
 	// claim-check is called by federation peers through a reverse proxy.
-	root.Handle("GET /static/", securityHeaders(http.FileServerFS(staticFS)))
-	root.Handle("GET /login", securityHeaders(http.HandlerFunc(s.login)))
+	root.Handle("GET /static/", s.securityHeaders(http.FileServerFS(staticFS)))
+	root.Handle("GET /login", s.securityHeaders(http.HandlerFunc(s.login)))
 	// No method in the pattern: the handler 404s non-POST itself so a
 	// federation-capable build cannot be fingerprinted by the 405 the
 	// mux would otherwise answer.
-	root.Handle("/claim-check", securityHeaders(http.HandlerFunc(s.claimCheck)))
+	root.Handle("/claim-check", s.securityHeaders(http.HandlerFunc(s.claimCheck)))
 	// More specific than "/api/", so it wins the mux match and gets its own
 	// access rule rather than the scan-token auth apiHandler applies; see
 	// openAPISpecHandler.
@@ -723,7 +728,7 @@ func (s *Server) Handler() http.Handler {
 	if s.ModelProxy != nil {
 		root.Handle(worker.ModelProxyPathPrefix+"/", s.ModelProxy)
 	}
-	root.Handle("/", securityHeaders(s.requireOperator(mux)))
+	root.Handle("/", s.securityHeaders(s.requireOperator(mux)))
 	return logRequests(s.Log, root)
 }
 
@@ -2002,7 +2007,7 @@ func (s *Server) findingNotes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := db.AddFindingNote(s.DB, f.ID, r.FormValue("body"), ""); err != nil {
+	if _, err := db.AddFindingNote(s.DB, f.ID, r.FormValue("body"), "analyst"); err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
@@ -4176,36 +4181,55 @@ const cspPolicy = "default-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"object-src 'none'"
 
-// localHost reports whether the request Host is the loopback name or address
-// the web server is bound to. Extracted from securityHeaders so a route can
-// distinguish "a caller on the host, no credential needed" from "a caller that
-// cannot satisfy the host check and must authenticate instead"; see
-// openAPISpecHandler.
-func localHost(host string) bool {
+// allowedHost reports whether the request Host is the loopback name or address
+// the web server is bound to, or one of AllowedHosts. Extracted from
+// securityHeaders so a route can distinguish "a caller on the host, no
+// credential needed" from "a caller that cannot satisfy the host check and
+// must authenticate instead"; see openAPISpecHandler.
+func (s *Server) allowedHost(host string) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.Trim(host, "[]")
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+	if host == "127.0.0.1" || host == "localhost" || host == "::1" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return slices.ContainsFunc(s.AllowedHosts, func(a string) bool {
+		if ip != nil {
+			return ip.Equal(net.ParseIP(a))
+		}
+		return strings.EqualFold(a, host)
+	})
 }
 
 // securityHeaders enforces T3 mitigations: host header check to prevent DNS
 // rebinding, Sec-Fetch-Site check on POST to prevent cross-origin CSRF, and
 // a CSP that prevents stored XSS in any rendered content from executing JS.
-func securityHeaders(h http.Handler) http.Handler {
+func (s *Server) securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", cspPolicy)
-		if !localHost(r.Host) {
+		if !s.allowedHost(r.Host) {
 			http.Error(w, "forbidden: invalid host", http.StatusForbidden)
 			return
 		}
 		if r.Method == http.MethodPost {
 			fetchSite := r.Header.Get("Sec-Fetch-Site")
-			// Browsers always send Sec-Fetch-Site; its absence means a non-browser
-			// client (curl, etc) which is fine. But "cross-site" means CSRF.
-			if fetchSite == "cross-site" {
-				http.Error(w, "forbidden: cross-site POST", http.StatusForbidden)
+			// "same-site" covers another port on localhost or a sibling of an
+			// allowed_hosts name, and the SameSite=Strict operator cookie travels
+			// with it.
+			if fetchSite == "cross-site" || fetchSite == "same-site" {
+				http.Error(w, "forbidden: "+fetchSite+" POST", http.StatusForbidden)
 				return
+			}
+			// Browsers send Sec-Fetch-Site only to HTTPS and loopback origins, so a
+			// plain-HTTP allowed_hosts name gets a browser POST without it, while
+			// curl and bearer clients send neither header.
+			if origin := r.Header.Get("Origin"); fetchSite == "" && origin != "" {
+				if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "forbidden: cross-origin POST", http.StatusForbidden)
+					return
+				}
 			}
 		}
 		h.ServeHTTP(w, r)

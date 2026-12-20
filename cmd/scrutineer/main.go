@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -639,10 +640,13 @@ func isLoopbackListenAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func warnIfNonLoopbackListenAddr(log *slog.Logger, addr string) {
-	if !isLoopbackListenAddr(addr) {
-		log.Warn("a non-loopback bind exposes the UI and API to the network with the operator token as their only credential", "addr", addr)
+// warnIfNonLoopbackListenAddr stays quiet once allowed_hosts is set, since
+// listing a non-loopback Host is the operator opting in to remote access.
+func warnIfNonLoopbackListenAddr(log *slog.Logger, addr string, allowedHosts []string) {
+	if len(allowedHosts) > 0 || isLoopbackListenAddr(addr) {
+		return
 	}
+	log.Warn("a non-loopback bind exposes the UI and API to the network with the operator token as their only credential", "addr", addr)
 }
 
 func configureBackendEnvironment(f *flags, log *slog.Logger) {
@@ -725,6 +729,7 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 		MetadataDir:             f.metadataDir,
 		Runner:                  runner,
 		OSSScannerRegistry:      ossScannerRegistry(cfg),
+		DockerfileBuilder:       ossScannerBuilder(cfg, runner, log),
 		FullClone:               f.fullClone(),
 		SubmoduleCredentialURLs: cfg.SubmoduleCredentialURLs,
 		ScanTimeout:             f.scanTimeout,
@@ -758,6 +763,7 @@ func newApp(f *flags, cfg *config.Config, log *slog.Logger, setup runnerSetup) (
 	srv.SkillsRepoSHA = skillsRepoSHA
 	srv.ModelProxy = worker.ModelProxyOf(runner)
 	srv.ScanEgressPolicies = slices.Sorted(maps.Keys(cfg.ScanEgressPolicies))
+	srv.AllowedHosts = cfg.AllowedHosts
 	srv.Version = version
 	build := readBuildMetadata()
 	srv.Commit = build.Commit
@@ -811,6 +817,9 @@ func run(log *slog.Logger) error {
 	go srv.StartRepositoryHealthScorer(ctx)
 	go srv.StartFederation(ctx)
 	go srv.StartAkritesPoller(ctx)
+	if b := a.worker.DockerfileBuilder; b != nil {
+		go b.StartExpiredSweep(ctx, log)
+	}
 
 	httpSrv := &http.Server{Addr: f.addr, Handler: srv.Handler(), ReadHeaderTimeout: shutdownTimeout}
 	go func() {
@@ -866,7 +875,7 @@ func loadConfigFor(f *flags, log *slog.Logger) (*flags, *config.Config, error) {
 	if err := validateEgressPolicies(f, cfg); err != nil {
 		return nil, nil, err
 	}
-	warnIfNonLoopbackListenAddr(log, f.addr)
+	warnIfNonLoopbackListenAddr(log, f.addr, cfg.AllowedHosts)
 	// When --selinux is given explicitly, surface the host's SELinux mode at
 	// startup so the operator can confirm what scrutineer detected (e.g. that an
 	// enforcing host will get the :z relabel, or that --selinux=off on an
@@ -2134,6 +2143,38 @@ func defaultPromptPassphrase(keyPath string) ([]byte, error) {
 		return nil, fmt.Errorf("read passphrase: %w", err)
 	}
 	return pass, nil
+}
+
+// ossScannerBuilder sweeps build residue here, before this process starts any
+// build of its own.
+func ossScannerBuilder(cfg *config.Config, runner worker.SkillRunner, log *slog.Logger) *worker.DockerfileBuilder {
+	if cfg == nil || cfg.OSSScannerBuild == nil || !*cfg.OSSScannerBuild || ossScannerRegistry(cfg) == "" {
+		return nil
+	}
+	if split, ok := runner.(worker.HostSplitRunner); ok {
+		runner = split.Container
+	}
+	cr, ok := runner.(worker.ContainerRunner)
+	if !ok {
+		log.Warn("oss_scanner_build needs scans to run in containers; the Dockerfile stays build guidance only")
+		return nil
+	}
+	b := &worker.DockerfileBuilder{
+		Runtime:        cr.Runtime,
+		RunnerImage:    cmp.Or(cr.Image, worker.DefaultRunnerImage),
+		SELinuxRelabel: cr.SELinuxRelabel,
+	}
+	if err := b.SupportError(); err != nil {
+		log.Warn("oss_scanner_build is off; the Dockerfile stays build guidance only", "reason", err)
+		return nil
+	}
+	if removed, err := worker.SweepOrphanDockerfileBuilds(cr.Runtime); err != nil {
+		log.Warn("orphan Dockerfile build sweep failed", "err", err)
+	} else if removed > 0 {
+		log.Info("removed orphan Dockerfile build containers and networks", "count", removed)
+	}
+	log.Info("oss_scanner_build on: verify scans build the OSS Scanner Dockerfile in rootless BuildKit")
+	return b
 }
 
 // ossScannerRegistry returns the registry URL the worker looks projects up in,

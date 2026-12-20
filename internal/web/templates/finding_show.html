@@ -43,6 +43,10 @@
   </div>
 </div>
 
+{{with $f.Summary}}
+<section aria-label="Summary" class="prose mb-5">{{md .}}</section>
+{{end}}
+
 {{with fsteps $f.Status}}
 <ol class="flex items-center gap-y-2 rounded-lg border bg-[var(--muted)] px-4 py-3 text-sm mb-5 overflow-x-auto" aria-label="Lifecycle">
   {{range $i, $st := .}}
@@ -922,10 +926,8 @@ git commit -m "fix: {{$f.Title}}"</pre>
       </div>
       {{if .HasDisclosureDraft}}
       <p class="text-sm text-muted-foreground mt-1">This is the latest saved maintainer-facing draft.</p>
-      {{else if and (eq (printf "%s" $f.Status) "triaged") (not .Workflow.DisclosureBlocked)}}
+      {{else if and (or (eq (printf "%s" $f.Status) "new") (eq (printf "%s" $f.Status) "enriched") (eq (printf "%s" $f.Status) "triaged")) (not .Workflow.DisclosureBlocked) (not .Workflow.DiscloseInFlight)}}
       <p class="text-sm text-muted-foreground mt-1">Write or paste a disclosure draft below, or use Draft disclosure to generate one.</p>
-      {{else if and (or (eq (printf "%s" $f.Status) "new") (eq (printf "%s" $f.Status) "enriched")) (not .Workflow.DisclosureBlocked)}}
-      <p class="text-sm text-muted-foreground mt-1">Write or paste a disclosure draft below. Draft disclosure can generate one once the finding is triaged.</p>
       {{else}}
       <p class="text-sm text-muted-foreground mt-1">Write or paste a disclosure draft below.</p>
       {{end}}

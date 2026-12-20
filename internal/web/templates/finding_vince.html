@@ -45,7 +45,7 @@
 
 {{if $v.Prior}}
 <section class="border rounded-md p-4 mb-5 grid gap-1">
-  <h3 class="font-medium">Earlier VINCE submissions</h3>
+  <h3 class="text-base font-semibold">Earlier VINCE submissions</h3>
   {{range $v.Prior}}
   <p class="text-sm">{{.CreatedAt.Format "2006-01-02 15:04"}} {{if .ExternalID}}<code>{{.ExternalID}}</code> {{end}}<strong>{{.Status}}</strong>{{if .LastError}}: {{.LastError}}{{end}}</p>
   {{end}}
@@ -54,7 +54,7 @@
 
 <section class="border rounded-md p-4 mb-5 grid gap-3">
   <div>
-    <h3 class="font-medium">Choose source records</h3>
+    <h3 class="text-base font-semibold">Choose source records</h3>
     <p class="text-xs text-muted-foreground">
       Apply these selections to rebuild the initial product and public-reference fields. You can still edit the resulting VINCE fields.
     </p>
@@ -96,7 +96,7 @@
 
   <section class="border rounded-md p-4 grid gap-4">
     <div>
-      <h3 class="font-medium">Reporter</h3>
+      <h3 class="text-base font-semibold">Reporter</h3>
       <p class="text-xs text-muted-foreground">Defaults come from <code>vince.reporter</code>. Confirm the exact identity below before submitting.</p>
     </div>
     <div class="grid sm:grid-cols-2 gap-3">
@@ -130,7 +130,7 @@
 
   <section class="border rounded-md p-4 grid gap-4">
     <div>
-      <h3 class="font-medium">Sharing and prior coordination</h3>
+      <h3 class="text-base font-semibold">Sharing and prior coordination</h3>
       <p class="text-xs text-muted-foreground">Unknown answers remain unresolved and block submission.</p>
     </div>
     <div class="grid sm:grid-cols-2 gap-3">
@@ -200,7 +200,7 @@
   </section>
 
   <section class="border rounded-md p-4 grid gap-4">
-    <h3 class="font-medium">Product and vendor</h3>
+    <h3 class="text-base font-semibold">Product and vendor</h3>
     <div class="grid sm:grid-cols-2 gap-3">
       <div class="grid gap-1">
         <label for="vendor_name" class="text-xs text-muted-foreground">Vendor name</label>
@@ -254,7 +254,7 @@
   </section>
 
   <section class="border rounded-md p-4 grid gap-4">
-    <h3 class="font-medium">Vulnerability</h3>
+    <h3 class="text-base font-semibold">Vulnerability</h3>
     <div class="grid gap-3">
       <div class="grid gap-1">
         <label for="vul_description" class="text-xs text-muted-foreground">Description</label>
@@ -280,7 +280,7 @@
   </section>
 
   <section class="border rounded-md p-4 grid gap-4">
-    <h3 class="font-medium">Public knowledge and exploitation</h3>
+    <h3 class="text-base font-semibold">Public knowledge and exploitation</h3>
     <div class="grid sm:grid-cols-2 gap-3">
       <div class="grid gap-1">
         <label for="vul_public" class="text-xs text-muted-foreground">Publicly known?</label>
@@ -314,7 +314,7 @@
   </section>
 
   <section class="border rounded-md p-4 grid gap-4">
-    <h3 class="font-medium">Disclosure and coordination choices</h3>
+    <h3 class="text-base font-semibold">Disclosure and coordination choices</h3>
     <div class="grid sm:grid-cols-2 gap-3">
       <div class="grid gap-1">
         <label for="vul_disclose" class="text-xs text-muted-foreground">Plan to disclose publicly?</label>
@@ -354,7 +354,7 @@
 
   <section class="border rounded-md p-4 grid gap-4">
     <div>
-      <h3 class="font-medium">Attachment</h3>
+      <h3 class="text-base font-semibold">Attachment</h3>
       <p class="text-xs text-muted-foreground">
         The disclosure bundle can contain a runnable proof of concept and proposed patch. VINCE accepts one file up to 10 MiB.
       </p>
@@ -375,7 +375,7 @@
   </section>
 
   <section class="border rounded-md p-4 grid gap-3">
-    <h3 class="font-medium">Final confirmation</h3>
+    <h3 class="text-base font-semibold">Final confirmation</h3>
     <label class="flex gap-2 items-start text-sm">
       <input type="checkbox" name="confirm_recipient" value="yes"{{if index $v.Confirmations "confirm_recipient"}} checked{{end}} required>
       <span>I confirm the recipient is <code>{{$v.Recipient}}</code>.</span>

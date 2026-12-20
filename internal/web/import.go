@@ -616,6 +616,7 @@ func buildImportFindings(scan *db.Scan, res ingest.Result) ([]db.Finding, []impo
 			Trace:          appendFixDescription(in.Description, in.SuggestedFix, in.FixCommit),
 			Boundary:       in.Boundary,
 			Validation:     in.Validation,
+			Summary:        in.Summary,
 			PriorArt:       in.PriorArt,
 			Reach:          in.Reach,
 			Rating:         in.Rating,

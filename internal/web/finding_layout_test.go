@@ -49,6 +49,55 @@ func TestFindingShowMetadataPrecedesActions(t *testing.T) {
 	}
 }
 
+// TestFindingShowSummaryUnderTitle pins the summary between the title and the
+// finding facts, and its absence when the finding has none.
+func TestFindingShowSummaryUnderTitle(t *testing.T) {
+	s, done := newTestServer(t)
+	defer done()
+	f := seedFindingForForm(t, s)
+	const summary = "In widget 1.2.0, Parse reads past its buffer on a short header."
+	if err := s.DB.Model(&f).Updates(map[string]any{
+		"summary": summary, "trace": "Trace text.",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	render := func() string {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, localReq(http.MethodGet, fmt.Sprintf("/findings/%d", f.ID)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+
+	body := render()
+	previous := -1
+	for _, marker := range []string{
+		"Disclosure bundle",
+		`aria-label="Summary"`,
+		summary,
+		`<dt class="text-muted-foreground font-semibold">Severity</dt>`,
+		"Step 1: Trace",
+	} {
+		position := strings.Index(body, marker)
+		if position < 0 || position <= previous {
+			t.Fatalf("missing or out-of-order page content: %q", marker)
+		}
+		previous = position
+	}
+
+	if err := s.DB.Model(&f).Update("summary", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	body = render()
+	if strings.Contains(body, `aria-label="Summary"`) {
+		t.Error("finding without a summary still renders the summary section")
+	}
+	if !strings.Contains(body, "Step 1: Trace") {
+		t.Error("finding without a summary lost its trace")
+	}
+}
+
 // TestFindingLifecycleSteps pins the progress line to the main track, split at
 // the finding's status, and its absence off the track.
 func TestFindingLifecycleSteps(t *testing.T) {

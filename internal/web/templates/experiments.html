@@ -36,7 +36,7 @@
   </div>
   {{end}}{{end}}
   {{with .Decisions}}
-  <h4 class="text-sm font-medium mt-4 mb-2">Decisions</h4>
+  <h4 class="text-sm font-semibold mt-4 mb-2">Decisions</h4>
   <ul class="text-sm mb-3">
     {{range .}}
     <li>{{.CreatedAt.Format "2006-01-02 15:04"}} · {{.Decision}} configuration <code>{{short .ConfigSHA256}}</code>{{with .Applied}} · {{.}}{{end}}</li>
@@ -44,7 +44,7 @@
   </ul>
   {{end}}
   {{range .Totals}}
-  <h4 class="text-sm font-medium mt-4 mb-2">Configuration <code>{{short .ConfigSHA256}}</code></h4>
+  <h4 class="text-sm font-semibold mt-4 mb-2">Configuration <code>{{short .ConfigSHA256}}</code></h4>
   <div class="overflow-x-auto">
     <table class="table w-full mb-3">
       <thead><tr>

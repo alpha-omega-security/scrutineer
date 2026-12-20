@@ -184,9 +184,9 @@ func TestRepoList_batchedFindingsCountAcrossRepos(t *testing.T) {
 	// Every repo's count must be rendered correctly in the rendered
 	// table, even though they all come out of a single grouped query.
 	for _, want := range []struct{ repo, count string }{
-		{"alpha", `badge-destructive">3</span>`},
-		{"bravo", `badge-secondary">0</span>`},
-		{"charlie", `badge-destructive">7</span>`},
+		{"alpha", `badge-secondary">3</span>`},
+		{"bravo", `badge-outline">0</span>`},
+		{"charlie", `badge-secondary">7</span>`},
 	} {
 		if !strings.Contains(body, want.count) {
 			t.Errorf("missing %s count %q in body", want.repo, want.count)
@@ -227,10 +227,10 @@ func TestRepoList_findingsCountIgnoresClosedFindings(t *testing.T) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 	row := requireRepoListRow(t, w.Body.String(), repo.ID)
-	if !strings.Contains(row, `<span class="badge-destructive">6</span>`) {
+	if !strings.Contains(row, `<span class="badge-secondary">6</span>`) {
 		t.Errorf("expected only six open findings in repo row, row=%s", row)
 	}
-	if strings.Contains(row, `<span class="badge-destructive">11</span>`) {
+	if strings.Contains(row, `<span class="badge-secondary">11</span>`) {
 		t.Errorf("closed findings should not be counted, row=%s", row)
 	}
 }
@@ -263,7 +263,7 @@ func TestMaintainersIndex_rendersFindingsCountAndDNCBadge(t *testing.T) {
 
 	// Both maintainers share the one repo and its two findings, so both
 	// rows should render the "2" findings badge.
-	if strings.Count(body, `<span class="badge-destructive">2</span>`) < 2 {
+	if strings.Count(body, `<span class="badge-secondary">2</span>`) < 2 {
 		t.Errorf("expected two maintainer rows with findings=2 badge")
 	}
 	// Alice carries the DNC badge; Bob should not.
@@ -310,7 +310,7 @@ func TestMaintainersIndex_countsImportedFindings(t *testing.T) {
 	body := w.Body.String()
 	// deep-dive + import = 2; the semgrep scanner finding is excluded. Before
 	// the fix this rendered 1 (import dropped); a scanner leak would render 3.
-	if !strings.Contains(body, `<span class="badge-destructive">2</span>`) {
+	if !strings.Contains(body, `<span class="badge-secondary">2</span>`) {
 		t.Errorf("expected maintainer findings badge of 2 (deep-dive + import, scanner excluded); body=%s", body)
 	}
 }
@@ -604,10 +604,10 @@ func TestRepoList_findingsCountIsRepoWideNotLastScan(t *testing.T) {
 	// The row for this repo should show "2" in a findings badge — the
 	// repo-wide total — not "0" that a naive LastScan.FindingsCount
 	// read would have produced.
-	if !strings.Contains(body, `<span class="badge-destructive">2</span>`) {
+	if !strings.Contains(body, `<span class="badge-secondary">2</span>`) {
 		t.Errorf("expected findings badge showing 2, body=%s", body)
 	}
-	if strings.Contains(body, `<span class="badge-secondary">0</span>`) {
+	if strings.Contains(body, `<span class="badge-outline">0</span>`) {
 		t.Errorf("repo with two findings should not render a 0 badge")
 	}
 }
@@ -675,11 +675,11 @@ func TestRepoList_sortByFindings(t *testing.T) {
 		t.Errorf("repo with only closed findings sorted above open findings")
 	}
 	closedRow := requireRepoListRow(t, body, closed.ID)
-	if !strings.Contains(closedRow, `<span class="badge-secondary">0</span>`) {
+	if !strings.Contains(closedRow, `<span class="badge-outline">0</span>`) {
 		t.Errorf("expected closed-only repo to show zero findings, row=%s", closedRow)
 	}
 	oneRow := requireRepoListRow(t, body, one.ID)
-	if !strings.Contains(oneRow, `<span class="badge-destructive">1</span>`) {
+	if !strings.Contains(oneRow, `<span class="badge-secondary">1</span>`) {
 		t.Errorf("expected one open finding, row=%s", oneRow)
 	}
 }
@@ -1091,8 +1091,8 @@ func TestOrgsList_aggregatesByOwner(t *testing.T) {
 	body := w.Body.String()
 
 	for _, want := range []string{"acme", "globex",
-		`<span class="badge-destructive">2</span>`,
-		`<span class="badge-destructive">1</span>`,
+		`<span class="badge-secondary">2</span>`,
+		`<span class="badge-secondary">1</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
@@ -1130,7 +1130,7 @@ func TestOrgsList_countsImportedFindings(t *testing.T) {
 	body := w.Body.String()
 	// deep-dive + import = 2; the zizmor scanner finding is excluded. Before
 	// the fix this rendered 1 (import dropped); a scanner leak would render 3.
-	if !strings.Contains(body, `<span class="badge-destructive">2</span>`) {
+	if !strings.Contains(body, `<span class="badge-secondary">2</span>`) {
 		t.Errorf("expected org findings total badge of 2 (deep-dive + import, scanner excluded); body=%s", body)
 	}
 }
@@ -1150,7 +1150,7 @@ func TestOrgsList_excludesClosedFindings(t *testing.T) {
 		s.DB.Create(&db.Finding{ScanID: dd.ID, RepositoryID: repo.ID, Title: "closed " + string(status), Severity: "High", Status: status})
 	}
 
-	const oneOpen = `<span class="badge-destructive">1</span>`
+	const oneOpen = `<span class="badge-secondary">1</span>`
 	for _, path := range []string{"/orgs", "/orgs/acme"} {
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, localReq("GET", path))
@@ -1230,7 +1230,7 @@ func TestIndexTotals_countVulnScanFindings(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("GET %s: status %d", path, w.Code)
 		}
-		if body := w.Body.String(); !strings.Contains(body, `<span class="badge-destructive">2</span>`) {
+		if body := w.Body.String(); !strings.Contains(body, `<span class="badge-secondary">2</span>`) {
 			t.Errorf("GET %s: want vuln-scan findings total badge of 2 (semgrep excluded); body=%s", path, body)
 		}
 	}
@@ -1401,7 +1401,7 @@ func TestOrgShow_excludesScannerFindings(t *testing.T) {
 		t.Error("org show should hide scanner findings; visit the repo Scanners tab instead")
 	}
 	// Per-repo Findings column should count 1 (audit-only), not 2.
-	if !strings.Contains(body, `<span class="badge-destructive">1</span>`) {
+	if !strings.Contains(body, `<span class="badge-secondary">1</span>`) {
 		t.Errorf("per-repo finding count should be 1 (deep-dive only); body=%s", body)
 	}
 }
@@ -6105,6 +6105,7 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 	s.DB.Create(&db.Dependent{RepositoryID: lib.ID, Name: "downstream", Ecosystem: "npm"})
 
 	triagedCost := "Draft disclosure, Reassess viability, Propose patch, Draft mitigation and Minimize reproducer each start a model scan and use tokens"
+	earlyDiscloseCost := "Draft disclosure also starts a model scan and writes a shorter Summary, Impact and Proof of concept to read before you decide."
 	cases := []struct {
 		name    string
 		repo    db.Repository
@@ -6113,11 +6114,11 @@ func TestFindingShow_workflowActionsStateTheirEffect(t *testing.T) {
 		want    []string
 		gone    []string
 	}{
-		{"new", app, db.FindingNew, []string{"verify", "status"},
-			[]string{"Run verification", "Mark triaged", "starts a model scan to check this finding and uses tokens", "mark it triaged to save your review decision"},
+		{"new", app, db.FindingNew, []string{"verify", "status", "disclose"},
+			[]string{"Run verification", "Mark triaged", "starts a model scan to check this finding and uses tokens", "mark it triaged to save your review decision", earlyDiscloseCost},
 			[]string{"Skip to triage"}},
-		{"enriched", app, db.FindingEnriched, []string{"critic", "status"},
-			[]string{"Mark triaged", "Assess viability", "Mark triaged saves your review decision", "Assess viability starts a model scan and uses tokens"},
+		{"enriched", app, db.FindingEnriched, []string{"critic", "status", "disclose"},
+			[]string{"Mark triaged", "Assess viability", "Mark triaged saves your review decision", "Assess viability starts a model scan and uses tokens", earlyDiscloseCost},
 			[]string{"</i> Triage\n"}},
 		{"triaged with dependents", lib, db.FindingTriaged, []string{"disclose", "critic", "patch", "mitigate", "minimize"},
 			[]string{"Draft disclosure", "Review and edit the generated draft", triagedCost},

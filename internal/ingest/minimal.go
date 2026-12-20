@@ -40,6 +40,7 @@ type minimalFinding struct {
 	QualityTier  string `json:"quality_tier"`
 	Boundary     string `json:"boundary"`
 	Validation   string `json:"validation"`
+	Summary      string `json:"summary"`
 	PriorArt     string `json:"prior_art"`
 	Reach        string `json:"reach"`
 	Rating       string `json:"rating"`
@@ -138,6 +139,7 @@ func parseMinimal(data []byte) ([]Result, error) {
 			QualityTier:             strings.ToLower(strings.TrimSpace(f.QualityTier)),
 			Boundary:                f.Boundary,
 			Validation:              f.Validation,
+			Summary:                 f.Summary,
 			PriorArt:                f.PriorArt,
 			Reach:                   f.Reach,
 			Rating:                  f.Rating,

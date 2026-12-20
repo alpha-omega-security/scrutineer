@@ -66,7 +66,7 @@ func configureOperatorToken(srv *web.Server, f *flags, log *slog.Logger) error {
 }
 
 // operatorLoginURL points at a loopback Host even when the server binds a
-// wildcard address, since the Host check refuses anything else.
+// wildcard address, since loopback is the one Host the check always accepts.
 func operatorLoginURL(addr, token string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {

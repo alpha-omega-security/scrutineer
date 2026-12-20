@@ -12,6 +12,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Update the rootless BuildKit image that builds OSS Scanner Dockerfiles",
+      "managerFilePatterns": ["/^internal/worker/dockerfile_build\\.go$/"],
+      "matchStrings": [
+        "const BuildKitImage = \"(?<depName>moby/buildkit):(?<currentValue>v\\d+\\.\\d+\\.\\d+-rootless)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Update Claude Code release assets and SHA-256 pins",
       "managerFilePatterns": ["/^Dockerfile\\.runner$/"],
       "matchStrings": [
