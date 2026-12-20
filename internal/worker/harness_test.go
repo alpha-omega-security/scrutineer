@@ -430,7 +430,6 @@ func TestCappedEffort(t *testing.T) {
 		{"claude keeps max", ClaudeHarness{}, "max", "max"},
 		{"codex keeps max", CodexHarness{}, "max", "max"},
 		{"opencode keeps max", OpencodeHarness{}, "max", "max"},
-		{"antigravity keeps max", AntigravityHarness{}, "max", "max"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -475,19 +474,29 @@ func TestHarnessByName_antigravity(t *testing.T) {
 }
 
 // TestAntigravityArgv runs the backend through the argv the container execs:
-// effort reaches agy unchanged and the missing turn cap means MaxTurns is
-// never forwarded.
+// the harness lowers effort to a default model's top level and a model outside
+// that table keeps it. The missing turn cap means MaxTurns is never forwarded.
 func TestAntigravityArgv(t *testing.T) {
-	sj := SkillJob{Name: "demo", WorkRoot: t.TempDir(), OutputFile: "report.json", MaxTurns: 7}
-	args := ContainerRunner{Harness: AntigravityHarness{}, Effort: "max"}.harnessArgv(sj)
-	i := slices.Index(args, "--effort")
-	if i < 0 || i == len(args)-1 || args[i+1] != "max" {
-		t.Errorf("antigravity argv does not carry --effort max: %v", args)
-	}
-	for _, a := range args {
-		if strings.Contains(a, "max-turns") || a == "7" {
-			t.Errorf("antigravity argv carries a turn cap: %v", args)
+	effort := func(model string) string {
+		sj := SkillJob{Name: "demo", WorkRoot: t.TempDir(), OutputFile: "report.json", MaxTurns: 7, Model: model}
+		args := ContainerRunner{Harness: AntigravityHarness{}, Effort: "max"}.harnessArgv(sj)
+		for _, a := range args {
+			if strings.Contains(a, "max-turns") || a == "7" {
+				t.Errorf("antigravity argv carries a turn cap: %v", args)
+			}
 		}
+		i := slices.Index(args, "--effort")
+		if i < 0 || i == len(args)-1 {
+			t.Fatalf("antigravity argv has no --effort: %v", args)
+		}
+		return args[i+1]
+	}
+	// agy 1.5.31 rejects max on Carbon (low, medium, high only).
+	if got := effort("gemini-4-carbon"); got != "high" {
+		t.Errorf("effort for gemini-4-carbon = %q, want high", got)
+	}
+	if got := effort("my-tuned-gemini"); got != "max" {
+		t.Errorf("effort for a custom model = %q, want max passed through", got)
 	}
 }
 

@@ -64,7 +64,9 @@ API key provider for this run without writing a settings file.
 The activation prompt points explicitly at `./.agents/skills/{name}/SKILL.md`.
 
 `-effort` is forwarded to `agy --effort`, which maps it onto the model's
-thinking level. Scrutineer does not rewrite the value for this backend.
+thinking level. `agy` rejects a level above a default model's top, so the
+harness lowers it first: Gemini 4 Carbon tops out at `high` and Gemini 4 Neon
+and Hydrogen at `xhigh`. A custom model's effort passes through unchanged.
 
 `agy` has no turn cap, so `-max-turns` is ignored, as it is for codex and
 opencode.
