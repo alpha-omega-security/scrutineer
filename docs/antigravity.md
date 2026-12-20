@@ -36,8 +36,12 @@ The pick list is whatever `AntigravityHarness.DefaultModels()` ships in the
 pinned `harness` module. At the time of writing that is `gemini-4-neon`
 (high), `gemini-4-carbon` (max) and `gemini-4-hydrogen` (mid). Treat these as
 current examples, not fixed names: they move with the harness module. Pin ids
-and tiers in a `models:` block in `scrutineer.yaml` when a scan's cost or model
-must not move under a harness bump.
+and tiers in a `models:` block in `scrutineer.yaml` when the model a scan
+selects must not move under a harness bump. That pins the model choice only:
+the price table and the effort mapping still come from the harness, so a bump
+can change a scan's estimated cost or its effort level for the same model. To
+bound spend, set a cost cap on the scan instead (see
+[skills.md](skills.md#cost-cap)).
 
 A tier already mapped on the Settings page wins over a `tier:` set in
 `models:`. Adding a model with `tier: high` does not select it while the saved
@@ -95,10 +99,19 @@ still there when a retry resumes the session.
 
 ## Egress
 
-The only host the backend allows is `generativelanguage.googleapis.com`. `agy`
-also posts usage logs to `play.googleapis.com`. That host is deliberately not
-allowed. A blocked usage log does not stop a run. `-model-base-url` adds
-the override host to the allowlist, the same as for the other backends.
+The backend adds one host to the egress allowlist,
+`generativelanguage.googleapis.com`. `agy` also posts usage logs to
+`play.googleapis.com`, which the backend deliberately leaves off. A refused
+usage log does not stop a run. `-model-base-url` adds the override host to the
+allowlist, the same as for the other backends.
+
+That is the backend's own contribution, not the whole policy. In the default
+mode the proxy also allows the forges, package registries and advisory sources
+listed in [running.md](running.md#egress-proxy). The proxy is cooperative there
+too: code that ignores `HTTPS_PROXY` can dial other hosts, `play.googleapis.com`
+included, directly. Only `--hardened` enforces the allowlist, by putting the
+scan on an `--internal` network whose only way out is the proxy (see
+[running.md](running.md#hardened-mode)).
 
 The threat-model T1 residual applies: `GEMINI_API_KEY` passes into the
 container as an env var and is readable by in-container code. Use a key scoped
