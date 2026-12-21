@@ -789,3 +789,33 @@ func TestPruneBlocksNewHoldsUntilRemovalEnds(t *testing.T) {
 	<-pruned
 	(<-held)()
 }
+
+// TestPruneStopsAtItsDeadline keeps a stalled removal from holding agentMu past
+// one prune deadline: later removals are skipped and new holds go through.
+func TestPruneStopsAtItsDeadline(t *testing.T) {
+	orig := dockerfilePruneTimeout
+	dockerfilePruneTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { dockerfilePruneTimeout = orig })
+
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	base := b.runCmd
+	var removals int
+	b.runCmd = func(ctx context.Context, stdin string, args ...string) ([]byte, []byte, error) {
+		if len(args) > 1 && args[1] == "rm" {
+			removals++
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
+		}
+		return base(ctx, stdin, args...)
+	}
+	start := time.Now()
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("prune took %s, want it bounded by its deadline", took)
+	}
+	if removals != 1 {
+		t.Errorf("removals = %d, want the prune to stop after the stalled one", removals)
+	}
+	b.holdAgentImage("scrutineer-oss-agent:old")()
+}

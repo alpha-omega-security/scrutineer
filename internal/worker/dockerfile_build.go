@@ -28,6 +28,10 @@ import (
 // BuildKitImage is the rootless BuildKit image that builds OSS Scanner
 // Dockerfiles. It is pinned by digest like the base images in
 // Dockerfile.runner.
+// dockerfilePruneTimeout bounds a whole image prune, including the removals
+// it makes while holding agentMu. A var so tests can shorten it.
+var dockerfilePruneTimeout = time.Minute
+
 const BuildKitImage = "moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"
 
 const (
@@ -467,11 +471,15 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 // go first: Docker refuses to remove an image by ID while several tags
 // reference it.
 func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, keep string) {
-	keepID, err := b.housekeeping("image", "inspect", "--format", "{{.Id}}", "--", keep)
+	// One deadline for the whole prune, detached from the build's context,
+	// which may already be done. It bounds how long agentMu is held below.
+	ctx, cancel := context.WithTimeout(context.Background(), dockerfilePruneTimeout)
+	defer cancel()
+	keepID, err := b.housekeeping(ctx, "image", "inspect", "--format", "{{.Id}}", "--", keep)
 	if err != nil || strings.TrimSpace(string(keepID)) == "" {
 		return
 	}
-	out, err := b.housekeeping("image", "ls", "-a", "--no-trunc",
+	out, err := b.housekeeping(ctx, "image", "ls", "-a", "--no-trunc",
 		"--filter", fmt.Sprintf("label=%s=%d", label, repositoryID),
 		"--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}")
 	if err != nil {
@@ -489,15 +497,17 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 	defer b.agentMu.Unlock()
 	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, slices.Collect(maps.Keys(b.agentHeld)))
 	for _, ref := range append(tags, ids...) {
-		_, _ = b.housekeeping("image", "rm", "--", ref)
+		if ctx.Err() != nil {
+			// Out of time: leave the rest for the next build's prune rather
+			// than keep scans waiting on agentMu.
+			return
+		}
+		_, _ = b.housekeeping(ctx, "image", "rm", "--", ref)
 	}
 }
 
-// housekeeping runs one image command through the runtime seam under its own
-// deadline, detached from the build's context, which may already be done.
-func (b *DockerfileBuilder) housekeeping(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), dockerfileBuildCleanupTimeout)
-	defer cancel()
+// housekeeping runs one image command through the runtime seam under ctx.
+func (b *DockerfileBuilder) housekeeping(ctx context.Context, args ...string) ([]byte, error) {
 	out, _, err := b.runtime(ctx, "", args...)
 	return out, err
 }

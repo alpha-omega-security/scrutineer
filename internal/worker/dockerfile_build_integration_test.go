@@ -115,10 +115,12 @@ const (
 	integrationMuslDockerfile = "FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f\n"
 )
 
-// integrationGlibcDockerfile layers a failing ENTRYPOINT on the runner image,
-// which the agent layer must clear.
+// integrationGlibcDockerfile starts from the runner image for its glibc
+// libraries and curl, then deletes claude so only the agent layer can supply
+// it. The failing ENTRYPOINT stands in for a maintainer's, which the layer
+// must clear.
 func integrationGlibcDockerfile(runnerImage string) string {
-	return "FROM " + runnerImage + "\nENTRYPOINT [\"/bin/false\"]\n"
+	return "FROM " + runnerImage + "\nUSER root\nRUN rm -f /usr/local/bin/claude\nUSER runner\nENTRYPOINT [\"/bin/false\"]\n"
 }
 
 // hostBuildIntegrationImage builds dockerfile with the host runtime and tags it
@@ -181,6 +183,10 @@ func TestIntegration_AgentImage(t *testing.T) {
 	emit := func(Event) {}
 
 	glibc := hostBuildIntegrationImage(t, 4343, integrationGlibcDockerfile(image))
+	if out, err := exec.Command("docker", "run", "--rm", "--entrypoint", "/bin/sh", glibc,
+		"-c", "test ! -e /usr/local/bin/claude").CombinedOutput(); err != nil {
+		t.Fatalf("the glibc fixture still has claude, so it cannot prove the agent layer copies it: %v %s", err, out)
+	}
 	tag, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
 	if err != nil {
 		t.Fatalf("agent image on a glibc base: %v", err)
