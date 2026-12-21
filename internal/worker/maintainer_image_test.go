@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,12 @@ import (
 	"testing"
 	"time"
 )
+
+func (b *DockerfileBuilder) heldAgentTags() []string {
+	b.agentMu.Lock()
+	defer b.agentMu.Unlock()
+	return slices.Collect(maps.Keys(b.agentHeld))
+}
 
 const (
 	testMaintainerID = "sha256:" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

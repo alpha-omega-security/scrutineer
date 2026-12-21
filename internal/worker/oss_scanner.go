@@ -259,10 +259,7 @@ func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj 
 	return image, release
 }
 
-// recordBuiltImage tells the agent it runs in the image built from the
-// Dockerfile, by rewriting context.json with built_image and the image's
-// WORKDIR. It does nothing when image is "" (the scan stays on the runner
-// image) or no OSS Scanner block was staged.
+// recordBuiltImage rewrites context.json so the agent sees it runs in image.
 func (w *Worker) recordBuiltImage(ctx context.Context, workRoot, skillDir string, document *skillContext, image string, emit func(Event)) {
 	if image == "" || document.Scrutineer.OSSScanner == nil {
 		return

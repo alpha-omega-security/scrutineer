@@ -28,11 +28,11 @@ import (
 // BuildKitImage is the rootless BuildKit image that builds OSS Scanner
 // Dockerfiles. It is pinned by digest like the base images in
 // Dockerfile.runner.
+const BuildKitImage = "moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"
+
 // dockerfilePruneTimeout bounds a whole image prune, including the removals
 // it makes while holding agentMu. A var so tests can shorten it.
 var dockerfilePruneTimeout = time.Minute
-
-const BuildKitImage = "moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"
 
 const (
 	// dockerfileBuildPrefix names every network and container a build
@@ -486,9 +486,7 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 		return
 	}
 	if len(out) >= runtimeOutputCap {
-		// The listing was cut, so a held tag or a foreign tag on an image may
-		// be missing from it. Pruning from a partial view could remove an image
-		// still in use. Skip it this time.
+		// A cut listing may miss a held or foreign tag.
 		return
 	}
 	// Hold agentMu from the held-tag snapshot to the last removal, so a scan
@@ -550,13 +548,6 @@ func (b *DockerfileBuilder) holdAgentImage(tag string) func() {
 			}
 		})
 	}
-}
-
-// heldAgentTags lists the agent image tags that are in use.
-func (b *DockerfileBuilder) heldAgentTags() []string {
-	b.agentMu.Lock()
-	defer b.agentMu.Unlock()
-	return slices.Collect(maps.Keys(b.agentHeld))
 }
 
 // boundedOutput runs a teardown or housekeeping command under its own
