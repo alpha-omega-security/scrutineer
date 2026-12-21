@@ -535,12 +535,11 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, bin, args...).Output()
 }
 
-// pruneTargets splits image ls output of "ID\trepository:tag" lines into the
-// tags to untag (all but keepTag) plus the image IDs to remove (all but
-// keepID), each listed once. A tag in held is kept too, as is the image id it
-// carries, since a scan that selected it may not have started yet. Only keepTag's repository and untagged images are
-// considered: an agent image layered on a build image inherits its labels, so
-// it shows up in the build image listing and must be left to its own prune.
+// pruneTargets splits "ID\trepository:tag" lines of image ls into the tags to
+// untag (all but keepTag) and the ids to remove (all but keepID), each once.
+// Held tags and their ids are kept. Only keepTag's repository and untagged
+// images count: an agent image inherits its base's labels, so it appears in
+// the build listing but belongs to its own prune.
 func pruneTargets(out []byte, keepID, keepTag string, held []string) (tags, ids []string) {
 	repo, _, _ := strings.Cut(keepTag, ":")
 	heldIDs := heldImageIDs(out, held)

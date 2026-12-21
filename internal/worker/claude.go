@@ -90,12 +90,8 @@ type SkillJob struct {
 	// cache). When true the runner skips its own clone and reads HEAD
 	// from the existing tree.
 	SrcReady bool
-	// Image is the image the container runner starts the agent in, in place of
-	// the resolved profile image. It skips profile resolution. Empty runs the
-	// runner image or the resolved profile as usual. The worker sets it for a
-	// verify scan whose maintainer image carries the agent layer. Only the
-	// agent's own container uses it: the egress sidecar and the other runner
-	// tooling keep the runner image.
+	// Image replaces the resolved profile image for the agent's container
+	// only, skipping profile resolution. Empty keeps the runner image.
 	Image string
 	// Profile names a runner profile (docker/profiles/<name>/). Empty
 	// means "auto-detect from the clone"; "default" forces the default

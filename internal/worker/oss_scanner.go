@@ -259,6 +259,25 @@ func (w *Worker) maintainerScanImage(ctx context.Context, repositoryID uint, sj 
 	return image, release
 }
 
+// recordBuiltImage tells the agent it runs in the image built from the
+// Dockerfile, by rewriting context.json with built_image and the image's
+// WORKDIR. It does nothing when image is "" (the scan stays on the runner
+// image) or no OSS Scanner block was staged.
+func (w *Worker) recordBuiltImage(ctx context.Context, workRoot, skillDir string, document *skillContext, image string, emit func(Event)) {
+	if image == "" || document.Scrutineer.OSSScanner == nil {
+		return
+	}
+	o := document.Scrutineer.OSSScanner
+	o.BuiltImage = true
+	// A WORKDIR that cannot be read is left out. The flag alone still helps.
+	if dir, err := w.DockerfileBuilder.imageWorkdir(ctx, image); err == nil {
+		o.ImageWorkdir = dir
+	}
+	if err := writeSkillContext(workRoot, skillDir, *document); err != nil {
+		w.ossScannerWarn(emit, "could not record the built image in context.json", err)
+	}
+}
+
 // maintainerImageUnsuitable returns why the scan cannot use the maintainer
 // image, or "" when it can. The layer carries the agent binary only, so a scan
 // that pins a profile or needs more than that stays on the runner image.

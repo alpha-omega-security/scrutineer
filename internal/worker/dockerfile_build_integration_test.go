@@ -104,14 +104,22 @@ func TestIntegration_DockerfileBuild(t *testing.T) {
 	}
 }
 
-// The glibc base is the runner's own debian pin plus the library the bun based
-// agent CLIs link. The musl base cannot run the glibc binaries at all.
+// The glibc base is the runner image itself, which has the libraries the bun
+// based agent CLIs link and the curl verify needs. The no curl variant is the
+// runner's debian pin plus the library only. The musl base cannot run the glibc
+// binaries at all.
 const (
-	integrationGlibcDockerfile = "FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd\n" +
-		"RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*\n" +
-		"ENTRYPOINT [\"/bin/false\"]\n"
+	integrationGlibcBase        = "FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd\n"
+	integrationNoCurlDockerfile = integrationGlibcBase +
+		"RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*\n"
 	integrationMuslDockerfile = "FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f\n"
 )
+
+// integrationGlibcDockerfile layers a failing ENTRYPOINT on the runner image,
+// which the agent layer must clear.
+func integrationGlibcDockerfile(runnerImage string) string {
+	return "FROM " + runnerImage + "\nENTRYPOINT [\"/bin/false\"]\n"
+}
 
 // buildIntegrationImage builds a one-file Dockerfile with an empty checkout
 // and removes the image when the test ends.
@@ -155,7 +163,7 @@ func TestIntegration_AgentImage(t *testing.T) {
 	}
 	emit := func(Event) {}
 
-	glibc := buildIntegrationImage(t, b, 4343, integrationGlibcDockerfile)
+	glibc := buildIntegrationImage(t, b, 4343, integrationGlibcDockerfile(image))
 	tag, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
 	if err != nil {
 		t.Fatalf("agent image on a glibc base: %v", err)
@@ -163,7 +171,7 @@ func TestIntegration_AgentImage(t *testing.T) {
 	// A failed probe leaves its agent image behind, so remove both
 	// repositories' agent images by label.
 	t.Cleanup(func() {
-		for _, id := range []string{"4343", "4344"} {
+		for _, id := range []string{"4343", "4344", "4345"} {
 			ids, _ := exec.Command("docker", "image", "ls", "-a", "-q", "--no-trunc",
 				"--filter", "label="+dockerfileAgentRepoLabel+"="+id).Output()
 			for _, img := range strings.Fields(string(ids)) {
@@ -176,8 +184,17 @@ func TestIntegration_AgentImage(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), ".") {
 		t.Fatalf("claude --version in the agent image = %q, %v", out, err)
 	}
+	if dir, err := b.imageWorkdir(t.Context(), tag); err != nil || dir != "/out" {
+		t.Fatalf("image workdir = %q, %v; want the base's /out", dir, err)
+	}
 	if again, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit); err != nil || again != tag {
 		t.Fatalf("second call = %q, %v; want the cached %q", again, err, tag)
+	}
+
+	noCurl := buildIntegrationImage(t, b, 4345, integrationNoCurlDockerfile)
+	noCurlTag, _, err := b.AgentImage(t.Context(), 4345, noCurl, ClaudeHarness{}, emit)
+	if err == nil || noCurlTag != "" || !strings.Contains(err.Error(), "the maintainer image has no curl") {
+		t.Fatalf("agent image on a base without curl = %q, %v; want the curl check to fail", noCurlTag, err)
 	}
 
 	musl := buildIntegrationImage(t, b, 4344, integrationMuslDockerfile)

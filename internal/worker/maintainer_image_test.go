@@ -1,8 +1,12 @@
 package worker
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -124,7 +128,7 @@ func TestAgentBuildArgsHaveNoNetworkAndNoPull(t *testing.T) {
 }
 
 func TestAgentProbeArgsKeepScanHardening(t *testing.T) {
-	args := agentProbeArgs(ContainerRuntime{Bin: "docker"}, "probe-1", "scrutineer-oss-agent:k", "claude")
+	args := agentProbeArgs(ContainerRuntime{Bin: "docker"}, "probe-1", "scrutineer-oss-agent:k", "claude", "--version")
 	for _, pair := range [][2]string{
 		{"--network", "none"}, {"--cap-drop", "ALL"}, {"--security-opt", "no-new-privileges"},
 		{"-e", "HOME=/tmp"}, {"--tmpfs", agentProbeTmpfs}, {"--name", "probe-1"},
@@ -148,7 +152,7 @@ func TestAgentProbeArgsKeepScanHardening(t *testing.T) {
 	if !strings.Contains(agentProbeTmpfs, "noexec") {
 		t.Error("the probe tmpfs must be noexec like the scan's")
 	}
-	apple := agentProbeArgs(ContainerRuntime{Bin: runtimeApple}, "p", "i", "claude")
+	apple := agentProbeArgs(ContainerRuntime{Bin: runtimeApple}, "p", "i", "claude", "--version")
 	if slices.Contains(apple, "no-new-privileges") {
 		t.Errorf("a runtime without no-new-privileges got it: %v", apple)
 	}
@@ -162,6 +166,10 @@ type fakeRuntime struct {
 	ids      map[string]string // image reference to id, for images that exist
 	buildErr error
 	probeErr error
+	// curlErr fails the `command -v curl` probe only.
+	curlErr error
+	// workdir is the WORKDIR image inspect reports.
+	workdir string
 	// imageLs is what image ls prints, for the prune tests.
 	imageLs string
 	// onBuild is the JSON the ONBUILD inspect returns. Empty means null.
@@ -180,6 +188,9 @@ func (f *fakeRuntime) run(_ context.Context, stdin string, args ...string) (stdo
 				return []byte("null\n"), nil, nil
 			}
 			return []byte(f.onBuild + "\n"), nil, nil
+		}
+		if args[1] == "inspect" && slices.Contains(args, "{{.Config.WorkingDir}}") {
+			return []byte(f.workdir + "\n"), nil, nil
 		}
 		if args[1] == "inspect" {
 			ref := args[len(args)-1]
@@ -200,6 +211,9 @@ func (f *fakeRuntime) run(_ context.Context, stdin string, args ...string) (stdo
 		f.ids[tag] = "sha256:agent"
 		return nil, nil, nil
 	case "run":
+		if f.curlErr != nil && slices.Contains(args, "command -v curl") {
+			return nil, nil, f.curlErr
+		}
 		if f.probeErr != nil {
 			return nil, []byte("exec format error"), f.probeErr
 		}
@@ -236,10 +250,15 @@ func TestAgentImageBuildsProbesAndCaches(t *testing.T) {
 	if !strings.HasPrefix(tag, dockerfileAgentImageRepo+":") {
 		t.Fatalf("tag = %q", tag)
 	}
-	if f.count("build") != 1 || f.count("run") != 1 {
-		t.Fatalf("calls = %v, want one build and one probe", f.calls)
+	if f.count("build") != 1 || f.count("run") != 2 {
+		t.Fatalf("calls = %v, want one build and two probes", f.calls)
 	}
+	var probes [][]string
 	for i, c := range f.calls {
+		if c[0] == "run" {
+			probes = append(probes, c)
+			checkProbeHardening(t, c)
+		}
 		if c[0] != "build" {
 			continue
 		}
@@ -252,17 +271,34 @@ func TestAgentImageBuildsProbesAndCaches(t *testing.T) {
 		}
 	}
 
+	if len(probes) != 2 || !strings.HasSuffix(strings.Join(probes[0], " "), tag+" claude --version") ||
+		!strings.HasSuffix(strings.Join(probes[1], " "), tag+" /bin/sh -c command -v curl") {
+		t.Errorf("probes = %v, want claude --version then the curl check", probes)
+	}
+
 	again, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", ClaudeHarness{}, emit)
 	if err != nil || again != tag {
 		t.Fatalf("second call = %q, %v; want %q", again, err, tag)
 	}
-	if f.count("build") != 1 || f.count("run") != 1 {
+	if f.count("build") != 1 || f.count("run") != 2 {
 		t.Errorf("a cached agent image and probe were repeated: %v", f.calls)
 	}
 
 	other, _, err := b.AgentImage(t.Context(), 9, "scrutineer-oss-build:m", CodexHarness{}, emit)
 	if err != nil || other == tag {
 		t.Fatalf("codex = %q, %v; want a separate image from %q", other, err, tag)
+	}
+}
+
+func checkProbeHardening(t *testing.T, probe []string) {
+	t.Helper()
+	for _, pair := range [][2]string{{"--network", "none"}, {"--cap-drop", "ALL"}, {"--security-opt", "no-new-privileges"}, {"--tmpfs", agentProbeTmpfs}} {
+		if !hasAdjacent(probe, pair[0], pair[1]) {
+			t.Errorf("probe %v is missing %s %s", probe, pair[0], pair[1])
+		}
+	}
+	if !slices.Contains(probe, "--read-only") {
+		t.Errorf("probe %v is not read-only", probe)
 	}
 }
 
@@ -286,6 +322,7 @@ func TestAgentImageErrors(t *testing.T) {
 	}{
 		{"layer build fails", func(f *fakeRuntime) { f.buildErr = errors.New("exit status 1") }, ClaudeHarness{}, "agent layer build: exit status 1: COPY failed", 1, 0},
 		{"agent exits at startup", func(f *fakeRuntime) { f.probeErr = errors.New("exit status 127") }, ClaudeHarness{}, "claude exited at startup", 1, 1},
+		{"no curl", func(f *fakeRuntime) { f.curlErr = errors.New("exit status 1") }, ClaudeHarness{}, "the maintainer image has no curl, which verify needs to fetch the finding from the skill API", 1, 2},
 		{"missing maintainer image", func(f *fakeRuntime) { delete(f.ids, "scrutineer-oss-build:m") }, ClaudeHarness{}, "maintainer image scrutineer-oss-build:m", 0, 0},
 		{"missing runner image", func(f *fakeRuntime) { delete(f.ids, "runner:1") }, ClaudeHarness{}, "runner image runner:1", 0, 0},
 	}
@@ -581,6 +618,13 @@ func TestMaintainerScanImageFallbacks(t *testing.T) {
 		return got, strings.Join(logged, "\n")
 	}
 	base := ContainerRunner{Image: "runner:1"}
+	w := &Worker{Runner: base, DockerfileBuilder: newFakeAgentBuilder(&fakeRuntime{curlErr: errors.New("exit status 1")})}
+	var logged []string
+	got, release := w.maintainerScanImage(t.Context(), 9, SkillJob{Name: verifySkillName}, "scrutineer-oss-build:m", func(e Event) { logged = append(logged, e.Text) })
+	release()
+	if want := fallback + "the maintainer image has no curl, which verify needs to fetch the finding from the skill API"; got != "" || !strings.Contains(strings.Join(logged, "\n"), want) {
+		t.Errorf("no curl: image = %q, log = %q, want %q", got, logged, want)
+	}
 	for _, profile := range []string{"python", "default"} {
 		got, log := run(base, SkillJob{Name: verifySkillName, Profile: profile})
 		if got != "" || !strings.Contains(log, fallback+"the scan pins a runner profile") {
@@ -638,4 +682,72 @@ func TestPruneTargetsKeepsForeignTaggedImages(t *testing.T) {
 	if !slices.Equal(ids, []string{"sha256:gone"}) {
 		t.Errorf("ids = %v, want only the untagged image, not the foreign-tagged one", ids)
 	}
+}
+
+// A scan that runs in the built image is told so in context.json, with the
+// image's WORKDIR. A fallback leaves the file as it was.
+func TestRecordBuiltImage(t *testing.T) {
+	read := func(t *testing.T, workRoot string) skillContext {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(workRoot, "context.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got skillContext
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	setup := func(t *testing.T, f *fakeRuntime) (*Worker, string, string, *skillContext) {
+		t.Helper()
+		workRoot := t.TempDir()
+		skillDir := filepath.Join(workRoot, ".claude", "skills", verifySkillName)
+		doc := skillContext{}
+		doc.Scrutineer.OSSScanner = &skillContextOSSScanner{DockerfileFile: "oss_scanner/Dockerfile"}
+		if err := writeSkillContext(workRoot, skillDir, doc); err != nil {
+			t.Fatal(err)
+		}
+		w := &Worker{Runner: ContainerRunner{Image: "runner:1"}, DockerfileBuilder: newFakeAgentBuilder(f)}
+		return w, workRoot, skillDir, &doc
+	}
+	t.Run("built image", func(t *testing.T) {
+		f := &fakeRuntime{workdir: "/app"}
+		w, workRoot, skillDir, doc := setup(t, f)
+		image, release := w.maintainerScanImage(t.Context(), 9, SkillJob{Name: verifySkillName}, "scrutineer-oss-build:m", noEmit)
+		defer release()
+		if image == "" {
+			t.Fatal("no agent image")
+		}
+		w.recordBuiltImage(t.Context(), workRoot, skillDir, doc, image, noEmit)
+		got := read(t, workRoot).Scrutineer.OSSScanner
+		if got == nil || !got.BuiltImage || got.ImageWorkdir != "/app" || got.DockerfileFile != "oss_scanner/Dockerfile" {
+			t.Errorf("oss_scanner = %+v, want built_image, image_workdir /app and the staged Dockerfile kept", got)
+		}
+	})
+	t.Run("no WORKDIR", func(t *testing.T) {
+		w, workRoot, skillDir, doc := setup(t, &fakeRuntime{})
+		w.recordBuiltImage(t.Context(), workRoot, skillDir, doc, "scrutineer-oss-agent:k", noEmit)
+		if got := read(t, workRoot).Scrutineer.OSSScanner; !got.BuiltImage || got.ImageWorkdir != "" {
+			t.Errorf("oss_scanner = %+v, want built_image and no image_workdir", got)
+		}
+	})
+	t.Run("fallback", func(t *testing.T) {
+		f := &fakeRuntime{workdir: "/app", curlErr: errors.New("exit status 1")}
+		w, workRoot, skillDir, doc := setup(t, f)
+		before, err := os.ReadFile(filepath.Join(workRoot, "context.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		image, release := w.maintainerScanImage(t.Context(), 9, SkillJob{Name: verifySkillName}, "scrutineer-oss-build:m", noEmit)
+		defer release()
+		w.recordBuiltImage(t.Context(), workRoot, skillDir, doc, image, noEmit)
+		after, err := os.ReadFile(filepath.Join(workRoot, "context.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if image != "" || !bytes.Equal(before, after) || doc.Scrutineer.OSSScanner.BuiltImage {
+			t.Errorf("image = %q, context.json changed = %v", image, !bytes.Equal(before, after))
+		}
+	})
 }

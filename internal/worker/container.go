@@ -374,10 +374,6 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	work := sj.WorkRoot
 	absWork, _ := filepath.Abs(work)
 
-	// image is the runner side image: it runs the harness state prep, the
-	// provider readiness probes, the network verification and the version
-	// probe, none of which the maintainer's image is guaranteed to support.
-	// scanImage is the only one that runs the agent itself.
 	profile, image, scanImage, err := d.resolveScanImages(ctx, sj, src, emit)
 	result.Profile = profile
 	if err != nil {
