@@ -493,7 +493,9 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 	}
 	// Hold agentMu from the held-tag snapshot to the last removal, so a scan
 	// cannot take a hold on a tag this loop is about to remove.
-	b.agentMu.Lock()
+	if !b.lockAgentsUntil(ctx) {
+		return
+	}
 	defer b.agentMu.Unlock()
 	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, slices.Collect(maps.Keys(b.agentHeld)))
 	for _, ref := range append(tags, ids...) {
@@ -505,6 +507,22 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 		_, _ = b.housekeeping(ctx, "image", "rm", "--", ref)
 	}
 }
+
+// lockAgentsUntil takes agentMu, giving up when ctx ends first so a prune
+// waiting behind another one stays within its own deadline.
+func (b *DockerfileBuilder) lockAgentsUntil(ctx context.Context) bool {
+	for !b.agentMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(agentLockPoll):
+		}
+	}
+	return true
+}
+
+// agentLockPoll is how often a waiting prune retries agentMu.
+const agentLockPoll = 10 * time.Millisecond
 
 // housekeeping runs one image command through the runtime seam under ctx.
 func (b *DockerfileBuilder) housekeeping(ctx context.Context, args ...string) ([]byte, error) {

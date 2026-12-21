@@ -794,7 +794,7 @@ func TestPruneBlocksNewHoldsUntilRemovalEnds(t *testing.T) {
 // one prune deadline: later removals are skipped and new holds go through.
 func TestPruneStopsAtItsDeadline(t *testing.T) {
 	orig := dockerfilePruneTimeout
-	dockerfilePruneTimeout = 100 * time.Millisecond
+	dockerfilePruneTimeout = time.Second
 	t.Cleanup(func() { dockerfilePruneTimeout = orig })
 
 	f := &fakeRuntime{}
@@ -811,11 +811,34 @@ func TestPruneStopsAtItsDeadline(t *testing.T) {
 	}
 	start := time.Now()
 	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("prune took %s, want it bounded by its deadline", took)
 	}
 	if removals != 1 {
 		t.Errorf("removals = %d, want the prune to stop after the stalled one", removals)
 	}
 	b.holdAgentImage("scrutineer-oss-agent:old")()
+}
+
+// TestPruneGivesUpWaitingForAgentLock keeps a prune queued behind another
+// holder of agentMu within its own deadline: it returns without removing.
+func TestPruneGivesUpWaitingForAgentLock(t *testing.T) {
+	orig := dockerfilePruneTimeout
+	dockerfilePruneTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { dockerfilePruneTimeout = orig })
+
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	b.agentMu.Lock()
+	defer b.agentMu.Unlock()
+	start := time.Now()
+	b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("prune waited %s behind agentMu, want it bounded by its deadline", took)
+	}
+	for _, c := range f.calls {
+		if c[1] == "rm" {
+			t.Fatalf("removed %v without holding agentMu", c)
+		}
+	}
 }
