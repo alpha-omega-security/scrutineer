@@ -294,7 +294,7 @@ func TestPruneTargetsAndBuildResources(t *testing.T) {
 		"sha256:shared\tscrutineer-oss-build:b",
 		"",
 	}, "\n"))
-	tags, ids := pruneTargets(out, "sha256:current", "scrutineer-oss-build:keep")
+	tags, ids := pruneTargets(out, "sha256:current", "scrutineer-oss-build:keep", nil)
 	if !slices.Equal(tags, []string{"scrutineer-oss-build:samecontent", "scrutineer-oss-build:a", "scrutineer-oss-build:b"}) {
 		t.Errorf("tags = %v", tags)
 	}

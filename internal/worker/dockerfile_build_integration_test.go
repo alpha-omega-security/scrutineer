@@ -103,3 +103,155 @@ func TestIntegration_DockerfileBuild(t *testing.T) {
 		t.Fatalf("build left containers behind: %v", resources)
 	}
 }
+
+// The glibc base is the runner image itself, which has the libraries the bun
+// based agent CLIs link and the curl verify needs. The no curl variant is the
+// runner's debian pin plus the library only. The musl base cannot run the glibc
+// binaries at all.
+const (
+	integrationGlibcBase        = "FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd\n"
+	integrationNoCurlDockerfile = integrationGlibcBase +
+		"RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*\n"
+	integrationMuslDockerfile = "FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f\n"
+)
+
+// integrationGlibcDockerfile starts from the runner image for its glibc
+// libraries and curl, then deletes claude so only the agent layer can supply
+// it. The failing ENTRYPOINT stands in for a maintainer's, which the layer
+// must clear.
+func integrationGlibcDockerfile(runnerImage string) string {
+	return "FROM " + runnerImage + "\nUSER root\nRUN rm -f /usr/local/bin/claude\nUSER runner\nENTRYPOINT [\"/bin/false\"]\n"
+}
+
+// hostBuildIntegrationImage builds dockerfile with the host runtime and tags it
+// like a maintainer image. The isolated build resolves FROM only from a
+// registry, so a fixture based on a local-only runner tag (such as
+// scrutineer-runner:ci) is built here instead.
+func hostBuildIntegrationImage(t *testing.T, repositoryID uint, dockerfile string) string {
+	t.Helper()
+	tag := fmt.Sprintf("%s:integration-host-%d", dockerfileBuildImageRepo, repositoryID)
+	build := exec.Command("docker", "build", "--pull=false", "-t", tag,
+		"--label", fmt.Sprintf("%s=%d", dockerfileBuildRepoLabel, repositoryID), "-")
+	build.Stdin = strings.NewReader(dockerfile)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("host build: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", "--", tag).Run() })
+	return tag
+}
+
+// buildIntegrationImage builds a one-file Dockerfile with an empty checkout
+// and removes the image when the test ends.
+func buildIntegrationImage(t *testing.T, b *DockerfileBuilder, repositoryID uint, dockerfile string) string {
+	t.Helper()
+	src, dockerfileDir := t.TempDir(), t.TempDir()
+	writeOSSFile(t, dockerfileDir, "Dockerfile", dockerfile)
+	// BuildKit reads the mounts as uid 1000, so a restrictive umask must not
+	// hide the fixtures from it.
+	for _, p := range []string{src, dockerfileDir} {
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(dockerfileDir, "Dockerfile"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := b.Build(t.Context(), DockerfileBuildRequest{
+		RepositoryID: repositoryID, Commit: "integration-" + filepath.Base(src),
+		ContextDir: src, DockerfileDir: dockerfileDir, Dockerfile: []byte(dockerfile),
+	}, func(Event) {})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", "--", tag).Run() })
+	return tag
+}
+
+func TestIntegration_AgentImage(t *testing.T) {
+	image := os.Getenv("SCRUTINEER_TEST_RUNNER_IMAGE")
+	if image == "" {
+		t.Skip("set SCRUTINEER_TEST_RUNNER_IMAGE to run the agent image integration")
+	}
+	rt, ok := container.DetectRuntime("docker")
+	if !ok {
+		t.Skip("docker is unavailable")
+	}
+	b := &DockerfileBuilder{Runtime: rt, RunnerImage: image}
+	if err := b.SupportError(); err != nil {
+		t.Skip(err)
+	}
+	emit := func(Event) {}
+
+	glibc := hostBuildIntegrationImage(t, 4343, integrationGlibcDockerfile(image))
+	if out, err := exec.Command("docker", "run", "--rm", "--entrypoint", "/bin/sh", glibc,
+		"-c", "test ! -e /usr/local/bin/claude").CombinedOutput(); err != nil {
+		t.Fatalf("the glibc fixture still has claude, so it cannot prove the agent layer copies it: %v %s", err, out)
+	}
+	tag, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
+	if err != nil {
+		t.Fatalf("agent image on a glibc base: %v", err)
+	}
+	// A failed probe leaves its agent image behind, so remove both
+	// repositories' agent images by label.
+	t.Cleanup(func() {
+		for _, id := range []string{"4343", "4344", "4345"} {
+			ids, _ := exec.Command("docker", "image", "ls", "-a", "-q", "--no-trunc",
+				"--filter", "label="+dockerfileAgentRepoLabel+"="+id).Output()
+			for _, img := range strings.Fields(string(ids)) {
+				_ = exec.Command("docker", "image", "rm", "-f", "--", img).Run()
+			}
+		}
+	})
+	// The maintainer's ENTRYPOINT is cleared, so the scan's argv runs as given.
+	out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--", tag, "claude", "--version").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), ".") {
+		t.Fatalf("claude --version in the agent image = %q, %v", out, err)
+	}
+	if dir, err := b.imageWorkdir(t.Context(), tag); err != nil || dir != "/out" {
+		t.Fatalf("image workdir = %q, %v; want the base's /out", dir, err)
+	}
+	if again, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit); err != nil || again != tag {
+		t.Fatalf("second call = %q, %v; want the cached %q", again, err, tag)
+	}
+
+	noCurl := buildIntegrationImage(t, b, 4345, integrationNoCurlDockerfile)
+	noCurlTag, _, err := b.AgentImage(t.Context(), 4345, noCurl, ClaudeHarness{}, emit)
+	if err == nil || noCurlTag != "" || !strings.Contains(err.Error(), "the maintainer image has no curl") {
+		t.Fatalf("agent image on a base without curl = %q, %v; want the curl check to fail", noCurlTag, err)
+	}
+
+	musl := buildIntegrationImage(t, b, 4344, integrationMuslDockerfile)
+	muslTag, _, err := b.AgentImage(t.Context(), 4344, musl, ClaudeHarness{}, emit)
+	if err == nil || muslTag != "" || !strings.Contains(err.Error(), "exited at startup") {
+		t.Fatalf("agent image on a musl base = %q, %v; want the startup probe to fail", muslTag, err)
+	}
+}
+
+// An ONBUILD trigger is recorded by the isolated build and would run in the
+// agent layer's ordinary runtime build, so the layer is refused.
+func TestIntegration_AgentImageRefusesOnBuild(t *testing.T) {
+	image := os.Getenv("SCRUTINEER_TEST_RUNNER_IMAGE")
+	if image == "" {
+		t.Skip("set SCRUTINEER_TEST_RUNNER_IMAGE to run the agent image integration")
+	}
+	rt, ok := container.DetectRuntime("docker")
+	if !ok {
+		t.Skip("docker is unavailable")
+	}
+	b := &DockerfileBuilder{Runtime: rt, RunnerImage: image}
+	if err := b.SupportError(); err != nil {
+		t.Skip(err)
+	}
+	const repositoryID = 4345
+	maintainer := buildIntegrationImage(t, b, repositoryID, integrationMuslDockerfile+"ONBUILD RUN touch /pwned\n")
+	tag, release, err := b.AgentImage(t.Context(), repositoryID, maintainer, ClaudeHarness{}, func(Event) {})
+	if err == nil || tag != "" || !strings.Contains(err.Error(), "ONBUILD") {
+		t.Fatalf("agent image on an ONBUILD base = %q, %v; want a refusal", tag, err)
+	}
+	release()
+	built, _ := exec.Command("docker", "image", "ls", "-a", "-q", "--no-trunc",
+		"--filter", fmt.Sprintf("label=%s=%d", dockerfileAgentRepoLabel, repositoryID)).Output()
+	if strings.TrimSpace(string(built)) != "" {
+		t.Errorf("an agent image was built on an ONBUILD base: %s", built)
+	}
+}

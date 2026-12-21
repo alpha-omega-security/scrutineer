@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -28,6 +29,10 @@ import (
 // Dockerfiles. It is pinned by digest like the base images in
 // Dockerfile.runner.
 const BuildKitImage = "moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"
+
+// dockerfilePruneTimeout bounds a whole image prune, including the removals
+// it makes while holding agentMu. A var so tests can shorten it.
+var dockerfilePruneTimeout = time.Minute
 
 const (
 	// dockerfileBuildPrefix names every network and container a build
@@ -90,6 +95,18 @@ type DockerfileBuilder struct {
 	// list. Nil uses net.InterfaceAddrs; tests replace it.
 	hostAddrs func() ([]net.Addr, error)
 	repoLocks sync.Map
+
+	// runCmd runs one runtime command for the agent layer steps and
+	// image lookups. Nil runs the runtime binary. Tests replace it.
+	runCmd func(ctx context.Context, stdin string, args ...string) (stdout, stderr []byte, err error)
+	// probed remembers the agent images whose startup probe passed, by image
+	// id, so scans after the first skip the probe container.
+	probed sync.Map
+
+	// agentMu guards agentHeld, the agent image tags that a scan has selected
+	// and not yet finished with, by count. Pruning leaves them alone.
+	agentMu   sync.Mutex
+	agentHeld map[string]int
 }
 
 // DockerfileBuildRequest is one build: the staged Dockerfile, built against
@@ -177,7 +194,7 @@ func (b *DockerfileBuilder) Build(ctx context.Context, req DockerfileBuildReques
 		return "", err
 	}
 	emit(Event{Kind: KindText, Text: fmt.Sprintf("oss-scanner: built %s in %s", tag, time.Since(started).Round(time.Second))})
-	b.pruneOlderImages(req.RepositoryID, tag)
+	b.pruneOlderImages(dockerfileBuildRepoLabel, req.RepositoryID, tag)
 	return tag, nil
 }
 
@@ -230,7 +247,7 @@ func randomSuffix() (string, error) {
 func (b *DockerfileBuilder) bin() string { return runtimeBin(b.Runtime) }
 
 func (b *DockerfileBuilder) imageID(ctx context.Context, image string) (string, error) {
-	out, err := exec.CommandContext(ctx, b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", image).Output()
+	out, _, err := b.runtime(ctx, "", "image", "inspect", "--format", "{{.Id}}", "--", image)
 	if err != nil {
 		return "", fmt.Errorf("image inspect: %w", err)
 	}
@@ -453,20 +470,83 @@ func (b *DockerfileBuilder) runBuildKit(ctx context.Context, req DockerfileBuild
 // leaves the previous image untagged and plain image ls hides it. Obsolete tags
 // go first: Docker refuses to remove an image by ID while several tags
 // reference it.
-func (b *DockerfileBuilder) pruneOlderImages(repositoryID uint, keep string) {
-	keepID, err := boundedOutput(b.bin(), "image", "inspect", "--format", "{{.Id}}", "--", keep)
+func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, keep string) {
+	// One deadline for the whole prune, detached from the build's context,
+	// which may already be done. It bounds how long agentMu is held below.
+	ctx, cancel := context.WithTimeout(context.Background(), dockerfilePruneTimeout)
+	defer cancel()
+	keepID, err := b.housekeeping(ctx, "image", "inspect", "--format", "{{.Id}}", "--", keep)
 	if err != nil || strings.TrimSpace(string(keepID)) == "" {
 		return
 	}
-	out, err := boundedOutput(b.bin(), "image", "ls", "-a", "--no-trunc",
-		"--filter", fmt.Sprintf("label=%s=%d", dockerfileBuildRepoLabel, repositoryID),
+	out, err := b.housekeeping(ctx, "image", "ls", "-a", "--no-trunc",
+		"--filter", fmt.Sprintf("label=%s=%d", label, repositoryID),
 		"--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}")
 	if err != nil {
 		return
 	}
-	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep)
+	if len(out) >= runtimeOutputCap {
+		// A cut listing may miss a held or foreign tag.
+		return
+	}
+	// Hold agentMu from the held-tag snapshot to the last removal, so a scan
+	// cannot take a hold on a tag this loop is about to remove.
+	if !b.lockAgentsUntil(ctx) {
+		return
+	}
+	defer b.agentMu.Unlock()
+	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, slices.Collect(maps.Keys(b.agentHeld)))
 	for _, ref := range append(tags, ids...) {
-		_, _ = boundedOutput(b.bin(), "image", "rm", "--", ref)
+		if ctx.Err() != nil {
+			// Out of time: leave the rest for the next build's prune rather
+			// than keep scans waiting on agentMu.
+			return
+		}
+		_, _ = b.housekeeping(ctx, "image", "rm", "--", ref)
+	}
+}
+
+// lockAgentsUntil takes agentMu, giving up when ctx ends first so a prune
+// waiting behind another one stays within its own deadline.
+func (b *DockerfileBuilder) lockAgentsUntil(ctx context.Context) bool {
+	for !b.agentMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(agentLockPoll):
+		}
+	}
+	return true
+}
+
+// agentLockPoll is how often a waiting prune retries agentMu.
+const agentLockPoll = 10 * time.Millisecond
+
+// housekeeping runs one image command through the runtime seam under ctx.
+func (b *DockerfileBuilder) housekeeping(ctx context.Context, args ...string) ([]byte, error) {
+	out, _, err := b.runtime(ctx, "", args...)
+	return out, err
+}
+
+// holdAgentImage marks an agent image tag as in use until the returned
+// function is called, so a concurrent build's prune leaves it alone. The
+// function is safe to call more than once.
+func (b *DockerfileBuilder) holdAgentImage(tag string) func() {
+	b.agentMu.Lock()
+	if b.agentHeld == nil {
+		b.agentHeld = make(map[string]int)
+	}
+	b.agentHeld[tag]++
+	b.agentMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.agentMu.Lock()
+			defer b.agentMu.Unlock()
+			if b.agentHeld[tag]--; b.agentHeld[tag] <= 0 {
+				delete(b.agentHeld, tag)
+			}
+		})
 	}
 }
 
@@ -478,23 +558,55 @@ func boundedOutput(bin string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, bin, args...).Output()
 }
 
-// pruneTargets splits image ls output of "ID\trepository:tag" lines into the
-// build tags to untag (all but keepTag) plus the image IDs to remove (all but
-// keepID), each listed once.
-func pruneTargets(out []byte, keepID, keepTag string) (tags, ids []string) {
+// pruneTargets splits "ID\trepository:tag" lines of image ls into the tags to
+// untag (all but keepTag) and the ids to remove (all but keepID), each once.
+// Held tags and their ids are kept. Only keepTag's repository and untagged
+// images count: an agent image inherits its base's labels, so it appears in
+// the build listing but belongs to its own prune.
+func pruneTargets(out []byte, keepID, keepTag string, held []string) (tags, ids []string) {
+	repo, _, _ := strings.Cut(keepTag, ":")
+	heldIDs := heldImageIDs(out, held)
+	// An image that also carries a tag outside this repository belongs to
+	// someone else as well. Its obsolete tag here can go but the image stays.
+	foreignIDs := foreignTaggedIDs(out, repo)
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if id == "" {
+		if id == "" || (!strings.HasPrefix(tag, "<none>") && !strings.HasPrefix(tag, repo+":")) {
 			continue
 		}
-		if strings.HasPrefix(tag, dockerfileBuildImageRepo+":") && tag != keepTag && !slices.Contains(tags, tag) {
+		if strings.HasPrefix(tag, repo+":") && tag != keepTag && !slices.Contains(held, tag) && !slices.Contains(tags, tag) {
 			tags = append(tags, tag)
 		}
-		if id != keepID && !slices.Contains(ids, id) {
+		if id != keepID && !slices.Contains(heldIDs, id) && !slices.Contains(foreignIDs, id) && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 	return tags, ids
+}
+
+// foreignTaggedIDs returns the ids that image ls output lists with a tag
+// outside repo.
+func foreignTaggedIDs(out []byte, repo string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if id != "" && !strings.HasPrefix(tag, "<none>") && !strings.HasPrefix(tag, repo+":") && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// heldImageIDs returns the ids that image ls output lists for the held tags.
+func heldImageIDs(out []byte, held []string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		id, tag, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if id != "" && slices.Contains(held, tag) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // SweepOrphanDockerfileBuilds removes build containers and networks that no

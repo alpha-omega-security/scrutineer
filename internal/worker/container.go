@@ -374,7 +374,7 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	work := sj.WorkRoot
 	absWork, _ := filepath.Abs(work)
 
-	profile, image, err := d.resolveSkillProfile(ctx, sj, src, emit)
+	profile, image, scanImage, err := d.resolveScanImages(ctx, sj, src, emit)
 	result.Profile = profile
 	if err != nil {
 		return result, err
@@ -412,7 +412,7 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	if err != nil {
 		return result, err
 	}
-	runBase := d.buildRunArgsForProvider(absWork, image, hnet, absConfig, provider, "/work")
+	runBase := d.buildRunArgsForProvider(absWork, scanImage, hnet, absConfig, provider, "/work")
 	unlockCodexAuth := func() {}
 	if HarnessName(h) == "codex" {
 		unlockCodexAuth, err = d.CodexAccountAuth.acquire(ctx)
@@ -423,15 +423,15 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 	defer unlockCodexAuth()
 
 	probeBase := append([]string{runtimeBin(d.Runtime)}, d.buildContainerBaseArgs(absWork, hnet, "/work")...)
-	probeBase = append(probeBase, "--", image)
+	probeBase = append(probeBase, "--", scanImage)
 	if err := sj.checkCapabilities(ctx, probeBase, d.ProxyURL != "" || hnet.proxyEndpoint != "", emit); err != nil {
 		return result, err
 	}
-	if err := d.checkBackendPreflight(ctx, sj, image, hnet, provider, stableProxy); err != nil {
+	if err := d.checkBackendPreflight(ctx, sj, scanImage, hnet, provider, stableProxy); err != nil {
 		return result, err
 	}
 
-	emit(Event{Kind: KindText, Text: d.runLogLine(image, sj.Name)})
+	emit(Event{Kind: KindText, Text: d.runLogLine(scanImage, sj.Name)})
 
 	runErrors := containerRunErrorState{}
 	wrappedEmit := func(e Event) {
@@ -455,6 +455,18 @@ func (d ContainerRunner) RunSkill(ctx context.Context, sj SkillJob, emit func(Ev
 		return res, runErrors.failure(provider, runtimeBin(d.Runtime), waitErr)
 	}
 	return res, nil
+}
+
+// resolveScanImages returns the profile name, the runner side image and the
+// image the agent's container runs. A job with Image set runs in it and skips
+// profile resolution, since the image is not a runner profile. Otherwise both
+// images are the resolved profile image.
+func (d ContainerRunner) resolveScanImages(ctx context.Context, sj SkillJob, src string, emit func(Event)) (profile, image, scanImage string, err error) {
+	if sj.Image != "" {
+		return ossScannerProfile, d.image(), sj.Image, nil
+	}
+	profile, image, err = d.resolveSkillProfile(ctx, sj, src, emit)
+	return profile, image, image, err
 }
 
 // runLogLine builds RunSkill's announcement line for a scan: the runtime

@@ -60,6 +60,10 @@ type skillContextOSSScanner struct {
 	DockerfileFile       string `json:"dockerfile_file,omitempty"`
 	ReportGuidelinesFile string `json:"report_guidelines_file,omitempty"`
 	PatchGuidelinesFile  string `json:"patch_guidelines_file,omitempty"`
+	// BuiltImage is true when verify runs in the image built from the
+	// Dockerfile. ImageWorkdir is that image's WORKDIR, when it sets one.
+	BuiltImage   bool   `json:"built_image,omitempty"`
+	ImageWorkdir string `json:"image_workdir,omitempty"`
 }
 
 type skillContextScrutineer struct {
@@ -258,7 +262,7 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 	if err != nil {
 		return "", err
 	}
-	w.attachOSSScanner(ctx, workRoot, skillDir, scan, &skill, &document, emit)
+	maintainerTag := w.attachOSSScanner(ctx, workRoot, skillDir, scan, &skill, &document, emit)
 	w.attachReportStyle(workRoot, skillDir, scan, &skill, &document, emit)
 
 	prompt := buildLoggedPrompt(&skill, scan.Backend)
@@ -288,6 +292,10 @@ func (w *Worker) doSkill(ctx context.Context, scan *db.Scan, emit func(Event)) (
 	w.applyResume(scan, &sj, emit)
 	w.configureCapabilityPreflight(ctx, scan, &skill, &sj, document)
 	w.configureBackendPreflight(ctx, scan, &sj, document)
+	image, release := w.maintainerScanImage(ctx, scan.RepositoryID, sj, maintainerTag, emit)
+	defer release()
+	sj.Image = image
+	w.recordBuiltImage(ctx, workRoot, skillDir, &document, image, emit)
 	return w.runAndParseSkill(ctx, scan, &skill, sj, workRoot, hardScope, emit)
 }
 
@@ -402,7 +410,8 @@ func (w *Worker) applySkillResult(scan *db.Scan, res SkillResult) {
 	if res.Commit != "" {
 		scan.Commit = res.Commit
 	}
-	if res.Profile != "" && res.Profile != scan.Profile {
+	// The maintainer image is not a profile a retry can request.
+	if res.Profile != "" && res.Profile != ossScannerProfile && res.Profile != scan.Profile {
 		scan.Profile = res.Profile
 		w.DB.Model(scan).Update("profile", res.Profile)
 	}
