@@ -121,6 +121,23 @@ func integrationGlibcDockerfile(runnerImage string) string {
 	return "FROM " + runnerImage + "\nENTRYPOINT [\"/bin/false\"]\n"
 }
 
+// hostBuildIntegrationImage builds dockerfile with the host runtime and tags it
+// like a maintainer image. The isolated build resolves FROM only from a
+// registry, so a fixture based on a local-only runner tag (such as
+// scrutineer-runner:ci) is built here instead.
+func hostBuildIntegrationImage(t *testing.T, repositoryID uint, dockerfile string) string {
+	t.Helper()
+	tag := fmt.Sprintf("%s:integration-host-%d", dockerfileBuildImageRepo, repositoryID)
+	build := exec.Command("docker", "build", "--pull=false", "-t", tag,
+		"--label", fmt.Sprintf("%s=%d", dockerfileBuildRepoLabel, repositoryID), "-")
+	build.Stdin = strings.NewReader(dockerfile)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("host build: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", "--", tag).Run() })
+	return tag
+}
+
 // buildIntegrationImage builds a one-file Dockerfile with an empty checkout
 // and removes the image when the test ends.
 func buildIntegrationImage(t *testing.T, b *DockerfileBuilder, repositoryID uint, dockerfile string) string {
@@ -163,7 +180,7 @@ func TestIntegration_AgentImage(t *testing.T) {
 	}
 	emit := func(Event) {}
 
-	glibc := buildIntegrationImage(t, b, 4343, integrationGlibcDockerfile(image))
+	glibc := hostBuildIntegrationImage(t, 4343, integrationGlibcDockerfile(image))
 	tag, _, err := b.AgentImage(t.Context(), 4343, glibc, ClaudeHarness{}, emit)
 	if err != nil {
 		t.Fatalf("agent image on a glibc base: %v", err)

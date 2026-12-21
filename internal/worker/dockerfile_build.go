@@ -483,7 +483,11 @@ func (b *DockerfileBuilder) pruneOlderImages(label string, repositoryID uint, ke
 		// still in use. Skip it this time.
 		return
 	}
-	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, b.heldAgentTags())
+	// Hold agentMu from the held-tag snapshot to the last removal, so a scan
+	// cannot take a hold on a tag this loop is about to remove.
+	b.agentMu.Lock()
+	defer b.agentMu.Unlock()
+	tags, ids := pruneTargets(out, strings.TrimSpace(string(keepID)), keep, slices.Collect(maps.Keys(b.agentHeld)))
 	for _, ref := range append(tags, ids...) {
 		_, _ = b.housekeeping("image", "rm", "--", ref)
 	}

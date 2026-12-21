@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
@@ -750,4 +751,41 @@ func TestRecordBuiltImage(t *testing.T) {
 			t.Errorf("image = %q, context.json changed = %v", image, !bytes.Equal(before, after))
 		}
 	})
+}
+
+// TestPruneBlocksNewHoldsUntilRemovalEnds keeps a scan from taking a hold on a
+// tag between the prune's held-tag snapshot and its last removal.
+func TestPruneBlocksNewHoldsUntilRemovalEnds(t *testing.T) {
+	f := &fakeRuntime{}
+	b := pruneBuilder(f)
+	base := b.runCmd
+	inRemove, unblock := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	b.runCmd = func(ctx context.Context, stdin string, args ...string) ([]byte, []byte, error) {
+		if len(args) > 1 && args[1] == "rm" {
+			once.Do(func() {
+				close(inRemove)
+				<-unblock
+			})
+		}
+		return base(ctx, stdin, args...)
+	}
+	pruned := make(chan struct{})
+	go func() {
+		b.pruneOlderImages(dockerfileAgentRepoLabel, 9, "scrutineer-oss-agent:new")
+		close(pruned)
+	}()
+	<-inRemove
+
+	held := make(chan func())
+	go func() { held <- b.holdAgentImage("scrutineer-oss-agent:old") }()
+	select {
+	case release := <-held:
+		release()
+		t.Fatal("a hold was taken while the prune was still removing images")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(unblock)
+	<-pruned
+	(<-held)()
 }

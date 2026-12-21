@@ -29,7 +29,7 @@ No other skill sees them. A skill whose files the project does not provide stage
 | `threat_model` / `dockerfile` / `report_guidelines` / `patch_guidelines` | Where each file came from: `origin` (`registry` or `repository`) and `path`. |
 | `threat_model_file` / `dockerfile_file` / `report_guidelines_file` / `patch_guidelines_file` | Workspace path of the staged copy. Set only when that skill receives the file and the copy succeeded. |
 | `built_image` | True when the scan runs in the image built from the Dockerfile (verify only). Absent when it runs in the runner image. |
-| `image_workdir` | The `WORKDIR` of that image, where the Dockerfile built the tree. Set only with `built_image` and only when the image sets a `WORKDIR`. The scanned checkout is still at `./src`. |
+| `image_workdir` | The image's configured default directory (its final `WORKDIR`). A Dockerfile often builds its tree there, but not always: it can build elsewhere and switch `WORKDIR` afterwards. The scan's own mounts under `/work` and `/tmp` also hide whatever the image has at those paths. Set only with `built_image` and only when the image sets a `WORKDIR`. The scanned checkout is still at `./src`. |
 
 The block is omitted when nothing applies. The threat-model skill treats the threat model as a documented maintainer source. The verify skill uses the Dockerfile as build guidance and the threat model as severity context. The patch skill follows the patch guidelines for style while disclose and public-issue follow the report guidelines for format. Neither set of guidelines changes what is fixed or reported, severity or any facts.
 
