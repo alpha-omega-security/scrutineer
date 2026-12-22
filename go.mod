@@ -76,3 +76,8 @@ require (
 	modernc.org/memory v1.13.2 // indirect
 	modernc.org/sqlite v1.64.0 // indirect
 )
+
+// v1.23.0 plus https://github.com/glebarez/go-sqlite/pull/191, which stops a
+// cancelled statement's interrupt racing with Close or reaching the
+// connection's next statement. Drop this once a release includes that change.
+replace github.com/glebarez/go-sqlite v1.23.0 => github.com/wangzw/go-sqlite v1.23.1-0.20261125030802-70f02631de24
