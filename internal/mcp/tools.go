@@ -46,10 +46,13 @@ func toolMessage(err error) string {
 
 // scope is the set of repositories the operator allowed at startup. URLs are
 // turned into IDs on first use, so the bridge can start before the server.
+// They must already be in the form Scrutineer stores, and are matched
+// exactly: on some forges paths that differ only in case are different
+// repositories.
 type scope struct {
 	mu      sync.Mutex
 	ids     map[uint]bool
-	pending []string // normalized URLs not yet matched to a repository
+	pending []string // URLs not yet matched to a repository
 }
 
 func newScope(ids []uint, urls []string) *scope {
@@ -57,19 +60,14 @@ func newScope(ids []uint, urls []string) *scope {
 	for _, id := range ids {
 		s.ids[id] = true
 	}
-	for _, u := range urls {
-		s.pending = append(s.pending, normalizeRepoURL(u))
-	}
+	s.pending = append(s.pending, urls...)
 	return s
 }
 
-func normalizeRepoURL(u string) string {
-	u = strings.TrimSuffix(strings.TrimSpace(u), "/")
-	return strings.ToLower(strings.TrimSuffix(u, ".git"))
-}
-
 // resolve returns the in-scope repository IDs in ascending order. A URL that
-// matches no repository yet stays pending and is tried again next call.
+// matches no repository yet stays pending and is tried again next call. If
+// the lookup itself fails the call fails too, rather than answering for only
+// part of the scope.
 func (s *scope) resolve(ctx context.Context, c *client) ([]uint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,13 +77,13 @@ func (s *scope) resolve(ctx context.Context, c *client) ([]uint, error) {
 			URL string `json:"url"`
 		}
 		err := eachLine(ctx, c, "/api/v1/repositories", nil, func(r repoRow) bool {
-			if i := slices.Index(s.pending, normalizeRepoURL(r.URL)); i >= 0 {
+			if i := slices.Index(s.pending, r.URL); i >= 0 {
 				s.ids[r.ID] = true
 				s.pending = slices.Delete(s.pending, i, i+1)
 			}
 			return len(s.pending) > 0
 		})
-		if err != nil && len(s.ids) == 0 {
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -224,7 +222,7 @@ func tools() []tool {
 		},
 		{
 			Name:        "list_findings",
-			Description: "Finding counts by status and severity for each repository, with a link to its page on the local dashboard. Counts only: no titles or details.",
+			Description: "Finding counts by status and severity for each repository, closed statuses included, with a link to its page on the local dashboard. Counts only: no titles or details.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -419,7 +417,8 @@ func listFindings(ctx context.Context, b *bridge, raw json.RawMessage) (any, err
 			RepositoryID: id, ByStatus: map[string]int{}, BySeverity: map[string]int{},
 			Dashboard: b.client.base + "/repositories/" + idStr,
 		}
-		// scope=findings matches what the repository's Findings tab shows.
+		// scope=findings leaves out scanner results like the Findings tab
+		// does, but keeps closed findings, which the tab hides.
 		q := url.Values{"repository_id": {idStr}, "scope": {"findings"}}
 		err := eachLine(ctx, b.client, "/api/v1/findings", q, func(r findingRow) bool {
 			c.Total++

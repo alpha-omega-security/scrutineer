@@ -18,9 +18,10 @@ const testToken = "secret-operator-token"
 
 // fakeAPI serves the three operator API exports the bridge reads.
 type fakeAPI struct {
-	repos    []map[string]any
-	scans    map[uint][]map[string]any // per repository, newest first
-	findings map[uint][]map[string]any
+	repos       []map[string]any
+	reposStatus int                       // when set, /api/v1/repositories fails with it
+	scans       map[uint][]map[string]any // per repository, newest first
+	findings    map[uint][]map[string]any
 
 	mu       sync.Mutex
 	requests []string
@@ -39,6 +40,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Sscan(r.URL.Query().Get("repository_id"), &repo)
 	switch r.URL.Path {
 	case "/api/v1/repositories":
+		if f.reposStatus != 0 {
+			http.Error(w, "repository lookup failed", f.reposStatus)
+			return
+		}
 		rows = f.repos
 	case "/api/v1/scans":
 		for _, s := range f.scans[repo] {
@@ -295,17 +300,46 @@ func TestListFindingsCountsOnly(t *testing.T) {
 }
 
 func TestRepositoryURLScope(t *testing.T) {
+	// On a forge that keeps path case, Widget and widget are different
+	// repositories. The newest-updated one is listed first.
 	api := &fakeAPI{
 		repos: []map[string]any{
-			{"id": 4, "url": "https://github.com/other/thing"},
-			{"id": 7, "url": "https://github.com/acme/widget"},
+			{"id": 7, "url": "https://forge.example/team/widget"},
+			{"id": 4, "url": "https://forge.example/team/Widget"},
 		},
-		findings: map[uint][]map[string]any{7: {{"status": "new", "severity": "Low"}}},
+		findings: map[uint][]map[string]any{
+			4: {{"status": "new", "severity": "Low"}},
+			7: {{"status": "new", "severity": "High"}},
+		},
 	}
-	s := newTestServer(t, api, nil, []string{"https://GitHub.com/acme/widget.git/"})
+	s := newTestServer(t, api, nil, []string{"https://forge.example/team/Widget"})
 	text, isErr := callTool(t, s, "list_findings", nil)
-	if isErr || !strings.Contains(text, `"repository_id":7`) || strings.Contains(text, `"repository_id":4`) {
-		t.Errorf("list_findings = %q", text)
+	if isErr || !strings.Contains(text, `"repository_id":4`) || strings.Contains(text, `"repository_id":7`) {
+		t.Errorf("list_findings = %q, want repository 4 only", text)
+	}
+}
+
+func TestRepositoryLookupFailureFailsTheCall(t *testing.T) {
+	api := &fakeAPI{
+		reposStatus: http.StatusInternalServerError,
+		findings:    map[uint][]map[string]any{1: {{"status": "new", "severity": "Low"}}},
+	}
+	s := newTestServer(t, api, []uint{1}, []string{"https://github.com/acme/widget"})
+	for _, name := range []string{"list_findings", "list_scans"} {
+		if text, isErr := callTool(t, s, name, nil); !isErr || text != "scrutineer API returned status 500" {
+			t.Errorf("%s = %q, want the lookup error rather than a partial answer", name, text)
+		}
+	}
+	if text, isErr := callTool(t, s, "get_scan_usage", map[string]any{"scan_id": 1}); !isErr || text != "scrutineer API returned status 500" {
+		t.Errorf("get_scan_usage = %q, want the lookup error rather than scan not found", text)
+	}
+}
+
+func TestNullIDGetsAReply(t *testing.T) {
+	s := newTestServer(t, &fakeAPI{}, []uint{1}, nil)
+	resps := exchange(t, s, `{"jsonrpc":"2.0","id":null,"method":"ping"}`)
+	if len(resps) != 1 || resps[0]["id"] != nil || resps[0]["result"] == nil {
+		t.Errorf("responses = %v, want one reply with a null id", resps)
 	}
 }
 

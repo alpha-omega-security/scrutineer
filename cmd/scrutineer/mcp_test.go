@@ -31,15 +31,19 @@ func TestDispatch_RoutesMCP(t *testing.T) {
 
 func TestRepoFlags(t *testing.T) {
 	var r repoFlags
-	for _, v := range []string{"12", " 3 ", "https://github.com/acme/widget"} {
+	for _, v := range []string{"12", " 3 ", "https://GitHub.com/Acme/Widget.git/", "https://forge.example/team/Widget"} {
 		if err := r.Set(v); err != nil {
 			t.Errorf("%q: %v", v, err)
 		}
 	}
-	if fmt.Sprint(r.ids) != "[12 3]" || len(r.urls) != 1 {
+	// Stored form: lowercased on a forge that ignores case, kept elsewhere.
+	if fmt.Sprint(r.ids) != "[12 3]" || fmt.Sprint(r.urls) != "[https://github.com/acme/widget https://forge.example/team/Widget]" {
 		t.Errorf("ids=%v urls=%v", r.ids, r.urls)
 	}
-	for _, v := range []string{"0", "-1", "acme/widget", "file:///etc/passwd", "https://"} {
+	for _, v := range []string{
+		"0", "-1", "acme/widget", "file:///etc/passwd", "http://github.com/acme/widget",
+		"https://user:pass@github.com/acme/widget", "https://github.com/acme/widget/tree/main/lib",
+	} {
 		if err := r.Set(v); err == nil {
 			t.Errorf("%q accepted", v)
 		}

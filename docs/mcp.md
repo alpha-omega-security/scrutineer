@@ -19,7 +19,7 @@ scrutineer mcp -data /path/to/data -repo 12 -repo https://github.com/acme/widget
 | `-addr` | The address Scrutineer listens on. Defaults to the config file's `addr`, then `127.0.0.1:8080`. It must be loopback. |
 | `-config` | The config file to read `data` and `addr` from. Defaults to `./scrutineer.yaml` when it exists. |
 
-A repository's ID is the number in its dashboard address, `/repositories/12`. A URL is matched against the repository's URL ignoring case, a trailing slash and `.git`, and is looked up on first use, so the client can start the bridge before Scrutineer is up.
+A repository's ID is the number in its dashboard address, `/repositories/12`. A URL is normalised the same way as when a repository is added (a trailing slash and `.git` are dropped, and the path is lowercased only on GitHub, GitLab, Bitbucket and Codeberg), must then match a repository's URL exactly, and is looked up on first use, so the client can start the bridge before Scrutineer is up.
 
 Most clients take an entry like this in their MCP settings:
 
@@ -48,7 +48,7 @@ The bridge never creates the operator token. Start Scrutineer once with the same
 
 `get_scan_usage` only searches the scan lists of the configured repositories, so a scan from any other repository gets `scan not found`, the same answer as an ID that does not exist.
 
-`list_findings` counts what the repository's Findings tab shows, which leaves out the semgrep and zizmor scanner results. A status or severity that is not one of Scrutineer's own values is counted as `other` or `unrated` rather than repeated.
+`list_findings` counts the findings the repository's Findings tab draws from, which leaves out the semgrep and zizmor scanner results. Unlike the tab it includes closed statuses such as `fixed` and `rejected`, so the total can be higher than the tab shows: use `by_status` for what is still open. A status or severity that is not one of Scrutineer's own values is counted as `other` or `unrated` rather than repeated.
 
 ## What it never returns
 

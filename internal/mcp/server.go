@@ -181,7 +181,9 @@ func (s *Server) handle(ctx context.Context, msg []byte) *response {
 	if err := json.Unmarshal(msg, &req); err != nil {
 		return errorResponse(nullID, codeParseError, "parse error")
 	}
-	if len(req.ID) == 0 || string(req.ID) == "null" {
+	// Only a message without an id member is a notification. An explicit
+	// null id still gets a reply.
+	if len(req.ID) == 0 {
 		return nil
 	}
 	if req.JSONRPC != "2.0" || req.Method == "" {

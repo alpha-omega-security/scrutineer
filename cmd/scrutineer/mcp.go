@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 
 	"scrutineer/internal/config"
 	"scrutineer/internal/mcp"
+	"scrutineer/internal/web"
 )
 
 // repoFlags collects repeated -repo values: a repository ID or its URL.
@@ -34,11 +34,20 @@ func (r *repoFlags) Set(v string) error {
 		r.ids = append(r.ids, uint(id))
 		return nil
 	}
-	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("%q is neither a repository ID nor an http(s) URL", v)
+	if !strings.HasPrefix(v, "https://") {
+		return fmt.Errorf("%q is neither a repository ID nor an https URL", v)
 	}
-	r.urls = append(r.urls, v)
+	// Normalised the way a repository is when it is added, so the bridge can
+	// match the stored URL exactly: path case is kept except on forges that
+	// ignore it.
+	in, err := web.ParseRepoInput(v)
+	if err != nil {
+		return fmt.Errorf("-repo %q: %w", v, err)
+	}
+	if in.SubPath != "" || in.Branch != "" {
+		return fmt.Errorf("-repo %q names a branch or folder; give the repository URL itself", v)
+	}
+	r.urls = append(r.urls, in.CloneURL)
 	return nil
 }
 
