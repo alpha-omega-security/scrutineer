@@ -338,8 +338,13 @@ func TestRepositoryLookupFailureFailsTheCall(t *testing.T) {
 func TestNullIDGetsAReply(t *testing.T) {
 	s := newTestServer(t, &fakeAPI{}, []uint{1}, nil)
 	resps := exchange(t, s, `{"jsonrpc":"2.0","id":null,"method":"ping"}`)
-	if len(resps) != 1 || resps[0]["id"] != nil || resps[0]["result"] == nil {
-		t.Errorf("responses = %v, want one reply with a null id", resps)
+	if len(resps) != 1 {
+		t.Fatalf("responses = %v, want one reply with a null id", resps)
+	}
+	// A two-value lookup, since a missing id would also read as nil.
+	id, hasID := resps[0]["id"]
+	if !hasID || id != nil || resps[0]["result"] == nil {
+		t.Errorf("response = %v, want an explicit null id and a result", resps[0])
 	}
 }
 

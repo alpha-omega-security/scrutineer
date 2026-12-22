@@ -41,7 +41,7 @@ func TestRepoFlags(t *testing.T) {
 		t.Errorf("ids=%v urls=%v", r.ids, r.urls)
 	}
 	for _, v := range []string{
-		"0", "-1", "acme/widget", "file:///etc/passwd", "http://github.com/acme/widget",
+		"0", "-1", "acme/widget", "file:///etc/passwd", "http://github.com/acme/widget", "https://", "https:///acme/widget",
 		"https://user:pass@github.com/acme/widget", "https://github.com/acme/widget/tree/main/lib",
 	} {
 		if err := r.Set(v); err == nil {

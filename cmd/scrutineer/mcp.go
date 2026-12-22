@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -43,6 +44,9 @@ func (r *repoFlags) Set(v string) error {
 	in, err := web.ParseRepoInput(v)
 	if err != nil {
 		return fmt.Errorf("-repo %q: %w", v, err)
+	}
+	if u, err := url.Parse(in.CloneURL); err != nil || u.Host == "" {
+		return fmt.Errorf("-repo %q has no host", v)
 	}
 	if in.SubPath != "" || in.Branch != "" {
 		return fmt.Errorf("-repo %q names a branch or folder; give the repository URL itself", v)
