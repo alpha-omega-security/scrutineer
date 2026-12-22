@@ -58,6 +58,7 @@ Read [threatmodel.md](threatmodel.md) for isolation limits and [running.md](docs
 - [docs/oss-scanner.md](docs/oss-scanner.md) -- Anthropic OSS Scanner registry lookup and the maintainer files staged for threat-model, verify, patch, disclose and public-issue
 - [docs/import.md](docs/import.md) -- importing findings from other tools (SARIF, CSV, markdown, minimal JSON) and adding new formats
 - [docs/api.md](docs/api.md) -- HTTP API surfaces, callers, authentication boundaries, and links to the full [OpenAPI specification](openapi.yaml)
+- [docs/mcp.md](docs/mcp.md) -- the read-only `scrutineer mcp` server for coding assistants: its tools, repository scope and what it never returns
 - [docs/database.md](docs/database.md) -- full database schema reference
 - [docs/usage.md](docs/usage.md) -- per-skill cost ranges, workload correlations and 10x-median outliers
 - [docs/reporting.md](docs/reporting.md) -- the Reporting page's CSV/JSON exports and merging exports from several instances
