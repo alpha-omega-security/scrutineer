@@ -129,11 +129,13 @@ type scanRow struct {
 	OutputTokens     int64      `json:"output_tokens"`
 	CacheReadTokens  int64      `json:"cache_read_tokens"`
 	CacheWriteTokens int64      `json:"cache_write_tokens"`
+	CandidateOf      *uint      `json:"candidate_of_scan_id"`
 }
 
 // findingRow is the part of a /api/v1/findings line list_findings reads: no
 // title, description, location or other text.
 type findingRow struct {
+	ID       uint   `json:"id"`
 	Status   string `json:"status"`
 	Severity string `json:"severity"`
 }
@@ -222,7 +224,7 @@ func tools() []tool {
 		},
 		{
 			Name:        "list_findings",
-			Description: "Finding counts by status and severity for each repository, closed statuses included, with a link to its page on the local dashboard. Counts only: no titles or details.",
+			Description: "Finding counts by status and severity for each repository, closed statuses included, split into findings (what the Findings tab draws from) and scanner_findings (semgrep, zizmor and other tool skills), with a link to the repository's page on the local dashboard. Counts only: no titles or details.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -259,6 +261,9 @@ type scanSummary struct {
 	Model        string     `json:"model,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	// CandidateOf marks a candidate experiment: a trial run of a changed
+	// skill or model against the scan it names, not a production result.
+	CandidateOf *uint `json:"candidate_of_scan_id,omitempty"`
 }
 
 func listScans(ctx context.Context, b *bridge, raw json.RawMessage) (any, error) {
@@ -295,7 +300,7 @@ func listScans(ctx context.Context, b *bridge, raw json.RawMessage) (any, error)
 			rows = append(rows, scanSummary{
 				ID: r.ID, RepositoryID: id, Skill: ident(r.SkillName), Kind: ident(r.Kind),
 				Status: scanStatus(r.Status), Commit: commit(r.Commit), Model: ident(r.Model),
-				CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,
+				CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt, CandidateOf: r.CandidateOf,
 			})
 			n++
 			return n < limit
@@ -327,6 +332,7 @@ type scanUsage struct {
 	CacheReadTokens  int64      `json:"cache_read_tokens"`
 	CacheWriteTokens int64      `json:"cache_write_tokens"`
 	CostUSD          float64    `json:"cost_usd,omitempty"`
+	CandidateOf      *uint      `json:"candidate_of_scan_id,omitempty"`
 }
 
 // getScanUsage only ever looks inside the in-scope repositories' scan lists,
@@ -373,7 +379,7 @@ func usageOf(r scanRow, repoID uint, now time.Time) scanUsage {
 		StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Turns: r.Turns,
 		InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 		CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens,
-		CostUSD: r.CostUSD,
+		CostUSD: r.CostUSD, CandidateOf: r.CandidateOf,
 	}
 	if r.StartedAt != nil {
 		end := r.FinishedAt
@@ -388,17 +394,37 @@ func usageOf(r scanRow, repoID uint, now time.Time) scanUsage {
 	return u
 }
 
+type counts struct {
+	Total      int            `json:"total"`
+	ByStatus   map[string]int `json:"by_status"`
+	BySeverity map[string]int `json:"by_severity"`
+}
+
+func newCounts() counts {
+	return counts{ByStatus: map[string]int{}, BySeverity: map[string]int{}}
+}
+
+func (c *counts) add(r findingRow) {
+	c.Total++
+	c.ByStatus[findingStatus(r.Status)]++
+	c.BySeverity[severity(r.Severity)]++
+}
+
 type findingCounts struct {
-	RepositoryID uint           `json:"repository_id"`
-	Total        int            `json:"total"`
-	ByStatus     map[string]int `json:"by_status"`
-	BySeverity   map[string]int `json:"by_severity"`
-	Dashboard    string         `json:"dashboard"`
+	RepositoryID uint `json:"repository_id"`
+	// Findings is what the repository's Findings tab draws from: deep dives,
+	// vulnerability scans, investigations and imports.
+	Findings counts `json:"findings"`
+	// ScannerFindings is everything else, which the dashboard files under
+	// its Scanners tab: semgrep, zizmor and the other tool skills.
+	ScannerFindings counts `json:"scanner_findings"`
+	Dashboard       string `json:"dashboard"`
 }
 
 // listFindings counts findings into fixed buckets. Status and severity are
 // only used as map keys when they are known values, since a finding's
-// severity comes from a model's output and could be any text.
+// severity comes from a model's output and could be any text. Closed
+// statuses are counted too: by_status says what is still open.
 func listFindings(ctx context.Context, b *bridge, raw json.RawMessage) (any, error) {
 	var args struct {
 		RepositoryID *uint `json:"repository_id"`
@@ -412,26 +438,45 @@ func listFindings(ctx context.Context, b *bridge, raw json.RawMessage) (any, err
 	}
 	out := make([]findingCounts, 0, len(repos))
 	for _, id := range repos {
-		idStr := strconv.FormatUint(uint64(id), 10)
-		c := findingCounts{
-			RepositoryID: id, ByStatus: map[string]int{}, BySeverity: map[string]int{},
-			Dashboard: b.client.base + "/repositories/" + idStr,
-		}
-		// scope=findings leaves out scanner results like the Findings tab
-		// does, but keeps closed findings, which the tab hides.
-		q := url.Values{"repository_id": {idStr}, "scope": {"findings"}}
-		err := eachLine(ctx, b.client, "/api/v1/findings", q, func(r findingRow) bool {
-			c.Total++
-			c.ByStatus[findingStatus(r.Status)]++
-			c.BySeverity[severity(r.Severity)]++
-			return true
-		})
+		c, err := countRepoFindings(ctx, b.client, id)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
 	return map[string]any{"repositories": out}, nil
+}
+
+// countRepoFindings asks the server which findings belong to the Findings tab
+// (scope=findings) rather than copying its rule, then counts every finding
+// into one bucket or the other.
+func countRepoFindings(ctx context.Context, c *client, repoID uint) (findingCounts, error) {
+	idStr := strconv.FormatUint(uint64(repoID), 10)
+	fc := findingCounts{
+		RepositoryID: repoID, Findings: newCounts(), ScannerFindings: newCounts(),
+		Dashboard: c.base + "/repositories/" + idStr,
+	}
+	tab := map[uint]bool{}
+	q := url.Values{"repository_id": {idStr}, "scope": {"findings"}}
+	if err := eachLine(ctx, c, "/api/v1/findings", q, func(r findingRow) bool {
+		tab[r.ID] = true
+		return true
+	}); err != nil {
+		return findingCounts{}, err
+	}
+	q.Del("scope")
+	err := eachLine(ctx, c, "/api/v1/findings", q, func(r findingRow) bool {
+		if tab[r.ID] {
+			fc.Findings.add(r)
+		} else {
+			fc.ScannerFindings.add(r)
+		}
+		return true
+	})
+	if err != nil {
+		return findingCounts{}, err
+	}
+	return fc, nil
 }
 
 func findingStatus(s string) string {

@@ -62,7 +62,7 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	fset := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	var configPath, dataDir, addr string
 	var repos repoFlags
-	fset.StringVar(&configPath, "config", "", "path to YAML config file (default: ./scrutineer.yaml if present)")
+	fset.StringVar(&configPath, "config", "", "YAML config file to read data and addr from (default: none; ./scrutineer.yaml is not read)")
 	fset.StringVar(&dataDir, "data", "", "data directory holding operator-token (default: config value or ./data)")
 	fset.StringVar(&addr, "addr", "", "address of the running server, which must be loopback (default: config value or 127.0.0.1:8080)")
 	fset.Var(&repos, "repo", "repository ID or URL the tools may read; repeat for more than one (required)")
@@ -72,9 +72,15 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 		}
 		return err
 	}
-	cfg, err := config.Load(configPath)
-	if err != nil {
-		return err
+	// The client picks the working directory, so ./scrutineer.yaml could come
+	// from any checkout and point addr anywhere. Only read a config that
+	// -config names.
+	var cfg *config.Config
+	if configPath != "" {
+		var err error
+		if cfg, err = config.Load(configPath); err != nil {
+			return err
+		}
 	}
 	token, err := readOperatorToken(resolveDataDir(cfg, dataDir))
 	if err != nil {

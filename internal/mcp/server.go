@@ -24,9 +24,11 @@ const readBufferBytes = 64 << 10
 
 // latestProtocolVersion is offered when the client asks for a version this
 // server does not know. The tools use nothing that differs between these.
+// 2025-03-26 is left out on purpose: it requires accepting JSON-RPC batches,
+// which this server refuses.
 const latestProtocolVersion = "2025-11-25"
 
-var protocolVersions = []string{latestProtocolVersion, "2025-06-18", "2025-03-26", "2024-11-05"}
+var protocolVersions = []string{latestProtocolVersion, "2025-06-18", "2024-11-05"}
 
 // JSON-RPC error codes.
 const (
