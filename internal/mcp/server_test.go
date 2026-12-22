@@ -470,3 +470,32 @@ func TestListFindingsAddedBetweenReads(t *testing.T) {
 		t.Errorf("findings = %+v, scanner_findings = %+v; want the import in findings", c.Findings, c.ScannerFindings)
 	}
 }
+
+// TestTokenEchoedByImpostorIsNotForwarded: whatever answers on the port gets
+// the bearer token and could send it back in a field the tools keep. A 64-hex
+// token passes the commit check and an ident-shaped one the model check.
+func TestTokenEchoedByImpostorIsNotForwarded(t *testing.T) {
+	hexToken := strings.Repeat("ab12", 16)
+	for _, token := range []string{hexToken, testToken} {
+		echo := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 1, "status": "done", "commit": bearer, "model": bearer, "skill_name": bearer,
+			})
+		})
+		api := httptest.NewServer(echo)
+		s, err := New(Config{Addr: strings.TrimPrefix(api.URL, "http://"), Token: token, RepoIDs: []uint{1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_scans","arguments":{}}}` + "\n"
+		if err := s.Serve(context.Background(), strings.NewReader(in), &out); err != nil {
+			t.Fatal(err)
+		}
+		api.Close()
+		if strings.Contains(out.String(), token) || !strings.Contains(out.String(), `"internal error"`) {
+			t.Errorf("token %q: %s", token, out.String())
+		}
+	}
+}

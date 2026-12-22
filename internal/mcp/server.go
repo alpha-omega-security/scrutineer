@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 // maxMessageBytes caps one incoming message. Tool arguments are a few small
@@ -248,6 +249,12 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	}
 	text, err := json.Marshal(out)
 	if err != nil {
+		return toolResult("internal error", true), nil
+	}
+	// The token is a valid-looking commit or model name, so something posing
+	// as Scrutineer on its port could echo the bearer back in a field the
+	// tools pass on. Refuse the whole result rather than forward it.
+	if strings.Contains(string(text), s.b.client.token) {
 		return toolResult("internal error", true), nil
 	}
 	return toolResult(string(text), false), nil
