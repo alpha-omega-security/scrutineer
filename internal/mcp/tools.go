@@ -450,6 +450,11 @@ func listFindings(ctx context.Context, b *bridge, raw json.RawMessage) (any, err
 // countRepoFindings asks the server which findings belong to the Findings tab
 // (scope=findings) rather than copying its rule, then counts every finding
 // into one bucket or the other.
+//
+// The tab's IDs are read before and after the full list. A finding's bucket
+// follows from its scan and never changes, so a finding added between the
+// reads (an import, a scan finishing) is in the second set and lands in the
+// right bucket instead of being counted as a scanner finding.
 func countRepoFindings(ctx context.Context, c *client, repoID uint) (findingCounts, error) {
 	idStr := strconv.FormatUint(uint64(repoID), 10)
 	fc := findingCounts{
@@ -457,24 +462,33 @@ func countRepoFindings(ctx context.Context, c *client, repoID uint) (findingCoun
 		Dashboard: c.base + "/repositories/" + idStr,
 	}
 	tab := map[uint]bool{}
-	q := url.Values{"repository_id": {idStr}, "scope": {"findings"}}
+	readTab := func() error {
+		q := url.Values{"repository_id": {idStr}, "scope": {"findings"}}
+		return eachLine(ctx, c, "/api/v1/findings", q, func(r findingRow) bool {
+			tab[r.ID] = true
+			return true
+		})
+	}
+	if err := readTab(); err != nil {
+		return findingCounts{}, err
+	}
+	var all []findingRow
+	q := url.Values{"repository_id": {idStr}}
 	if err := eachLine(ctx, c, "/api/v1/findings", q, func(r findingRow) bool {
-		tab[r.ID] = true
+		all = append(all, r)
 		return true
 	}); err != nil {
 		return findingCounts{}, err
 	}
-	q.Del("scope")
-	err := eachLine(ctx, c, "/api/v1/findings", q, func(r findingRow) bool {
+	if err := readTab(); err != nil {
+		return findingCounts{}, err
+	}
+	for _, r := range all {
 		if tab[r.ID] {
 			fc.Findings.add(r)
 		} else {
 			fc.ScannerFindings.add(r)
 		}
-		return true
-	})
-	if err != nil {
-		return findingCounts{}, err
 	}
 	return fc, nil
 }

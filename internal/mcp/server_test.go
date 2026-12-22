@@ -18,6 +18,7 @@ const testToken = "secret-operator-token"
 
 // fakeAPI serves the three operator API exports the bridge reads.
 type fakeAPI struct {
+	afterTab    func() // runs once, after the first scope=findings read
 	repos       []map[string]any
 	reposStatus int                       // when set, /api/v1/repositories fails with it
 	scans       map[uint][]map[string]any // per repository, newest first
@@ -54,11 +55,17 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/findings":
 		// Rows marked "scanner" stand in for findings outside the Findings
 		// tab's bucket, which scope=findings leaves out.
+		f.mu.Lock()
 		for _, row := range f.findings[repo] {
 			if r.URL.Query().Get("scope") != "findings" || row["scanner"] != true {
 				rows = append(rows, row)
 			}
 		}
+		if r.URL.Query().Get("scope") == "findings" && f.afterTab != nil {
+			f.afterTab()
+			f.afterTab = nil
+		}
+		f.mu.Unlock()
 	default:
 		http.NotFound(w, r)
 		return
@@ -438,5 +445,28 @@ func TestNewValidates(t *testing.T) {
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TestListFindingsAddedBetweenReads: an import that lands after the first
+// Findings tab read is in the full list but not that first set. It belongs to
+// the Findings tab, so it must not be counted as a scanner finding.
+func TestListFindingsAddedBetweenReads(t *testing.T) {
+	api := &fakeAPI{findings: map[uint][]map[string]any{
+		1: {{"id": 1, "status": "new", "severity": "High"}},
+	}}
+	api.afterTab = func() {
+		api.findings[1] = append(api.findings[1], map[string]any{"id": 2, "status": "new", "severity": "Low"})
+	}
+	s := newTestServer(t, api, []uint{1}, nil)
+	text, isErr := callTool(t, s, "list_findings", nil)
+	var got struct {
+		Repositories []findingCounts `json:"repositories"`
+	}
+	if isErr || json.Unmarshal([]byte(text), &got) != nil || len(got.Repositories) != 1 {
+		t.Fatalf("list_findings = %s", text)
+	}
+	if c := got.Repositories[0]; c.Findings.Total != 2 || c.ScannerFindings.Total != 0 {
+		t.Errorf("findings = %+v, scanner_findings = %+v; want the import in findings", c.Findings, c.ScannerFindings)
 	}
 }
