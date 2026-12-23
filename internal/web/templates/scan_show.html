@@ -305,6 +305,29 @@
         <p class="whitespace-pre-wrap text-sm">{{.Evidence}}</p>
       </section>
       {{end}}
+      {{if .CitedCode}}
+      <section class="border-b py-4 mb-4">
+        <h3 class="font-medium mb-2">Code cited by the report</h3>
+        <table class="table table-fixed w-full">
+          <thead><tr>
+            <th class="w-64">Cited</th><th class="w-24">Status</th><th class="w-64">At the checked commit</th><th>Detail</th>
+          </tr></thead>
+          <tbody>
+          {{range .CitedCode}}
+            <tr>
+              <td><code class="text-xs break-all">{{.Cited}}</code></td>
+              <td>{{.StatusLabel}}</td>
+              <td>
+                {{with .CurrentLocation}}{{template "loc-link" (dict "RepoID" $.Scan.Repository.ID "Commit" $.Scan.Commit "Location" .)}}
+                {{else}}{{with .ChangedBy}}Changed by <code class="text-xs">{{.}}</code>{{else}}<span class="text-muted-foreground">—</span>{{end}}{{end}}
+              </td>
+              <td class="text-sm">{{.Detail}}</td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </section>
+      {{end}}
     {{end}}
     {{if .Findings}}
       <table class="table table-fixed w-full mb-4">

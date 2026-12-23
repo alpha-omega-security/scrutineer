@@ -91,6 +91,7 @@ func renderScanReport(gdb *gorm.DB, scan *db.Scan, skill *db.Skill) string {
 		for _, assessment := range report.Assessments {
 			fmt.Fprintf(&b, "### %s\n\nOutcome: %s\n\n%s\n\n", assessment.Claim, assessment.Outcome, assessment.Evidence)
 		}
+		writeInvestigationCitedCode(&b, report.CitedCode)
 	}
 	switch kind {
 	case "findings", "advisory_audit":
@@ -528,4 +529,21 @@ func freeformCellString(v any) string {
 	default:
 		return scalarString(v)
 	}
+}
+
+func writeInvestigationCitedCode(b *strings.Builder, cited []investigationCitedCode) {
+	if len(cited) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "### Code cited by the report\n\n| Cited | Status | At the checked commit | Detail |\n|---|---|---|---|\n")
+	for _, c := range cited {
+		now := "—"
+		if loc := c.CurrentLocation(); loc != "" {
+			now = "`" + loc + "`"
+		} else if c.ChangedBy != "" {
+			now = "Changed by `" + c.ChangedBy + "`"
+		}
+		fmt.Fprintf(b, "| `%s` | %s | %s | %s |\n", escapeMD(c.Cited()), c.StatusLabel(), now, escapeMD(c.Detail))
+	}
+	b.WriteString("\n")
 }

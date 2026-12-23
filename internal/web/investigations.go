@@ -74,6 +74,60 @@ func (s *Server) investigationCreate(w http.ResponseWriter, r *http.Request) {
 type investigationReport struct {
 	Notes       string                    `json:"notes"`
 	Assessments []investigationAssessment `json:"assessments"`
+	CitedCode   []investigationCitedCode  `json:"cited_code"`
+}
+
+type investigationCitedCode struct {
+	Reference   string `json:"reference"`
+	Path        string `json:"path"`
+	Symbol      string `json:"symbol"`
+	Line        int    `json:"line"`
+	Status      string `json:"status"`
+	CurrentLine int    `json:"current_line"`
+	ChangedBy   string `json:"changed_by"`
+	Detail      string `json:"detail"`
+}
+
+var citedCodeStatusLabels = map[string]string{
+	"found":     "Found",
+	"moved":     "Moved",
+	"changed":   "Changed",
+	"not_found": "Not found",
+}
+
+func (c investigationCitedCode) StatusLabel() string {
+	if label, ok := citedCodeStatusLabels[c.Status]; ok {
+		return label
+	}
+	return c.Status
+}
+
+func (c investigationCitedCode) Cited() string {
+	switch {
+	case c.Path != "" && c.Line > 0:
+		return fmt.Sprintf("%s:%d", c.Path, c.Line)
+	case c.Path != "" && c.Symbol != "":
+		return c.Path + " " + c.Symbol
+	case c.Path != "":
+		return c.Path
+	}
+	return c.Reference
+}
+
+func (c investigationCitedCode) CurrentLocation() string {
+	if c.Path == "" {
+		return ""
+	}
+	switch c.Status {
+	case "found":
+		if c.Line > 0 {
+			return fmt.Sprintf("%s:%d", c.Path, c.Line)
+		}
+		return c.Path
+	case "moved":
+		return fmt.Sprintf("%s:%d", c.Path, c.CurrentLine)
+	}
+	return ""
 }
 
 type investigationAssessment struct {

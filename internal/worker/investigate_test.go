@@ -40,6 +40,50 @@ func TestInvestigationReportOutcomes(t *testing.T) {
 	}
 }
 
+func TestInvestigationReportCitedCode(t *testing.T) {
+	parsed, err := skills.ParseFile("../../skills/investigate/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCitedCode := func(citedCode string) string {
+		var report map[string]any
+		if err := json.Unmarshal([]byte(investigationWorkerReport(t, 0)), &report); err != nil {
+			t.Fatal(err)
+		}
+		report["cited_code"] = json.RawMessage(citedCode)
+		out, _ := json.Marshal(report)
+		return string(out)
+	}
+	for name, report := range map[string]string{
+		"no citations": withCitedCode(`[]`),
+		"moved":        withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`),
+		"changed":      withCitedCode(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`),
+		"not found":    withCitedCode(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`),
+	} {
+		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail != "" {
+			t.Errorf("%s rejected: %s", name, detail)
+		}
+	}
+	missing := func(key string) string {
+		var report map[string]any
+		_ = json.Unmarshal([]byte(investigationWorkerReport(t, 0)), &report)
+		delete(report, key)
+		out, _ := json.Marshal(report)
+		return string(out)
+	}
+	for name, report := range map[string]string{
+		"missing cited_code":      missing("cited_code"),
+		"moved without line":      withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"moved","detail":"Moved."}]`),
+		"changed without commit":  withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","detail":"Changed."}]`),
+		"changed with bad commit": withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","changed_by":"HEAD~1","detail":"Changed."}]`),
+		"unknown status":          withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"stale","detail":"Stale."}]`),
+	} {
+		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail == "" {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
 func TestInvestigationWorker(t *testing.T) {
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -117,6 +161,9 @@ func investigationWorkerReport(t *testing.T, count int) string {
 	report, err := json.Marshal(map[string]any{
 		"notes": "Checked the submitted report only.", "findings": findings,
 		"assessments": []map[string]string{{"claim": "Malformed records may cross a security boundary", "outcome": outcome, "evidence": "Recorded source trace and remaining consumer assumptions."}},
+		"cited_code": []map[string]any{
+			{"reference": "parser.go:12", "path": "parser.go", "line": 12, "status": "found", "detail": "The length check the report describes is at the cited line."},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

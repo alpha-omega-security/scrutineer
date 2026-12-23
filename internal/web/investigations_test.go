@@ -136,6 +136,40 @@ func TestInvestigationRequiresOperatorAndActiveSkill(t *testing.T) {
 	}
 }
 
+func TestInvestigationResultWithoutCitedCode(t *testing.T) {
+	// Reports written before the cited-code check still render.
+	report := scanInvestigationReport(db.Scan{SkillName: investigateSkillName,
+		Report: `{"notes":"Older report.","assessments":[{"claim":"c","outcome":"inconclusive","evidence":"e"}],"findings":[]}`})
+	if report == nil || len(report.CitedCode) != 0 {
+		t.Fatalf("older report parsed wrongly: %+v", report)
+	}
+	var b strings.Builder
+	writeInvestigationCitedCode(&b, report.CitedCode)
+	if b.Len() != 0 {
+		t.Fatalf("older report gained an empty section: %q", b.String())
+	}
+}
+
+func TestInvestigationCitedCodeLocations(t *testing.T) {
+	for _, tc := range []struct {
+		code          investigationCitedCode
+		cited, inTree string
+	}{
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "found"}, "a.go:3", "a.go:3"},
+		{investigationCitedCode{Path: "a.go", Status: "found"}, "a.go", "a.go"},
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "moved", CurrentLine: 9}, "a.go:3", "a.go:9"},
+		{investigationCitedCode{Path: "a.go", Symbol: "f", Status: "changed", ChangedBy: "abc1234"}, "a.go f", ""},
+		{investigationCitedCode{Reference: "ext/foo.c", Status: "not_found"}, "ext/foo.c", ""},
+	} {
+		if got := tc.code.Cited(); got != tc.cited {
+			t.Errorf("Cited() = %q, want %q", got, tc.cited)
+		}
+		if got := tc.code.CurrentLocation(); got != tc.inTree {
+			t.Errorf("CurrentLocation() = %q, want %q", got, tc.inTree)
+		}
+	}
+}
+
 func TestInvestigationResultAndFindingsVisible(t *testing.T) {
 	s := investigationServer(t)
 	w := httptest.NewRecorder()
@@ -147,12 +181,16 @@ func TestInvestigationResultAndFindingsVisible(t *testing.T) {
 	var scan db.Scan
 	s.DB.First(&scan)
 	scan.Status = db.ScanDone
-	scan.Report = `{"notes":"Checked the parser through its public API.","assessments":[{"claim":"Incomplete record","outcome":"inconclusive","evidence":"Parsing reproduced; consumer impact remains unestablished."}],"findings":[]}`
+	scan.Commit = "abc1234"
+	scan.Report = `{"notes":"Checked the parser through its public API.","assessments":[{"claim":"Incomplete record","outcome":"inconclusive","evidence":"Parsing reproduced; consumer impact remains unestablished."}],` +
+		`"cited_code":[{"reference":"decode.go:12","path":"decode.go","line":12,"status":"moved","current_line":40,"detail":"The length check now sits later in the file."},` +
+		`{"reference":"legacy.go readRecord","path":"legacy.go","symbol":"readRecord","status":"changed","changed_by":"9f3c2ab","detail":"The quoted loop was rewritten."}],"findings":[]}`
 	s.DB.Save(&scan)
 	for _, suffix := range []string{"", "/report.md"} {
 		w = httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, localReq("GET", fmt.Sprintf("/scans/%d%s", scan.ID, suffix)))
-		for _, want := range []string{"inconclusive", "consumer impact remains unestablished"} {
+		for _, want := range []string{"inconclusive", "consumer impact remains unestablished",
+			"Code cited by the report", "decode.go:40", "Moved", "9f3c2ab"} {
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 				t.Fatalf("result %s missing %q: %d %s", suffix, want, w.Code, w.Body)
 			}
