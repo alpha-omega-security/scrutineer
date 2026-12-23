@@ -49,14 +49,14 @@ List every file, function, symbol or line the report names, in the order it name
 
 ### Security policy
 
-Read the security policy files the repository has, such as `SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`, and any threat-model scan already recorded through the Scrutineer API. List the files you read in `files`. Compare each claim with what the policy says is out of scope, unsupported or not a vulnerability.
+Read the security policy files the repository has, such as `SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`, and any threat-model scan already recorded through the Scrutineer API. List in `files` each policy file you read, and each threat-model scan you used as `threat-model scan #<id>`. Compare each claim with what the policy and the threat model say is out of scope, unsupported or not a vulnerability.
 
-- `no_policy`: the repository has no policy file; leave `files` empty.
-- `in_scope`: no policy statement excludes any claim.
+- `no_policy`: the repository has neither a policy file nor a recorded threat model; leave `files` empty.
+- `in_scope`: no policy or threat-model statement excludes any claim.
 - `may_be_excluded`: a statement could exclude a claim, depending on facts you could not settle.
 - `excluded`: a statement clearly excludes a claim.
 
-For `may_be_excluded` and `excluded`, record each relevant statement with its `source` as `path:line` and the `claim` it concerns; otherwise leave `exclusions` empty. `summary` explains the outcome in one or two sentences. A policy exclusion is input for the maintainer, not a reason to skip the investigation: still assess every claim on its evidence.
+A threat-model exclusion counts even when the repository has no policy file. For `may_be_excluded` and `excluded`, record each relevant statement with its `source` and the `claim` it concerns. Give `source` as `path:line`; for a threat-model statement, use the `path:line` the threat model cites for it, or `threat-model scan #<id>` when it cites none. For other outcomes, leave `exclusions` empty. `summary` explains the outcome in one or two sentences. A policy exclusion is input for the maintainer, not a reason to skip the investigation: still assess every claim on its evidence.
 
 ## Output
 

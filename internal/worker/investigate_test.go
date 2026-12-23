@@ -70,6 +70,7 @@ func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 		"changed, history unavailable": withFields(`[{"reference":"decode()","path":"parser.go","status":"changed","detail":"The quoted check is gone; the shallow checkout has no history to name the commit."}]`, ""),
 		"no policy":                    withFields("", noPolicy),
 		"excluded":                     withFields("", excluded),
+		"threat model only":            withFields("", `{"files":["threat-model scan #12"],"outcome":"excluded","summary":"The threat model rules out local attackers.","exclusions":[{"statement":"Local users are trusted.","source":"threat-model scan #12","claim":"Malformed records may cross a security boundary"}]}`),
 	} {
 		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail != "" {
 			t.Errorf("%s rejected: %s", name, detail)
