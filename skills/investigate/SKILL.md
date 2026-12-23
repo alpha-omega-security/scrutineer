@@ -35,9 +35,20 @@ Record the checked commit from the workspace. A version or commit mentioned in t
 
 Attempt a reproduction through the real public entrypoint with realistic input and a benign control. Record commands, output and relevant source locations. Keep a build failure, missing tool, unavailable consumer or exhausted investigation budget visible as an inconclusive outcome. Never claim execution from source inspection. Source evidence can support a finding when it establishes the reachable security impact; state any runtime limitation explicitly.
 
+### Code the report cites
+
+List every file, function, symbol or line the report names, in the order it names them, and check each against `./src` at the checked commit. Record only references the report itself contains; code you found on your own belongs in the assessments and findings. Keep `reference` as the report wrote it, and record its `path`, `symbol` and `line` where the report gives them. Leave `path` empty when the report names only a symbol you could not locate.
+
+- `found`: the cited file exists and, when the report gives one, the cited symbol or line still holds the code it describes.
+- `moved`: the same code now sits at a different line; record it in `current_line`.
+- `changed`: the code the report quotes or describes is no longer in the file. Run `git -C ./src log -S '<quoted code>' --format='%h %cs %s' -- <path>` and record the most recent commit that removed or changed it in `changed_by`. Reports often target an older version, so name that commit rather than calling the reference wrong.
+- `not_found`: no such file or symbol exists in the checked history.
+
+`detail` says in one sentence what you compared. Use an empty array when the report cites no code. Never quote repository source in `detail`.
+
 ## Output
 
-Write `./report.json` with `notes`, `assessments` and `findings`. Each assessment names a claim, its `outcome` and the evidence or unresolved question:
+Write `./report.json` with `notes`, `assessments`, `cited_code` and `findings`. Each assessment names a claim, its `outcome` and the evidence or unresolved question:
 
 - `confirmed`: the evidence establishes a reachable security issue; include the corresponding finding.
 - `disproved`: evidence contradicts the claim in the checked code.
