@@ -540,13 +540,32 @@ func writeInvestigationCitedCode(b *strings.Builder, cited []investigationCitedC
 	for _, c := range cited {
 		now := "—"
 		if loc := c.CurrentLocation(); loc != "" {
-			now = "`" + loc + "`"
+			now = markdownCodeCell(loc)
 		} else if c.ChangedBy != "" {
-			now = "Changed by `" + c.ChangedBy + "`"
+			now = "Changed by " + markdownCodeCell(c.ChangedBy)
 		}
-		fmt.Fprintf(b, "| `%s` | %s | %s | %s |\n", escapeMD(c.Cited()), c.StatusLabel(), now, escapeMD(c.Detail))
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", markdownCodeCell(c.Cited()), c.StatusLabel(), now, escapeMD(c.Detail))
 	}
 	b.WriteString("\n")
+}
+
+func markdownCodeCell(s string) string {
+	s = escapeMD(s)
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	// The fence is one backtick longer than the longest run in s, so embedded backticks render as literal text.
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
 }
 
 func writeInvestigationPolicy(b *strings.Builder, policy *investigationPolicy) {

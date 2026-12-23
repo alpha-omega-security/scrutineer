@@ -188,6 +188,21 @@ func TestInvestigationPolicyMarkdownStaysLiteral(t *testing.T) {
 	}
 }
 
+func TestMarkdownCodeCell(t *testing.T) {
+	for in, want := range map[string]string{
+		"a.go:3":       "`a.go:3`",
+		"we`ird.go":    "``we`ird.go``",
+		"a``b.go":      "```a``b.go```",
+		"`edge.go":     "`` `edge.go ``",
+		"pipe|name.go": "`pipe\\|name.go`",
+		"two\nlines":   "`two lines`",
+	} {
+		if got := markdownCodeCell(in); got != want {
+			t.Errorf("markdownCodeCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestInvestigationResultAndFindingsVisible(t *testing.T) {
 	s := investigationServer(t)
 	w := httptest.NewRecorder()
