@@ -75,6 +75,7 @@ type investigationReport struct {
 	Notes       string                    `json:"notes"`
 	Assessments []investigationAssessment `json:"assessments"`
 	CitedCode   []investigationCitedCode  `json:"cited_code"`
+	Policy      *investigationPolicy      `json:"policy"`
 }
 
 type investigationCitedCode struct {
@@ -88,11 +89,31 @@ type investigationCitedCode struct {
 	Detail      string `json:"detail"`
 }
 
+type investigationPolicy struct {
+	Files      []string                       `json:"files"`
+	Outcome    string                         `json:"outcome"`
+	Summary    string                         `json:"summary"`
+	Exclusions []investigationPolicyExclusion `json:"exclusions"`
+}
+
+type investigationPolicyExclusion struct {
+	Statement string `json:"statement"`
+	Source    string `json:"source"`
+	Claim     string `json:"claim"`
+}
+
 var citedCodeStatusLabels = map[string]string{
 	"found":     "Found",
 	"moved":     "Moved",
 	"changed":   "Changed",
 	"not_found": "Not found",
+}
+
+var policyOutcomeLabels = map[string]string{
+	"no_policy":       "No security policy",
+	"in_scope":        "In scope",
+	"may_be_excluded": "May be excluded",
+	"excluded":        "Excluded",
 }
 
 func (c investigationCitedCode) StatusLabel() string {
@@ -128,6 +149,13 @@ func (c investigationCitedCode) CurrentLocation() string {
 		return fmt.Sprintf("%s:%d", c.Path, c.CurrentLine)
 	}
 	return ""
+}
+
+func (p investigationPolicy) OutcomeLabel() string {
+	if label, ok := policyOutcomeLabels[p.Outcome]; ok {
+		return label
+	}
+	return p.Outcome
 }
 
 type investigationAssessment struct {

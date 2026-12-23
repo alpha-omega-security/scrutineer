@@ -92,6 +92,7 @@ func renderScanReport(gdb *gorm.DB, scan *db.Scan, skill *db.Skill) string {
 			fmt.Fprintf(&b, "### %s\n\nOutcome: %s\n\n%s\n\n", assessment.Claim, assessment.Outcome, assessment.Evidence)
 		}
 		writeInvestigationCitedCode(&b, report.CitedCode)
+		writeInvestigationPolicy(&b, report.Policy)
 	}
 	switch kind {
 	case "findings", "advisory_audit":
@@ -546,4 +547,45 @@ func writeInvestigationCitedCode(b *strings.Builder, cited []investigationCitedC
 		fmt.Fprintf(b, "| `%s` | %s | %s | %s |\n", escapeMD(c.Cited()), c.StatusLabel(), now, escapeMD(c.Detail))
 	}
 	b.WriteString("\n")
+}
+
+func writeInvestigationPolicy(b *strings.Builder, policy *investigationPolicy) {
+	if policy == nil {
+		return
+	}
+	fmt.Fprintf(b, "### Security policy\n\nOutcome: %s\n\n", policy.OutcomeLabel())
+	if len(policy.Files) > 0 {
+		files := make([]string, len(policy.Files))
+		for i, f := range policy.Files {
+			files[i] = markdownText(f)
+		}
+		fmt.Fprintf(b, "Read: %s\n\n", strings.Join(files, ", "))
+	}
+	fmt.Fprintf(b, "%s\n\n", markdownText(policy.Summary))
+	for _, e := range policy.Exclusions {
+		fmt.Fprintf(b, "- \"%s\" (%s), concerning: %s\n", markdownText(e.Statement), markdownText(e.Source), markdownText(e.Claim))
+	}
+	if len(policy.Exclusions) > 0 {
+		b.WriteString("\n")
+	}
+}
+
+// markdownText flattens s to one line that renders as literal text.
+func markdownText(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	var b strings.Builder
+	digits := 0
+	for i, r := range s {
+		switch {
+		case strings.ContainsRune("\\`*_[]<>#|!~", r),
+			i == 0 && strings.ContainsRune("-+=", r),
+			i == digits && digits > 0 && (r == '.' || r == ')'):
+			b.WriteByte('\\')
+		}
+		if r >= '0' && r <= '9' && i == digits {
+			digits++
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
