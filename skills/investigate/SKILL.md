@@ -12,6 +12,7 @@ metadata:
   scrutineer.model: max
   scrutineer.max_turns: 48
   scrutineer.recurse_submodules: true
+  scrutineer.full_history: true
 ---
 
 # investigate
@@ -41,7 +42,7 @@ List every file, function, symbol or line the report names, in the order it name
 
 - `found`: the cited file exists and, when the report gives one, the cited symbol or line still holds the code it describes.
 - `moved`: the same code now sits at a different line; record it in `current_line`.
-- `changed`: the code the report quotes or describes is no longer in the file. Run `git -C ./src log -S '<quoted code>' --format='%h %cs %s' -- <path>` and record the most recent commit that removed or changed it in `changed_by`. Reports often target an older version, so name that commit rather than calling the reference wrong.
+- `changed`: the code the report quotes or describes is no longer in the file. Run `git -C ./src log -S '<quoted code>' --format='%h %cs %s' -- <path>` and record the most recent commit that removed or changed it in `changed_by`. Reports often target an older version, so name that commit rather than calling the reference wrong. The checkout may still be shallow if fetching the full history failed; when the command finds no commit, keep `changed`, leave out `changed_by`, and say in `detail` that the history needed to name the commit was unavailable. Missing history is never a reason to record `not_found`.
 - `not_found`: no such file or symbol exists in the checked history.
 
 `detail` says in one sentence what you compared. Use an empty array when the report cites no code. Never quote repository source in `detail`.

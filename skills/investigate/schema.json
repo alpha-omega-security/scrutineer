@@ -38,7 +38,6 @@
         },
         "allOf": [
           {"if": {"properties": {"status": {"const": "moved"}}}, "then": {"required": ["current_line"]}},
-          {"if": {"properties": {"status": {"const": "changed"}}}, "then": {"required": ["changed_by"]}},
           {"if": {"properties": {"status": {"enum": ["found", "moved", "changed"]}}}, "then": {"required": ["path"], "properties": {"path": {"minLength": 1}}}}
         ]
       }

@@ -62,13 +62,14 @@ func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 	noPolicy := `{"files":[],"outcome":"no_policy","summary":"The repository has no security policy.","exclusions":[]}`
 	excluded := `{"files":["SECURITY.md"],"outcome":"excluded","summary":"Denial of service is out of scope.","exclusions":[{"statement":"Denial of service is not a vulnerability.","source":"SECURITY.md:14","claim":"Malformed records may cross a security boundary"}]}`
 	for name, report := range map[string]string{
-		"no citations":       withFields(`[]`, ""),
-		"moved":              withFields(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`, ""),
-		"changed":            withFields(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`, ""),
-		"not found":          withFields(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`, ""),
-		"not found, no path": withFields(`[{"reference":"decode()","status":"not_found","detail":"No such symbol in the checked history."}]`, ""),
-		"no policy":          withFields("", noPolicy),
-		"excluded":           withFields("", excluded),
+		"no citations":                 withFields(`[]`, ""),
+		"moved":                        withFields(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`, ""),
+		"changed":                      withFields(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`, ""),
+		"not found":                    withFields(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`, ""),
+		"not found, no path":           withFields(`[{"reference":"decode()","status":"not_found","detail":"No such symbol in the checked history."}]`, ""),
+		"changed, history unavailable": withFields(`[{"reference":"decode()","path":"parser.go","status":"changed","detail":"The quoted check is gone; the shallow checkout has no history to name the commit."}]`, ""),
+		"no policy":                    withFields("", noPolicy),
+		"excluded":                     withFields("", excluded),
 	} {
 		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail != "" {
 			t.Errorf("%s rejected: %s", name, detail)
@@ -85,7 +86,6 @@ func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 		"missing cited_code":       missing("cited_code"),
 		"missing policy":           missing("policy"),
 		"moved without line":       withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"moved","detail":"Moved."}]`, ""),
-		"changed without commit":   withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","detail":"Changed."}]`, ""),
 		"changed with bad commit":  withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","changed_by":"HEAD~1","detail":"Changed."}]`, ""),
 		"found without path":       withFields(`[{"reference":"decode()","path":"","status":"found","detail":"Found."}]`, ""),
 		"found, path omitted":      withFields(`[{"reference":"decode()","status":"found","detail":"Found."}]`, ""),
