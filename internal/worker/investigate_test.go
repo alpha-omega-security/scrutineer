@@ -40,25 +40,34 @@ func TestInvestigationReportOutcomes(t *testing.T) {
 	}
 }
 
-func TestInvestigationReportCitedCode(t *testing.T) {
+func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 	parsed, err := skills.ParseFile("../../skills/investigate/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	withCitedCode := func(citedCode string) string {
+	withFields := func(citedCode, policy string) string {
 		var report map[string]any
 		if err := json.Unmarshal([]byte(investigationWorkerReport(t, 0)), &report); err != nil {
 			t.Fatal(err)
 		}
-		report["cited_code"] = json.RawMessage(citedCode)
+		if citedCode != "" {
+			report["cited_code"] = json.RawMessage(citedCode)
+		}
+		if policy != "" {
+			report["policy"] = json.RawMessage(policy)
+		}
 		out, _ := json.Marshal(report)
 		return string(out)
 	}
+	noPolicy := `{"files":[],"outcome":"no_policy","summary":"The repository has no security policy.","exclusions":[]}`
+	excluded := `{"files":["SECURITY.md"],"outcome":"excluded","summary":"Denial of service is out of scope.","exclusions":[{"statement":"Denial of service is not a vulnerability.","source":"SECURITY.md:14","claim":"Malformed records may cross a security boundary"}]}`
 	for name, report := range map[string]string{
-		"no citations": withCitedCode(`[]`),
-		"moved":        withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`),
-		"changed":      withCitedCode(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`),
-		"not found":    withCitedCode(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`),
+		"no citations": withFields(`[]`, ""),
+		"moved":        withFields(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`, ""),
+		"changed":      withFields(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`, ""),
+		"not found":    withFields(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`, ""),
+		"no policy":    withFields("", noPolicy),
+		"excluded":     withFields("", excluded),
 	} {
 		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail != "" {
 			t.Errorf("%s rejected: %s", name, detail)
@@ -72,11 +81,17 @@ func TestInvestigationReportCitedCode(t *testing.T) {
 		return string(out)
 	}
 	for name, report := range map[string]string{
-		"missing cited_code":      missing("cited_code"),
-		"moved without line":      withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"moved","detail":"Moved."}]`),
-		"changed without commit":  withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","detail":"Changed."}]`),
-		"changed with bad commit": withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","changed_by":"HEAD~1","detail":"Changed."}]`),
-		"unknown status":          withCitedCode(`[{"reference":"parser.go:12","path":"parser.go","status":"stale","detail":"Stale."}]`),
+		"missing cited_code":       missing("cited_code"),
+		"missing policy":           missing("policy"),
+		"moved without line":       withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"moved","detail":"Moved."}]`, ""),
+		"changed without commit":   withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","detail":"Changed."}]`, ""),
+		"changed with bad commit":  withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"changed","changed_by":"HEAD~1","detail":"Changed."}]`, ""),
+		"unknown status":           withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"stale","detail":"Stale."}]`, ""),
+		"excluded without clause":  withFields("", `{"files":["SECURITY.md"],"outcome":"excluded","summary":"Out of scope.","exclusions":[]}`),
+		"in scope with exclusion":  withFields("", strings.Replace(excluded, `"outcome":"excluded"`, `"outcome":"in_scope"`, 1)),
+		"policy outcome, no files": withFields("", `{"files":[],"outcome":"in_scope","summary":"Covered.","exclusions":[]}`),
+		"no policy but files read": withFields("", `{"files":["SECURITY.md"],"outcome":"no_policy","summary":"None.","exclusions":[]}`),
+		"unknown policy outcome":   withFields("", strings.Replace(noPolicy, "no_policy", "unclear", 1)),
 	} {
 		if detail := ValidateReportSchema(parsed.SchemaJSON, report); detail == "" {
 			t.Errorf("%s accepted", name)
@@ -163,6 +178,10 @@ func investigationWorkerReport(t *testing.T, count int) string {
 		"assessments": []map[string]string{{"claim": "Malformed records may cross a security boundary", "outcome": outcome, "evidence": "Recorded source trace and remaining consumer assumptions."}},
 		"cited_code": []map[string]any{
 			{"reference": "parser.go:12", "path": "parser.go", "line": 12, "status": "found", "detail": "The length check the report describes is at the cited line."},
+		},
+		"policy": map[string]any{
+			"files": []string{"SECURITY.md"}, "outcome": "in_scope", "exclusions": []any{},
+			"summary": "The policy covers parsing of untrusted records.",
 		},
 	})
 	if err != nil {

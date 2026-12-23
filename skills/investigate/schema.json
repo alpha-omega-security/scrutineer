@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Investigation report",
   "type": "object",
-  "required": ["notes", "assessments", "cited_code", "findings"],
+  "required": ["notes", "assessments", "cited_code", "policy", "findings"],
   "additionalProperties": false,
   "properties": {
     "notes": {"type": "string", "minLength": 1},
@@ -41,6 +41,41 @@
           {"if": {"properties": {"status": {"const": "changed"}}}, "then": {"required": ["changed_by"]}}
         ]
       }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["files", "outcome", "summary", "exclusions"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "outcome": {"enum": ["no_policy", "in_scope", "may_be_excluded", "excluded"]},
+        "summary": {"type": "string", "minLength": 1},
+        "exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["statement", "source", "claim"],
+            "additionalProperties": false,
+            "properties": {
+              "statement": {"type": "string", "minLength": 1},
+              "source": {"type": "string", "minLength": 1},
+              "claim": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"outcome": {"const": "no_policy"}}},
+          "then": {"properties": {"files": {"maxItems": 0}}},
+          "else": {"properties": {"files": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["may_be_excluded", "excluded"]}}},
+          "then": {"properties": {"exclusions": {"minItems": 1}}},
+          "else": {"properties": {"exclusions": {"maxItems": 0}}}
+        }
+      ]
     },
     "findings": {"$ref": "../_shared/audit-findings.schema.json#/properties/findings"}
   },

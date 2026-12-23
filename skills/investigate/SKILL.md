@@ -46,9 +46,20 @@ List every file, function, symbol or line the report names, in the order it name
 
 `detail` says in one sentence what you compared. Use an empty array when the report cites no code. Never quote repository source in `detail`.
 
+### Security policy
+
+Read the security policy files the repository has, such as `SECURITY.md`, `.github/SECURITY.md` or `docs/SECURITY.md`, and any threat-model scan already recorded through the Scrutineer API. List the files you read in `files`. Compare each claim with what the policy says is out of scope, unsupported or not a vulnerability.
+
+- `no_policy`: the repository has no policy file; leave `files` empty.
+- `in_scope`: no policy statement excludes any claim.
+- `may_be_excluded`: a statement could exclude a claim, depending on facts you could not settle.
+- `excluded`: a statement clearly excludes a claim.
+
+For `may_be_excluded` and `excluded`, record each relevant statement with its `source` as `path:line` and the `claim` it concerns; otherwise leave `exclusions` empty. `summary` explains the outcome in one or two sentences. A policy exclusion is input for the maintainer, not a reason to skip the investigation: still assess every claim on its evidence.
+
 ## Output
 
-Write `./report.json` with `notes`, `assessments`, `cited_code` and `findings`. Each assessment names a claim, its `outcome` and the evidence or unresolved question:
+Write `./report.json` with `notes`, `assessments`, `cited_code`, `policy` and `findings`. Each assessment names a claim, its `outcome` and the evidence or unresolved question:
 
 - `confirmed`: the evidence establishes a reachable security issue; include the corresponding finding.
 - `disproved`: evidence contradicts the claim in the checked code.

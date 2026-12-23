@@ -328,6 +328,20 @@
         </table>
       </section>
       {{end}}
+      {{with .Policy}}
+      <section class="border-b py-4 mb-4">
+        <h3 class="font-medium">Security policy</h3>
+        <p class="text-sm my-2">Outcome: {{.OutcomeLabel}}{{with .Files}} (read {{range $i, $f := .}}{{if $i}}, {{end}}<code class="text-xs">{{$f}}</code>{{end}}){{end}}</p>
+        <p class="whitespace-pre-wrap text-sm">{{.Summary}}</p>
+        {{if .Exclusions}}
+        <ul class="list-disc pl-5 mt-2 text-sm">
+          {{range .Exclusions}}
+          <li><q>{{.Statement}}</q> (<code class="text-xs">{{.Source}}</code>), concerning: {{.Claim}}</li>
+          {{end}}
+        </ul>
+        {{end}}
+      </section>
+      {{end}}
     {{end}}
     {{if .Findings}}
       <table class="table table-fixed w-full mb-4">
