@@ -64,6 +64,7 @@ func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 	for name, report := range map[string]string{
 		"no citations":                 withFields(`[]`, ""),
 		"moved":                        withFields(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_line":40,"detail":"Same check, later in the file."}]`, ""),
+		"moved to another file":        withFields(`[{"reference":"parser.go:12","path":"parser.go","line":12,"status":"moved","current_path":"decode.go","current_line":8,"detail":"The check moved into the decoder."}]`, ""),
 		"changed":                      withFields(`[{"reference":"decode()","path":"parser.go","symbol":"decode","status":"changed","changed_by":"9f3c2ab","detail":"The quoted check was rewritten."}]`, ""),
 		"not found":                    withFields(`[{"reference":"ext/foo.c","path":"","status":"not_found","detail":"No such file in the history."}]`, ""),
 		"not found, no path":           withFields(`[{"reference":"decode()","status":"not_found","detail":"No such symbol in the checked history."}]`, ""),
@@ -92,6 +93,7 @@ func TestInvestigationReportCitedCodeAndPolicy(t *testing.T) {
 		"found, path omitted":      withFields(`[{"reference":"decode()","status":"found","detail":"Found."}]`, ""),
 		"moved without path":       withFields(`[{"reference":"decode()","path":"","status":"moved","current_line":4,"detail":"Moved."}]`, ""),
 		"changed without path":     withFields(`[{"reference":"decode()","path":"","status":"changed","changed_by":"9f3c2ab","detail":"Changed."}]`, ""),
+		"empty current_path":       withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"moved","current_path":"","current_line":8,"detail":"Moved."}]`, ""),
 		"unknown status":           withFields(`[{"reference":"parser.go:12","path":"parser.go","status":"stale","detail":"Stale."}]`, ""),
 		"excluded without clause":  withFields("", `{"files":["SECURITY.md"],"outcome":"excluded","summary":"Out of scope.","exclusions":[]}`),
 		"in scope with exclusion":  withFields("", strings.Replace(excluded, `"outcome":"excluded"`, `"outcome":"in_scope"`, 1)),
