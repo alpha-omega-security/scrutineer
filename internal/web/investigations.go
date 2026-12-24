@@ -84,6 +84,7 @@ type investigationCitedCode struct {
 	Symbol      string `json:"symbol"`
 	Line        int    `json:"line"`
 	Status      string `json:"status"`
+	CurrentPath string `json:"current_path"`
 	CurrentLine int    `json:"current_line"`
 	ChangedBy   string `json:"changed_by"`
 	Detail      string `json:"detail"`
@@ -146,7 +147,11 @@ func (c investigationCitedCode) CurrentLocation() string {
 		}
 		return c.Path
 	case "moved":
-		return fmt.Sprintf("%s:%d", c.Path, c.CurrentLine)
+		path := c.Path
+		if c.CurrentPath != "" {
+			path = c.CurrentPath
+		}
+		return fmt.Sprintf("%s:%d", path, c.CurrentLine)
 	}
 	return ""
 }

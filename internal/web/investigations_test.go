@@ -159,6 +159,7 @@ func TestInvestigationCitedCodeLocations(t *testing.T) {
 		{investigationCitedCode{Path: "a.go", Line: 3, Status: "found"}, "a.go:3", "a.go:3"},
 		{investigationCitedCode{Path: "a.go", Status: "found"}, "a.go", "a.go"},
 		{investigationCitedCode{Path: "a.go", Line: 3, Status: "moved", CurrentLine: 9}, "a.go:3", "a.go:9"},
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "moved", CurrentPath: "b.go", CurrentLine: 9}, "a.go:3", "b.go:9"},
 		{investigationCitedCode{Path: "a.go", Symbol: "f", Status: "changed", ChangedBy: "abc1234"}, "a.go f", ""},
 		{investigationCitedCode{Reference: "ext/foo.c", Status: "not_found"}, "ext/foo.c", ""},
 	} {
