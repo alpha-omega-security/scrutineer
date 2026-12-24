@@ -235,6 +235,39 @@ func TestRepoBlob_servesHistoricalCommit(t *testing.T) {
 	}
 }
 
+func TestRepoBlob_readsFullHistoryCacheWhenDefaultIsMissing(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	s, done := newTestServer(t)
+	defer done()
+
+	dataDir := t.TempDir()
+	s.Worker = &worker.Worker{DataDir: dataDir}
+
+	repo := db.Repository{URL: "https://example.com/investigated", Name: "investigated"}
+	s.DB.Create(&repo)
+	root := worker.RepoCacheRoot(dataDir, repo.URL)
+	c1, _ := seedGitRepo(t, filepath.Join(root, "full-history-with-submodules", "src"))
+	if _, err := os.Stat(filepath.Join(root, "src")); !os.IsNotExist(err) {
+		t.Fatalf("default cache should be absent: %v", err)
+	}
+
+	id := strconv.FormatUint(uint64(repo.ID), 10)
+	req := localReq("GET", "/repositories/"+id+"/blob/"+c1+"/hello.go")
+	req.SetPathValue("id", id)
+	req.SetPathValue("commit", c1)
+	req.SetPathValue("path", "hello.go")
+	rec := httptest.NewRecorder()
+	s.repoBlob(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "func main() {}") {
+		t.Errorf("blob from the full-history cache not served:\n%s", rec.Body.String())
+	}
+}
+
 func TestRepoBlob_rejectsBadInputs(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
