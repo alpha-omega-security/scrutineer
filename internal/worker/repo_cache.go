@@ -230,7 +230,87 @@ func (w *Worker) EnsureCommit(ctx context.Context, url, commit string) error {
 		return err
 	}
 	defer unlock()
-	return repoCache(w.DataDir).EnsureCommit(ctx, url, strings.ToLower(commit))
+	return w.ensureCommitAt(ctx, url, filepath.Join(RepoCacheRoot(w.DataDir, url), "src"), strings.ToLower(commit))
+}
+
+// CheckoutForCommit picks the cache under the URL lock, so it sees a cache a concurrent scan just filled.
+func (w *Worker) CheckoutForCommit(ctx context.Context, url, commit string) (string, error) {
+	unlock, err := w.lockCacheContext(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	commit = strings.ToLower(commit)
+	src := RepoCheckoutDir(ctx, w.DataDir, url, commit)
+	if _, err := os.Stat(filepath.Join(src, ".git")); err != nil {
+		return src, nil
+	}
+	return src, w.ensureCommitAt(ctx, url, src, commit)
+}
+
+func (w *Worker) ensureCommitAt(ctx context.Context, url, src, commit string) error {
+	if src == filepath.Join(RepoCacheRoot(w.DataDir, url), "src") {
+		return repoCache(w.DataDir).EnsureCommit(ctx, url, commit)
+	}
+	return ensureCommitIn(ctx, gitRetry{attempts: 1}.toCloneWithNotify(nil), url, src, commit)
+}
+
+func RepoCheckoutDir(ctx context.Context, dataDir, url, commit string) string {
+	root := RepoCacheRoot(dataDir, url)
+	var clones []string
+	for _, options := range []RepoSrcOptions{
+		{},
+		{FullHistory: true},
+		{FullHistory: true, RecurseSubmodules: true},
+		{RecurseSubmodules: true},
+	} {
+		src := filepath.Join(repoCacheDir(root, options), "src")
+		if _, err := os.Stat(filepath.Join(src, ".git")); err != nil {
+			continue
+		}
+		if commitReachable(ctx, src, commit) {
+			return src
+		}
+		clones = append(clones, src)
+	}
+	if len(clones) > 0 {
+		return clones[0]
+	}
+	return filepath.Join(root, "src")
+}
+
+// ensureCommitIn is clone.Cache.EnsureCommit for a non-default cache.
+func ensureCommitIn(ctx context.Context, retry clone.Retry, url, src, commit string) error {
+	if !clone.ValidCommit(commit) {
+		return fmt.Errorf("invalid commit %q", commit)
+	}
+	if commitReachable(ctx, src, commit) {
+		return nil
+	}
+	out, _ := gitWithEnv(ctx, src, nil, "rev-parse", "--is-shallow-repository")
+	if strings.TrimSpace(out) != "true" {
+		return nil
+	}
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_PROTOCOL_FROM_USER=0"}
+	if os.Getenv("GIT_ALLOW_PROTOCOL") == "" {
+		env = append(env, "GIT_ALLOW_PROTOCOL=https")
+	}
+	cmd := clone.Command{
+		Label: "fetch",
+		Dir:   src,
+		Env:   env,
+		Args:  []string{"-c", "core.longpaths=true", "fetch", "--unshallow", "--quiet", "--no-recurse-submodules", "origin"},
+	}
+	out, err := retry.Do(ctx, cmd)
+	if _, rest, ok := strings.Cut(out, "transport '"); err != nil && ok && strings.Contains(rest, "' not allowed") {
+		// A git config URL rewrite (insteadOf) can send this fetch over a blocked protocol; retry with the HTTPS URL forced.
+		cmd.Args = append([]string{"-c", "url." + url + ".insteadOf=" + url}, cmd.Args...)
+		out, err = retry.Do(ctx, cmd)
+	}
+	if err != nil {
+		return fmt.Errorf("unshallow %s: %s: %w", clone.RedactURL(url), strings.TrimSpace(out), err)
+	}
+	return nil
 }
 
 func commitReachable(ctx context.Context, dir, commit string) bool {
