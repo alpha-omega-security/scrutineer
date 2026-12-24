@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -660,5 +661,104 @@ func TestWorkspaceCapFor(t *testing.T) {
 		if got := w.workspaceCapFor(tt.skill); got != tt.want {
 			t.Errorf("%s: workspaceCapFor(%q) = %d, want %d", tt.name, tt.skill, got, tt.want)
 		}
+	}
+}
+
+func TestRepoCheckoutDirPrefersDefaultThenAnyCachedCheckout(t *testing.T) {
+	dataDir := t.TempDir()
+	url := "https://example.com/checkout-dir"
+	root := RepoCacheRoot(dataDir, url)
+	defaultSrc := filepath.Join(root, "src")
+	if got := RepoCheckoutDir(dataDir, url); got != defaultSrc {
+		t.Fatalf("no cache: got %q, want the default %q", got, defaultSrc)
+	}
+	withGit := func(dir string) string {
+		if err := os.MkdirAll(filepath.Join(dir, "src", ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, "src")
+	}
+	submodules := withGit(repoCacheDir(root, RepoSrcOptions{RecurseSubmodules: true}))
+	if got := RepoCheckoutDir(dataDir, url); got != submodules {
+		t.Fatalf("only submodule cache: got %q, want %q", got, submodules)
+	}
+	fullHistory := withGit(repoCacheDir(root, RepoSrcOptions{FullHistory: true, RecurseSubmodules: true}))
+	if got := RepoCheckoutDir(dataDir, url); got != fullHistory {
+		t.Fatalf("full-history cache present: got %q, want %q", got, fullHistory)
+	}
+	withGit(root)
+	if got := RepoCheckoutDir(dataDir, url); got != defaultSrc {
+		t.Fatalf("default cache present: got %q, want %q", got, defaultSrc)
+	}
+}
+
+func TestEnsureCommitAtUnshallowsAnOptionCache(t *testing.T) {
+	url := newHistoryOrigin(t, 3)
+	w := &Worker{DataDir: shortTempDir(t)}
+	if _, err := w.prepareRepoSrcWithOptions(
+		context.Background(), url, "", t.TempDir(), RepoSrcOptions{RecurseSubmodules: true}, func(Event) {},
+	); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	src := RepoCheckoutDir(w.DataDir, url)
+	if want := filepath.Join(repoCacheDir(RepoCacheRoot(w.DataDir, url), RepoSrcOptions{RecurseSubmodules: true}), "src"); src != want {
+		t.Fatalf("checkout dir %q, want the submodule cache %q", src, want)
+	}
+	if n := commitCount(t, src); n != 1 {
+		t.Fatalf("submodule cache has %d commits before EnsureCommitAt, want 1", n)
+	}
+	if err := w.EnsureCommitAt(context.Background(), url, src, "0000000000000000000000000000000000000000"); err != nil {
+		t.Fatalf("EnsureCommitAt: %v", err)
+	}
+	if n := commitCount(t, src); n != 3 {
+		t.Errorf("submodule cache has %d commits after EnsureCommitAt, want 3", n)
+	}
+}
+
+func TestEnsureCommitInPinsURLAfterTransportRefusal(t *testing.T) {
+	url := newHistoryOrigin(t, 2)
+	w := &Worker{DataDir: shortTempDir(t)}
+	if _, err := w.prepareRepoSrcWithOptions(
+		context.Background(), url, "", t.TempDir(), RepoSrcOptions{RecurseSubmodules: true}, func(Event) {},
+	); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	src := RepoCheckoutDir(w.DataDir, url)
+	var calls [][]string
+	retry := clone.Retry{Attempts: 1, Run: func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		calls = append(calls, args)
+		if len(calls) == 1 {
+			return "fatal: transport 'file' not allowed", errors.New("exit status 128")
+		}
+		return "", nil
+	}}
+	if err := ensureCommitIn(context.Background(), retry, url, src, "0000000000000000000000000000000000000000"); err != nil {
+		t.Fatalf("ensureCommitIn: %v", err)
+	}
+	if len(calls) != 2 || strings.Join(calls[1][:2], " ") != "-c url."+url+".insteadOf="+url {
+		t.Fatalf("fetch not retried with the pinned URL: %q", calls)
+	}
+}
+
+func TestEnsureCommitInAllowsOnlyHTTPSByDefault(t *testing.T) {
+	url := newHistoryOrigin(t, 2)
+	w := &Worker{DataDir: shortTempDir(t)}
+	if _, err := w.prepareRepoSrcWithOptions(
+		context.Background(), url, "", t.TempDir(), RepoSrcOptions{RecurseSubmodules: true}, func(Event) {},
+	); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	src := RepoCheckoutDir(w.DataDir, url)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "")
+	var env []string
+	retry := clone.Retry{Attempts: 1, Run: func(ctx context.Context, dir string, e []string, args ...string) (string, error) {
+		env = e
+		return "", nil
+	}}
+	if err := ensureCommitIn(context.Background(), retry, url, src, "0000000000000000000000000000000000000000"); err != nil {
+		t.Fatalf("ensureCommitIn: %v", err)
+	}
+	if !slices.Contains(env, "GIT_ALLOW_PROTOCOL=https") {
+		t.Fatalf("fetch env does not restrict protocols: %q", env)
 	}
 }

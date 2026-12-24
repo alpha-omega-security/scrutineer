@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Investigation report",
   "type": "object",
-  "required": ["notes", "assessments", "findings"],
+  "required": ["notes", "assessments", "cited_code", "policy", "findings"],
   "additionalProperties": false,
   "properties": {
     "notes": {"type": "string", "minLength": 1},
@@ -19,6 +19,64 @@
           "evidence": {"type": "string", "minLength": 1}
         }
       }
+    },
+    "cited_code": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reference", "status", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "reference": {"type": "string", "minLength": 1},
+          "path": {"type": "string"},
+          "symbol": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1},
+          "status": {"enum": ["found", "moved", "changed", "not_found"]},
+          "current_path": {"type": "string", "minLength": 1},
+          "current_line": {"type": "integer", "minimum": 1},
+          "changed_by": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"},
+          "detail": {"type": "string", "minLength": 1}
+        },
+        "allOf": [
+          {"if": {"properties": {"status": {"const": "moved"}}}, "then": {"required": ["current_line"]}},
+          {"if": {"properties": {"status": {"enum": ["found", "moved", "changed"]}}}, "then": {"required": ["path"], "properties": {"path": {"minLength": 1}}}}
+        ]
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["files", "outcome", "summary", "exclusions"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "outcome": {"enum": ["no_policy", "in_scope", "may_be_excluded", "excluded"]},
+        "summary": {"type": "string", "minLength": 1},
+        "exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["statement", "source", "claim"],
+            "additionalProperties": false,
+            "properties": {
+              "statement": {"type": "string", "minLength": 1},
+              "source": {"type": "string", "minLength": 1},
+              "claim": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"outcome": {"const": "no_policy"}}},
+          "then": {"properties": {"files": {"maxItems": 0}}},
+          "else": {"properties": {"files": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["may_be_excluded", "excluded"]}}},
+          "then": {"properties": {"exclusions": {"minItems": 1}}},
+          "else": {"properties": {"exclusions": {"maxItems": 0}}}
+        }
+      ]
     },
     "findings": {"$ref": "../_shared/audit-findings.schema.json#/properties/findings"}
   },

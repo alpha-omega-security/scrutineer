@@ -136,6 +136,74 @@ func TestInvestigationRequiresOperatorAndActiveSkill(t *testing.T) {
 	}
 }
 
+func TestInvestigationResultWithoutCitedCodeOrPolicy(t *testing.T) {
+	// Reports written before the cited-code and policy checks still render.
+	report := scanInvestigationReport(db.Scan{SkillName: investigateSkillName,
+		Report: `{"notes":"Older report.","assessments":[{"claim":"c","outcome":"inconclusive","evidence":"e"}],"findings":[]}`})
+	if report == nil || report.Policy != nil || len(report.CitedCode) != 0 {
+		t.Fatalf("older report parsed wrongly: %+v", report)
+	}
+	var b strings.Builder
+	writeInvestigationCitedCode(&b, report.CitedCode)
+	writeInvestigationPolicy(&b, report.Policy)
+	if b.Len() != 0 {
+		t.Fatalf("older report gained empty sections: %q", b.String())
+	}
+}
+
+func TestInvestigationCitedCodeLocations(t *testing.T) {
+	for _, tc := range []struct {
+		code          investigationCitedCode
+		cited, inTree string
+	}{
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "found"}, "a.go:3", "a.go:3"},
+		{investigationCitedCode{Path: "a.go", Status: "found"}, "a.go", "a.go"},
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "moved", CurrentLine: 9}, "a.go:3", "a.go:9"},
+		{investigationCitedCode{Path: "a.go", Line: 3, Status: "moved", CurrentPath: "b.go", CurrentLine: 9}, "a.go:3", "b.go:9"},
+		{investigationCitedCode{Path: "a.go", Symbol: "f", Status: "changed", ChangedBy: "abc1234"}, "a.go f", ""},
+		{investigationCitedCode{Reference: "ext/foo.c", Status: "not_found"}, "ext/foo.c", ""},
+	} {
+		if got := tc.code.Cited(); got != tc.cited {
+			t.Errorf("Cited() = %q, want %q", got, tc.cited)
+		}
+		if got := tc.code.CurrentLocation(); got != tc.inTree {
+			t.Errorf("CurrentLocation() = %q, want %q", got, tc.inTree)
+		}
+	}
+}
+
+func TestInvestigationPolicyMarkdownStaysLiteral(t *testing.T) {
+	var b strings.Builder
+	writeInvestigationPolicy(&b, &investigationPolicy{
+		Files: []string{"SECURITY.md"}, Outcome: "excluded", Summary: "1. Out of scope",
+		Exclusions: []investigationPolicyExclusion{{Statement: "Line one\n\n# Additional result", Source: "SECURITY.md:9", Claim: "*Claim*"}},
+	})
+	out := b.String()
+	for _, want := range []string{
+		`- "Line one \# Additional result" (SECURITY.md:9), concerning: \*Claim\*`,
+		"\n1\\. Out of scope\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestMarkdownCodeCell(t *testing.T) {
+	for in, want := range map[string]string{
+		"a.go:3":       "`a.go:3`",
+		"we`ird.go":    "``we`ird.go``",
+		"a``b.go":      "```a``b.go```",
+		"`edge.go":     "`` `edge.go ``",
+		"pipe|name.go": "`pipe\\|name.go`",
+		"two\nlines":   "`two lines`",
+	} {
+		if got := markdownCodeCell(in); got != want {
+			t.Errorf("markdownCodeCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestInvestigationResultAndFindingsVisible(t *testing.T) {
 	s := investigationServer(t)
 	w := httptest.NewRecorder()
@@ -147,12 +215,17 @@ func TestInvestigationResultAndFindingsVisible(t *testing.T) {
 	var scan db.Scan
 	s.DB.First(&scan)
 	scan.Status = db.ScanDone
-	scan.Report = `{"notes":"Checked the parser through its public API.","assessments":[{"claim":"Incomplete record","outcome":"inconclusive","evidence":"Parsing reproduced; consumer impact remains unestablished."}],"findings":[]}`
+	scan.Commit = "abc1234"
+	scan.Report = `{"notes":"Checked the parser through its public API.","assessments":[{"claim":"Incomplete record","outcome":"inconclusive","evidence":"Parsing reproduced; consumer impact remains unestablished."}],` +
+		`"cited_code":[{"reference":"decode.go:12","path":"decode.go","line":12,"status":"moved","current_line":40,"detail":"The length check now sits later in the file."},` +
+		`{"reference":"legacy.go readRecord","path":"legacy.go","symbol":"readRecord","status":"changed","changed_by":"9f3c2ab","detail":"The quoted loop was rewritten."}],` +
+		`"policy":{"files":["SECURITY.md"],"outcome":"may_be_excluded","summary":"Resource exhaustion may be out of scope.","exclusions":[{"statement":"Memory exhaustion from large inputs is not a vulnerability.","source":"SECURITY.md:9","claim":"Incomplete record"}]},"findings":[]}`
 	s.DB.Save(&scan)
 	for _, suffix := range []string{"", "/report.md"} {
 		w = httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, localReq("GET", fmt.Sprintf("/scans/%d%s", scan.ID, suffix)))
-		for _, want := range []string{"inconclusive", "consumer impact remains unestablished"} {
+		for _, want := range []string{"inconclusive", "consumer impact remains unestablished",
+			"Code cited by the report", "decode.go:40", "Moved", "9f3c2ab", "Security policy", "May be excluded", "SECURITY.md:9"} {
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 				t.Fatalf("result %s missing %q: %d %s", suffix, want, w.Code, w.Body)
 			}

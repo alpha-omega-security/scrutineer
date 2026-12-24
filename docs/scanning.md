@@ -18,7 +18,7 @@ You can also scan a directory on disk, useful before pushing, or for code not ho
 
 ## Investigating a report
 
-To check a research lead, choose **Investigate a report** in the sidebar, enter the repository URL and paste the report. An optional branch, tag or commit selects the revision to check. This queues one focused investigation without the default scan pipeline. The scan retains the submitted text and records an assessment of each claim, with zero or more findings. Reproduced behaviour with unestablished security impact remains inconclusive; new High/Critical findings enter the existing revalidation workflow.
+To check a research lead, choose **Investigate a report** in the sidebar, enter the repository URL and paste the report. An optional branch, tag or commit selects the revision to check. This queues one focused investigation without the default scan pipeline. The scan retains the submitted text and records an assessment of each claim, with zero or more findings. It also checks each file, function or line the report cites against the checked revision (found, moved, changed by a named commit, or not found), and compares the claims with the repository's security policy, such as `SECURITY.md`, flagging any statement that may exclude them. Both appear on the scan page and in its markdown export; an excluded claim is still investigated, and the decision stays with you. Reproduced behaviour with unestablished security impact remains inconclusive; new High/Critical findings enter the existing revalidation workflow.
 
 ## Scan results
 

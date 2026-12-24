@@ -54,7 +54,7 @@ func (s *Server) repoBlob(w http.ResponseWriter, r *http.Request) {
 
 	title := cleanPath + " · " + repo.Name
 	local := repo.IsLocal()
-	repoDir := filepath.Join(worker.RepoCacheRoot(s.Worker.DataDir, repo.URL), "src")
+	repoDir := worker.RepoCheckoutDir(s.Worker.DataDir, repo.URL)
 	if local {
 		repoDir = repo.LocalPath()
 	}
@@ -74,7 +74,7 @@ func (s *Server) repoBlob(w http.ResponseWriter, r *http.Request) {
 	// EnsureCommit deepens the shallow cache clone; a local checkout already
 	// carries its own history and is never fetched into.
 	if !local {
-		if err := s.Worker.EnsureCommit(r.Context(), repo.URL, commit); err != nil {
+		if err := s.Worker.EnsureCommitAt(r.Context(), repo.URL, repoDir, commit); err != nil {
 			s.render(w, r, "code_browser.html", map[string]any{
 				pageTitleKey: title,
 				"Repo":       repo,
