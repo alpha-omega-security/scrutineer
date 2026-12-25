@@ -4749,11 +4749,14 @@ func TestRetry_preservesScanFields(t *testing.T) {
 func TestRetry_reresolvesModelWhenNoTokensWereUsed(t *testing.T) {
 	for _, path := range []string{"/scans/%d/retry", "/scans/retry-failed"} {
 		for name, tc := range map[string]struct {
-			tokens int
-			want   string
+			usage db.Scan
+			want  string
 		}{
-			"no tokens":   {0, Models[1].ID},
-			"used tokens": {10, Models[0].ID},
+			"no tokens":          {db.Scan{}, Models[1].ID},
+			"input tokens":       {db.Scan{InputTokens: 10}, Models[0].ID},
+			"output tokens":      {db.Scan{OutputTokens: 10}, Models[0].ID},
+			"cache read tokens":  {db.Scan{CacheReadTokens: 10}, Models[0].ID},
+			"cache write tokens": {db.Scan{CacheWriteTokens: 10}, Models[0].ID},
 		} {
 			t.Run(path+" "+name, func(t *testing.T) {
 				s, done := newTestServer(t)
@@ -4763,11 +4766,10 @@ func TestRetry_reresolvesModelWhenNoTokensWereUsed(t *testing.T) {
 				s.DB.Create(&repo)
 				skill := db.Skill{Name: "security-deep-dive", Description: "x", Body: "b", Active: true, Source: "ui", Version: 1, Model: ModelTierMax}
 				s.DB.Create(&skill)
-				orig := db.Scan{
-					RepositoryID: repo.ID, Kind: "skill", Status: db.ScanFailed,
-					SkillID: &skill.ID, SkillName: skill.Name, Model: Models[0].ID,
-					InputTokens: tc.tokens, FinishedAt: new(time.Now()),
-				}
+				orig := tc.usage
+				orig.RepositoryID, orig.Kind, orig.Status = repo.ID, "skill", db.ScanFailed
+				orig.SkillID, orig.SkillName, orig.Model = &skill.ID, skill.Name, Models[0].ID
+				orig.FinishedAt = new(time.Now())
 				s.DB.Create(&orig)
 				if err := db.SetSetting(s.DB, modelTierSettingKey(ModelTierMax), Models[1].ID); err != nil {
 					t.Fatal(err)
