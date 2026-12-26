@@ -59,26 +59,16 @@ func (d ContainerRunner) focusProfile(ctx context.Context, src, subPath string, 
 }
 
 func matchFocusProfile(out []byte) Profile {
-	detections := briefDetections(out)
-	profiles := map[string]string{
-		"javascript": "node", "typescript": "node", "php": "php",
-		"ruby": "ruby", "python": "python", "go": "go", "rust": "rust",
-		"java": "java", "kotlin": "kotlin", "scala": "scala",
-		"c": "c-cpp", "c++": "c-cpp", "c#": "dotnet", "f#": "dotnet",
-		"elixir": "beam", "erlang": "beam", "swift": "swift", "ocaml": "ocaml", "perl": "perl",
-	}
 	matched := matchProfile(out)
-	for language := range detections[briefLanguage] {
-		name := profiles[language]
-		if name == "" {
-			break
-		}
-		if matched.Name == name || matched.Name == name+"-ext" || matched.BaseProfile == name || matched.FallbackProfile == name {
-			return matched
-		}
-		return ProfileByName(name)
+	dominant := dominantLanguageProfile(briefDetections(out))
+	if dominant.IsDefault() {
+		return matched
 	}
-	return matched
+	name := dominant.Name
+	if matched.Name == name || matched.Name == name+"-ext" || matched.BaseProfile == name || matched.FallbackProfile == name {
+		return matched
+	}
+	return dominant
 }
 
 // Detection uses a separate view; the scan retains its build inputs and callers.
