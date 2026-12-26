@@ -110,4 +110,6 @@ INI
 # and --rm'd after the scan, so the blast radius of a malicious write is zero.
 RUN chmod 1777 "$(php-config --extension-dir)" /etc/php/8.6/cli/conf.d
 
+RUN php -v && composer --version && pie --version
+
 USER runner
