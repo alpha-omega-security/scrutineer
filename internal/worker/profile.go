@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -317,12 +318,60 @@ func briefDetections(out []byte) map[string]map[string]bool {
 
 // matchProfile returns the first builtinProfiles entry whose Detect list
 // is satisfied by the brief output, or the zero Profile if none match.
+// A rust match that rests on a nested crate yields to the dominant language's
+// profile, so a Tauri shell does not select the runner for a Python or
+// TypeScript repository. A repository that is mostly Rust, or whose dominant
+// language has no profile, keeps rust.
 func matchProfile(briefOut []byte) Profile {
 	det := briefDetections(briefOut)
 	for _, p := range builtinProfiles {
-		if p.matches(det) {
-			return p
+		if !p.matches(det) {
+			continue
 		}
+		if p.Name == "rust" && cargoOnlyNested(briefOut) {
+			if dominant := dominantLanguageProfile(det); !dominant.IsDefault() {
+				return dominant
+			}
+		}
+		return p
+	}
+	return Profile{}
+}
+
+// cargoOnlyNested reports whether brief found Cargo without a Cargo.toml at the
+// root of the scanned directory. Cargo is the only package manager brief
+// searches subdirectories for when the root has no manifest. Output without
+// config_files says nothing about location, so it counts as a root manifest.
+func cargoOnlyNested(briefOut []byte) bool {
+	var r struct {
+		PackageManagers []struct {
+			Name        string   `json:"name"`
+			ConfigFiles []string `json:"config_files"`
+		} `json:"package_managers"`
+	}
+	_ = json.Unmarshal(briefOut, &r)
+	for _, pm := range r.PackageManagers {
+		if strings.EqualFold(pm.Name, "Cargo") {
+			return len(pm.ConfigFiles) > 0 && !slices.Contains(pm.ConfigFiles, "Cargo.toml")
+		}
+	}
+	return false
+}
+
+// languageProfiles maps brief's lowercased language names to profile names.
+var languageProfiles = map[string]string{
+	"javascript": "node", "typescript": "node", "php": "php",
+	"ruby": "ruby", "python": "python", "go": "go", "rust": "rust",
+	"java": "java", "kotlin": "kotlin", "scala": "scala",
+	"c": "c-cpp", "c++": "c-cpp", "c#": "dotnet", "f#": "dotnet",
+	"elixir": "beam", "erlang": "beam", "swift": "swift", "ocaml": "ocaml", "perl": "perl",
+}
+
+// dominantLanguageProfile returns the profile for the dominant language, the
+// only one briefDetections records, or the zero Profile if it has none.
+func dominantLanguageProfile(det map[string]map[string]bool) Profile {
+	for language := range det[briefLanguage] {
+		return ProfileByName(languageProfiles[language])
 	}
 	return Profile{}
 }
