@@ -7,8 +7,8 @@
 # update the selected asset and checksum atomically. A mismatched tag/digest in
 # a Renovate PR fails sha256sum below and usually means asset identification
 # failed upstream.
-ARG CLAUDE_AMD64_LOCK=v2.1.347@sha256:d80db2dba58bf15b0860b4f003581a3ad7e102e64932140b26be7711c91fd462
-ARG CLAUDE_ARM64_LOCK=v2.1.347@sha256:0a0f45935fb7b0795153ddf80af9793e950217634bd7ac59d4309967e49cd75b
+ARG CLAUDE_AMD64_LOCK=v2.1.353@sha256:5b9c482edaf2426a923bfe0c1aa54f5742c1bbf7c910cadf230574ae3841cad4
+ARG CLAUDE_ARM64_LOCK=v2.1.353@sha256:145ebd475ba55b7b20df326f1f1c1845f2c8b3d83e0ce89cc0513894912236c4
 
 ARG CODEX_AMD64_LOCK=rust-v0.178.0@sha256:493626d618ba486c9322d273f475d28ab55d45301c4827f148b702a39377a84d
 ARG CODEX_ARM64_LOCK=rust-v0.178.0@sha256:bff839b7a3e92e73b3258f3edf5c518ce2c14d25541430f1e74f8bbb2fcaeb5c
