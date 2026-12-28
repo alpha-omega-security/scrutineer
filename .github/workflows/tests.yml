@@ -99,7 +99,7 @@ jobs:
         run: |
           betterleaks_version=$(sed -n 's/^ARG BETTERLEAKS_VERSION=//p' Dockerfile.runner)
           test -n "$betterleaks_version"
-          go install -ldflags "-X=github.com/betterleaks/betterleaks/version.Version=$betterleaks_version" "github.com/betterleaks/betterleaks@$betterleaks_version"
+          go install -ldflags "-X=github.com/betterleaks/betterleaks/v2/version.Version=$betterleaks_version" "github.com/betterleaks/betterleaks/v2@$betterleaks_version"
           go test ./internal/worker -run '^TestBetterleaksScriptGitFixtureSeverity$' -count=1 -v
 
       - name: Verify Go modules are tidy

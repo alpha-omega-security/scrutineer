@@ -58,12 +58,12 @@ func TestBetterleaksScriptFixtureSeverity(t *testing.T) {
 	var detections []map[string]any
 	for _, tc := range cases {
 		detections = append(detections, map[string]any{
-			"File": tc.path, "RuleID": tc.rule,
-			"StartLine": 2, "Secret": "synthetic-secret-value", "Match": "synthetic-secret-value",
-			"Attributes": map[string]string{"confidence": "high"},
+			"rule_id": tc.rule, "confidence": "high",
+			"location": map[string]any{"path": tc.path, "start_line": 2},
+			"match":    map[string]string{"value": "synthetic-secret-value", "full": "synthetic-secret-value"},
 		})
 	}
-	data, err := json.Marshal(detections)
+	data, err := json.Marshal(map[string]any{"schema_version": "1", "findings": detections})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestBetterleaksScriptSanitizesFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantArgv := []string{"git", ".", "--report-format", "json", "--report-path", "-", "--redact=100", "--exit-code", "0", "--no-banner"}
+	wantArgv := []string{"git", ".", "--output", "-", "--redact=100", "--exit-code", "0", "--no-banner"}
 	gotArgv := strings.Split(strings.TrimSuffix(string(argv), "\n"), "\n")
 	if !slices.Equal(gotArgv, wantArgv) {
 		t.Errorf("betterleaks argv = %q, want %q", gotArgv, wantArgv)
@@ -221,13 +221,30 @@ func TestBetterleaksScriptWithoutTool(t *testing.T) {
 	}
 }
 
-func TestBetterleaksScriptAcceptsNullCleanReport(t *testing.T) {
+func TestBetterleaksScriptAcceptsCleanReport(t *testing.T) {
 	skipWithoutPython3(t)
 	root, _ := betterleaksWorkspace(t, fakeBetterleaksCleanScript)
 	report, raw := runBetterleaksAdapter(t, root, true)
 
 	if len(report.Findings) != 0 || report.Error != "" {
 		t.Errorf("clean report = %+v, raw = %s", report, raw)
+	}
+}
+
+func TestBetterleaksScriptReportsUnexpectedOutput(t *testing.T) {
+	skipWithoutPython3(t)
+	for _, tc := range []struct{ name, script, want string }{
+		{"v1 array", "#!/bin/sh\necho '[]'\n", "betterleaks json: expected a findings list"},
+		{"no output", "#!/bin/sh\n", "betterleaks json: Expecting value"},
+		{"incomplete scan", "#!/bin/sh\necho '{\"findings\":[],\"scan\":{\"state\":\"incomplete\"}}'\necho 'scan failed' >&2\nexit 1\n", "scan failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _ := betterleaksWorkspace(t, tc.script)
+			report, raw := runBetterleaksAdapter(t, root, true)
+			if len(report.Findings) != 0 || !strings.HasPrefix(report.Error, tc.want) {
+				t.Errorf("error = %q, want prefix %q, raw = %s", report.Error, tc.want, raw)
+			}
+		})
 	}
 }
 
@@ -285,32 +302,36 @@ func runBetterleaksAdapter(t *testing.T, root string, onPath bool) (betterleaksR
 const fakeBetterleaksScript = `#!/usr/bin/env bash
 printf '%s\n' "$@" > "@ARGV_LOG@"
 cat <<'JSON'
-[
-  {
-    "RuleID": "gitlab-pat",
-    "Description": "Detected a GitLab personal access token.",
-    "StartLine": 9,
-    "Match": "token=sensitive-value-that-must-be-removed",
-    "Secret": "sensitive-value-that-must-be-removed",
-    "CaptureGroups": {"token": "captured-value-that-must-be-removed"},
-    "Attributes": {
+{
+  "schema_version": "1",
+  "findings": [
+    {
+      "rule_id": "gitlab-pat",
+      "description": "Detected a GitLab personal access token.",
       "confidence": "high",
-      "git.message": "private commit text",
-      "git.author_email": "private@example.com"
+      "match": {
+        "full": "token=sensitive-value-that-must-be-removed",
+        "value": "sensitive-value-that-must-be-removed",
+        "captures": {"token": "captured-value-that-must-be-removed"}
+      },
+      "attributes": {
+        "git.message": "private commit text",
+        "git.author_email": "private@example.com"
+      },
+      "location": {"path": "./config/app.env", "start_line": 9}
     },
-    "File": "./config/app.env"
-  },
-  {
-    "RuleID": "private-key",
-    "Description": "Detected a private key.",
-    "StartLine": 3,
-    "Attributes": {"confidence": "low"},
-    "File": "infra/key.pem"
-  }
-]
+    {
+      "rule_id": "private-key",
+      "description": "Detected a private key.",
+      "confidence": "low",
+      "location": {"path": "infra/key.pem", "start_line": 3}
+    }
+  ],
+  "scan": {"state": "complete"}
+}
 JSON
 `
 
 const fakeBetterleaksCleanScript = `#!/usr/bin/env bash
-printf 'null\n'
+printf '{"schema_version":"1","findings":[],"scan":{"state":"complete"}}\n'
 `

@@ -2,7 +2,7 @@
 name: betterleaks
 description: Scan the available Git history for secrets with Betterleaks and map detections into the findings shape.
 license: MIT
-compatibility: Requires `betterleaks` (https://github.com/betterleaks/betterleaks) and `python3` on PATH.
+compatibility: Requires `betterleaks` v2 (https://github.com/betterleaks/betterleaks) and `python3` on PATH.
 allowed-tools: Read,Write,Bash
 metadata:
   scrutineer.version: 1
