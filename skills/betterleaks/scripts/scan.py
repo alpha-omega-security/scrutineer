@@ -29,9 +29,7 @@ def main():
             "betterleaks",
             "git",
             ".",
-            "--report-format",
-            "json",
-            "--report-path",
+            "--output",
             "-",
             "--redact=100",
             "--exit-code",
@@ -48,26 +46,20 @@ def main():
         return
 
     try:
-        data = json.loads(proc.stdout) if proc.stdout else []
+        data = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         print(json.dumps({"findings": [], "error": f"betterleaks json: {exc}"}))
         return
 
-    if data is None:
-        results = []
-    elif isinstance(data, dict):
-        results = data.get("findings") or []
-    elif isinstance(data, list):
-        results = data
-    else:
-        print(json.dumps({"findings": [], "error": "betterleaks json: expected a list"}))
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        print(json.dumps({"findings": [], "error": "betterleaks json: expected a findings list"}))
         return
 
     findings = []
-    for i, result in enumerate(results, start=1):
+    for i, result in enumerate(data["findings"], start=1):
         if not isinstance(result, dict):
             continue
-        rule_id = str(result.get("RuleID") or "betterleaks finding")
+        rule_id = str(result.get("rule_id") or "betterleaks finding")
         location = result_location(result)
         reason = downgrade_reason(result, rule_id)
         severity = "Low" if reason else "High"
@@ -81,7 +73,7 @@ def main():
             "cwe": "",
             "location": location,
             "locations": [location],
-            "trace": str(result.get("Description") or "Secret detected by Betterleaks."),
+            "trace": str(result.get("description") or "Secret detected by Betterleaks."),
             "rating": rating,
         }
         confidence = result_confidence(result)
@@ -93,7 +85,7 @@ def main():
 
 
 def downgrade_reason(result, rule_id):
-    path = str(result.get("File") or "").replace("\\", "/").lower()
+    path = result_path(result).replace("\\", "/").lower()
     parts = path.split("/")
     name = parts[-1]
     if name.endswith("_test.go") or FIXTURE_DIRS.intersection(parts[:-1]):
@@ -105,19 +97,20 @@ def downgrade_reason(result, rule_id):
     return ""
 
 
+def result_path(result):
+    return str((result.get("location") or {}).get("path") or "")
+
+
 def result_location(result):
-    path = str(result.get("File") or "").removeprefix("./")
+    path = result_path(result).removeprefix("./")
     if not path:
         return "unknown"
-    line = result.get("StartLine")
+    line = result["location"].get("start_line")
     return f"{path}:{line}" if isinstance(line, int) and line > 0 else path
 
 
 def result_confidence(result):
-    attributes = result.get("Attributes")
-    if not isinstance(attributes, dict):
-        return ""
-    confidence = str(attributes.get("confidence") or "").lower()
+    confidence = str(result.get("confidence") or "").lower()
     return confidence if confidence in {"low", "medium", "high"} else ""
 
 

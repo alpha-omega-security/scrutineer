@@ -24,8 +24,8 @@ RUN pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}" "setuptools<81" "ba
 
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS go-tools
 RUN apk add --no-cache git
-ARG BETTERLEAKS_VERSION=v1.10.1
-RUN GOBIN=/out CGO_ENABLED=0 go install -ldflags "-X=github.com/betterleaks/betterleaks/version.Version=${BETTERLEAKS_VERSION}" github.com/betterleaks/betterleaks@${BETTERLEAKS_VERSION}
+ARG BETTERLEAKS_VERSION=v2.0.3
+RUN GOBIN=/out CGO_ENABLED=0 go install -ldflags "-X=github.com/betterleaks/betterleaks/v2/version.Version=${BETTERLEAKS_VERSION}" github.com/betterleaks/betterleaks/v2@${BETTERLEAKS_VERSION}
 
 RUN GOBIN=/out go install github.com/git-pkgs/git-pkgs@v0.22.0
 
