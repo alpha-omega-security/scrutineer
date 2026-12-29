@@ -49,8 +49,8 @@ github.com/git-pkgs/registries v0.17.0 h1:L4XIByJJdeqtKb5pioM0FKaQBYGjUDfa01XI2a
 github.com/git-pkgs/registries v0.17.0/go.mod h1:+U80pMbYwBkTlNSJAnUlhWqZLfWxgowxZhzlNCCIhzQ=
 github.com/git-pkgs/sarif v0.2.0 h1:I/VL72MM05P+qdK86wQb6WcFn8vyZ+/sHKRGCMOAxjk=
 github.com/git-pkgs/sarif v0.2.0/go.mod h1:dxohVtow0t8jXFaJ1g6Lmn2d/POHxXKUukKPQU0/jgs=
-github.com/git-pkgs/sbom v0.2.0 h1:4l3jmtjiVWh5UKgD0ycf+EmVW1pFiu13ZamTShEf9+0=
-github.com/git-pkgs/sbom v0.2.0/go.mod h1:KkUYj+Q0RQIuINEj35XNmQCv/LA3xJN7VfZbOMQj6Dk=
+github.com/git-pkgs/sbom v0.2.1 h1:q4SXz4hxA5rI8SaGyRiexokdS1Im9zJmgzuUCp9OMa8=
+github.com/git-pkgs/sbom v0.2.1/go.mod h1:KkUYj+Q0RQIuINEj35XNmQCv/LA3xJN7VfZbOMQj6Dk=
 github.com/git-pkgs/skills v0.2.2 h1:UKq6/ZWjcqY43/TwDMRON65ic/cBIvuqOkoDysznggI=
 github.com/git-pkgs/skills v0.2.2/go.mod h1:8EF6FoB3VbwQJNGqNQc/5j+mD9zP6MwnpxE70itMWqM=
 github.com/git-pkgs/spdx v0.3.8 h1:f9JiomaH1ikFuRLpF8KQ1U71sVH4rGmOM7VR5QFqSwQ=

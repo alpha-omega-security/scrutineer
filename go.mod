@@ -14,7 +14,7 @@ require (
 	github.com/git-pkgs/pom v0.1.10
 	github.com/git-pkgs/purl v0.3.1
 	github.com/git-pkgs/sarif v0.2.0
-	github.com/git-pkgs/sbom v0.2.0
+	github.com/git-pkgs/sbom v0.2.1
 	github.com/git-pkgs/skills v0.2.2
 	github.com/git-pkgs/vulns v0.3.0
 	github.com/glebarez/sqlite v1.11.0
