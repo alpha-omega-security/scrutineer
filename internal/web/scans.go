@@ -405,7 +405,7 @@ func (s *Server) scanRetry(w http.ResponseWriter, r *http.Request) {
 	sessionID, resumeOf := s.resumeOpts(scan)
 	newID, err := s.enqueueSkillWith(r.Context(), scan.RepositoryID, *scan.SkillID, ScanOpts{
 		AuditRetry:           true,
-		Model:                scan.Model,
+		Model:                retryModel(scan),
 		Effort:               scan.Effort,
 		FindingID:            scan.FindingID,
 		RemediationAttemptID: scan.RemediationAttemptID,
@@ -445,6 +445,17 @@ func (s *Server) scanRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.redirect(w, r, fmt.Sprintf("/scans/%d", newID))
+}
+
+// retryModel is the model a retry asks for. A scan that failed without using a
+// token may have failed on the model itself, so it asks for none and gets the
+// skill's current tier mapping. A candidate keeps the model its experiment pins.
+func retryModel(scan db.Scan) string {
+	spent := scan.InputTokens + scan.OutputTokens + scan.CacheReadTokens + scan.CacheWriteTokens
+	if scan.Status == db.ScanFailed && spent == 0 && scan.CandidateOfScanID == nil {
+		return ""
+	}
+	return scan.Model
 }
 
 // resumeOpts decides whether a retry of scan should resume its harness
@@ -513,7 +524,7 @@ func (s *Server) scansRetryFailed(w http.ResponseWriter, r *http.Request) {
 	// older genuine failure. A candidate never supersedes, since it is not a
 	// production run even when it shares the tuple.
 	var scans []db.Scan
-	err = q.Select("id, repository_id, skill_id, model, effort, finding_id, remediation_attempt_id, sub_path, scope_mode, ref, profile, egress_policy, max_cost_usd, rescan_mode, diff_base_scan_id, scan_group, focus_area, triage_scan_id, fallback_from_scan_id, exploration_mode, exploration_path, backend, status, session_id, resumed_from_scan_id, import_payload, verification_feedback").
+	err = q.Select("id, repository_id, skill_id, model, effort, finding_id, remediation_attempt_id, sub_path, scope_mode, ref, profile, egress_policy, max_cost_usd, rescan_mode, diff_base_scan_id, scan_group, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, focus_area, triage_scan_id, fallback_from_scan_id, exploration_mode, exploration_path, backend, status, session_id, resumed_from_scan_id, import_payload, verification_feedback").
 		Where(`NOT EXISTS (
 			SELECT 1 FROM scans n
 			WHERE n.id > scans.id
@@ -542,7 +553,7 @@ func (s *Server) scansRetryFailed(w http.ResponseWriter, r *http.Request) {
 		parent := sc.ID
 		if _, err := s.enqueueSkillWith(r.Context(), sc.RepositoryID, *sc.SkillID, ScanOpts{
 			AuditRetry:           true,
-			Model:                sc.Model,
+			Model:                retryModel(sc),
 			Effort:               sc.Effort,
 			FindingID:            sc.FindingID,
 			RemediationAttemptID: sc.RemediationAttemptID,
