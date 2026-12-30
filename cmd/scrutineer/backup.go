@@ -40,6 +40,8 @@ func dispatch(args []string, out io.Writer) (handled bool, err error) {
 		return true, runAudit(args[1:], out)
 	case "proxy":
 		return true, runProxy(args[1:])
+	case "mcp":
+		return true, runMCP(args[1:], os.Stdin, out)
 	case "version", "--version", "-version":
 		return true, runVersion(out)
 	default:

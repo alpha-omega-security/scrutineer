@@ -104,6 +104,7 @@ These definitions describe terms as they appear in Scrutineer's interface and re
 | Container runtime / runner profile | The runtime launches scan containers. A runner profile supplies the language tools and system dependencies available inside a scan's container. |
 | Egress policy | Rules controlling outbound network access from a scan, including allowed destinations. See [egress policies](egress-policies.md). |
 | Federation / claim-check | Exchange between separate Scrutineer installations. Before reporting a finding, a claim-check asks the other installations whether they already have it, so reporters can coordinate without sharing the vulnerability details. See [interchange](interchange.md). |
+| Model Context Protocol (MCP) | A standard way for a coding assistant to call tools that a local program offers. `scrutineer mcp` offers three read-only ones over standard input and output; see [mcp.md](mcp.md). |
 | OSV / CSAF | Open Source Vulnerability and Common Security Advisory Framework: structured advisory formats available as finding exports. |
 | SARIF | Static Analysis Results Interchange Format: a format for tool findings that Scrutineer can [import](import.md). |
 | SBOM | Software Bill of Materials: an inventory of software components and dependencies. Scrutineer accepts CycloneDX and SPDX SBOMs for import and can generate a CycloneDX SBOM for a repository. |

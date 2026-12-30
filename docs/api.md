@@ -64,6 +64,8 @@ curl -H "Authorization: Bearer $(cat data/operator-token)" http://127.0.0.1:8080
 
 This surface includes JSONL exports, repository finding bundles, report imports, operator delete operations, and instance-wide audit exports. Because these routes can read or modify data across the whole instance, they are kept outside the repository-scoped skill API.
 
+`scrutineer mcp` is a read-only client of this surface for coding assistants. It keeps the token to itself and offers three fixed queries over a chosen set of repositories. See [mcp.md](mcp.md).
+
 Detailed workflows:
 
 - [Importing findings](import.md) covers `POST /api/v1/import`, accepted formats, repository resolution, and revalidation, plus `POST /api/v1/import/oss-crs` and the retained OSS-CRS evidence.
