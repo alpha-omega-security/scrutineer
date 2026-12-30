@@ -77,6 +77,10 @@ Read [threatmodel.md](threatmodel.md) for isolation limits and [running.md](docs
 - [docs/model-proxy.md](docs/model-proxy.md) -- keeping `ANTHROPIC_API_KEY` off scan containers with the host-side model API proxy
 - [docs/apple.md](docs/apple.md) -- Apple's experimental `container` runtime, setup and isolation model
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [GOVERNANCE.md](GOVERNANCE.md) for how the project is run. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Alpha-Omega.
