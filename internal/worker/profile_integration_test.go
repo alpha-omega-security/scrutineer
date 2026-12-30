@@ -47,6 +47,13 @@ func TestIntegration_DetectProjectProfile(t *testing.T) {
 		{"alternate Bundler manifest", ".", map[string]string{
 			"gems.rb": "source 'https://rubygems.org'\ngem 'rake'\n",
 		}, "ruby"},
+		{"Python with a nested Tauri crate", ".", map[string]string{
+			"pyproject.toml":                 "[project]\nname = 'demo'\nversion = '0.1.0'\ndependencies = ['fastapi']\n",
+			"app/one.py":                     "print('one')\n",
+			"app/two.py":                     "print('two')\n",
+			"frontend/src-tauri/Cargo.toml":  "[package]\nname = 'shell'\nversion = '0.1.0'\nedition = '2021'\n",
+			"frontend/src-tauri/src/main.rs": "fn main() {}\n",
+		}, "python"},
 		{"JavaScript workspace package", "packages/client", map[string]string{
 			"composer.json":                `{"name":"example/backend","require":{"php":"*"}}`,
 			"package.json":                 `{"private":true,"workspaces":["packages/*"]}`,
