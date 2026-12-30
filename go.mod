@@ -16,7 +16,7 @@ require (
 	github.com/git-pkgs/sarif v0.2.0
 	github.com/git-pkgs/sbom v0.2.1
 	github.com/git-pkgs/skills v0.2.2
-	github.com/git-pkgs/vulns v0.3.0
+	github.com/git-pkgs/vulns v0.4.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
