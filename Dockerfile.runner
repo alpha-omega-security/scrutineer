@@ -34,7 +34,7 @@ COPY scripts/retry-build-command.sh /usr/local/bin/retry-build-command.sh
 ARG BETTERLEAKS_VERSION=v2.0.3
 RUN GOBIN=/out CGO_ENABLED=0 sh /usr/local/bin/retry-build-command.sh go install -ldflags "-X=github.com/betterleaks/betterleaks/v2/version.Version=${BETTERLEAKS_VERSION}" github.com/betterleaks/betterleaks/v2@${BETTERLEAKS_VERSION}
 RUN GOBIN=/out sh /usr/local/bin/retry-build-command.sh go install github.com/git-pkgs/git-pkgs@v0.22.0
-RUN GOBIN=/out sh /usr/local/bin/retry-build-command.sh go install github.com/git-pkgs/brief/cmd/brief@v0.16.0
+RUN GOBIN=/out sh /usr/local/bin/retry-build-command.sh go install github.com/git-pkgs/brief/cmd/brief@v0.17.0
 
 FROM rust:1.100-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS zizmor-build
 ENV CARGO_HTTP_MULTIPLEXING=false
