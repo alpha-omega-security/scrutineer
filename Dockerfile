@@ -27,7 +27,7 @@ RUN apk add --no-cache git
 ARG BETTERLEAKS_VERSION=v2.0.3
 RUN GOBIN=/out CGO_ENABLED=0 go install -ldflags "-X=github.com/betterleaks/betterleaks/v2/version.Version=${BETTERLEAKS_VERSION}" github.com/betterleaks/betterleaks/v2@${BETTERLEAKS_VERSION}
 
-RUN GOBIN=/out go install github.com/git-pkgs/git-pkgs@v0.22.0
+RUN GOBIN=/out go install github.com/git-pkgs/git-pkgs@v0.23.0
 
 RUN GOBIN=/out go install github.com/git-pkgs/brief/cmd/brief@v0.16.0
 
