@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -74,6 +75,93 @@ func (s *Server) investigationCreate(w http.ResponseWriter, r *http.Request) {
 type investigationReport struct {
 	Notes       string                    `json:"notes"`
 	Assessments []investigationAssessment `json:"assessments"`
+	CitedCode   []investigationCitedCode  `json:"cited_code"`
+	Policy      *investigationPolicy      `json:"policy"`
+}
+
+type investigationCitedCode struct {
+	Reference   string `json:"reference"`
+	Path        string `json:"path"`
+	Symbol      string `json:"symbol"`
+	Line        int    `json:"line"`
+	Status      string `json:"status"`
+	CurrentPath string `json:"current_path"`
+	CurrentLine int    `json:"current_line"`
+	ChangedBy   string `json:"changed_by"`
+	Detail      string `json:"detail"`
+}
+
+type investigationPolicy struct {
+	Files      []string                       `json:"files"`
+	Outcome    string                         `json:"outcome"`
+	Summary    string                         `json:"summary"`
+	Exclusions []investigationPolicyExclusion `json:"exclusions"`
+}
+
+type investigationPolicyExclusion struct {
+	Statement string `json:"statement"`
+	Source    string `json:"source"`
+	Claim     string `json:"claim"`
+}
+
+var citedCodeStatusLabels = map[string]string{
+	"found":     "Found",
+	"moved":     "Moved",
+	"changed":   "Changed",
+	"not_found": "Not found",
+}
+
+var policyOutcomeLabels = map[string]string{
+	"no_policy":       "No security policy",
+	"in_scope":        "In scope",
+	"may_be_excluded": "May be excluded",
+	"excluded":        "Excluded",
+}
+
+func (c investigationCitedCode) StatusLabel() string {
+	if label, ok := citedCodeStatusLabels[c.Status]; ok {
+		return label
+	}
+	return c.Status
+}
+
+func (c investigationCitedCode) Cited() string {
+	switch {
+	case c.Path != "" && c.Line > 0:
+		return fmt.Sprintf("%s:%d", c.Path, c.Line)
+	case c.Path != "" && c.Symbol != "":
+		return c.Path + " " + c.Symbol
+	case c.Path != "":
+		return c.Path
+	}
+	return c.Reference
+}
+
+func (c investigationCitedCode) CurrentLocation() string {
+	if c.Path == "" {
+		return ""
+	}
+	switch c.Status {
+	case "found":
+		if c.Line > 0 {
+			return fmt.Sprintf("%s:%d", c.Path, c.Line)
+		}
+		return c.Path
+	case "moved":
+		path := c.Path
+		if c.CurrentPath != "" {
+			path = c.CurrentPath
+		}
+		return fmt.Sprintf("%s:%d", path, c.CurrentLine)
+	}
+	return ""
+}
+
+func (p investigationPolicy) OutcomeLabel() string {
+	if label, ok := policyOutcomeLabels[p.Outcome]; ok {
+		return label
+	}
+	return p.Outcome
 }
 
 type investigationAssessment struct {
@@ -87,7 +175,9 @@ func scanInvestigationReport(scan db.Scan) *investigationReport {
 		return nil
 	}
 	var report investigationReport
-	if err := json.Unmarshal([]byte(scan.Report), &report); err != nil {
+	// A mistyped field, such as a line range, leaves the rest of the report readable.
+	var typeErr *json.UnmarshalTypeError
+	if err := json.Unmarshal([]byte(scan.Report), &report); err != nil && !errors.As(err, &typeErr) {
 		return nil
 	}
 	return &report

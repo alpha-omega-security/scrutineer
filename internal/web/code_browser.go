@@ -13,7 +13,6 @@ import (
 	"github.com/git-pkgs/magic"
 
 	"scrutineer/internal/db"
-	"scrutineer/internal/worker"
 )
 
 // maxBrowserBytes caps the size of a single file rendered in the code
@@ -54,9 +53,21 @@ func (s *Server) repoBlob(w http.ResponseWriter, r *http.Request) {
 
 	title := cleanPath + " · " + repo.Name
 	local := repo.IsLocal()
-	repoDir := filepath.Join(worker.RepoCacheRoot(s.Worker.DataDir, repo.URL), "src")
-	if local {
-		repoDir = repo.LocalPath()
+	repoDir := repo.LocalPath()
+	var ensureErr error
+	if !local {
+		repoDir, ensureErr = s.Worker.CheckoutForCommit(r.Context(), repo.URL, commit)
+	}
+	if ensureErr != nil {
+		s.render(w, r, "code_browser.html", map[string]any{
+			pageTitleKey: title,
+			"Repo":       repo,
+			"Commit":     commit,
+			"Path":       cleanPath,
+			"Highlight":  parseHighlight(r.URL.Query().Get("line")),
+			"Error":      ensureErr.Error(),
+		})
+		return
 	}
 	if _, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil {
 		s.render(w, r, "code_browser.html", map[string]any{
@@ -69,22 +80,6 @@ func (s *Server) repoBlob(w http.ResponseWriter, r *http.Request) {
 			"Missing":    true,
 		})
 		return
-	}
-
-	// EnsureCommit deepens the shallow cache clone; a local checkout already
-	// carries its own history and is never fetched into.
-	if !local {
-		if err := s.Worker.EnsureCommit(r.Context(), repo.URL, commit); err != nil {
-			s.render(w, r, "code_browser.html", map[string]any{
-				pageTitleKey: title,
-				"Repo":       repo,
-				"Commit":     commit,
-				"Path":       cleanPath,
-				"Highlight":  parseHighlight(r.URL.Query().Get("line")),
-				"Error":      err.Error(),
-			})
-			return
-		}
 	}
 
 	blob, err := gitShowBlob(r.Context(), repoDir, commit, cleanPath)
