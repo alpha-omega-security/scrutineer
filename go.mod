@@ -11,15 +11,15 @@ require (
 	github.com/git-pkgs/cwe v0.1.2
 	github.com/git-pkgs/enrichment v0.8.0
 	github.com/git-pkgs/magic v0.7.0
-	github.com/git-pkgs/pom v0.1.10
+	github.com/git-pkgs/pom v0.1.11
 	github.com/git-pkgs/purl v0.3.1
-	github.com/git-pkgs/sarif v0.2.0
+	github.com/git-pkgs/sarif v0.2.1
 	github.com/git-pkgs/sbom v0.2.1
 	github.com/git-pkgs/skills v0.2.2
 	github.com/git-pkgs/vulns v0.4.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/yuin/goldmark/v2 v2.2.1
@@ -43,7 +43,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/git-pkgs/registries v0.17.0 // indirect
 	github.com/git-pkgs/spdx v0.3.8 // indirect
-	github.com/git-pkgs/vers v0.7.2 // indirect
+	github.com/git-pkgs/vers v0.8.0 // indirect
 	github.com/github/go-spdx/v2 v2.8.0 // indirect
 	github.com/glebarez/go-sqlite v1.23.0 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
@@ -59,7 +59,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.2.2 // indirect
 	github.com/oapi-codegen/nullable v1.2.0 // indirect
-	github.com/oapi-codegen/runtime v1.10.0 // indirect
+	github.com/oapi-codegen/runtime v1.10.1 // indirect
 	github.com/package-url/packageurl-go v0.1.7 // indirect
 	github.com/pandatix/go-cvss v0.6.4 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
@@ -69,7 +69,7 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	modernc.org/libc v1.83.4 // indirect
+	modernc.org/libc v1.83.6 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.2 // indirect
 	modernc.org/sqlite v1.64.0 // indirect
